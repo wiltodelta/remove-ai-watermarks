@@ -65,8 +65,10 @@ def available() -> bool:
     return import_failure() is None
 
 
-def _load_pinned_model(kind: Literal["generator", "detector"]) -> Any:
+def _load_pinned_model(kind: Literal["generator", "detector"], *, device: str = "cpu") -> Any:
     """Load generator and detector from the pinned, digest-verified revision."""
+    if device not in {"cpu", "mps", "cuda"}:
+        raise ValueError("AudioSeal device must be cpu, mps, or cuda")
     failure = import_failure()
     if failure is not None:
         raise RuntimeError("AudioSeal verification requires remove-ai-watermarks[audio-detect]") from failure
@@ -115,8 +117,7 @@ def _load_pinned_model(kind: Literal["generator", "detector"]) -> Any:
         raw = convert_state_dict_for_scriptable_model(raw)
         model = create(config, device="cpu")
         load_state_dict(model, state_dict=raw)
-        model.train(False)
-        return model
+        return model.to(device).train(False)
 
     if kind == "generator":
         return load(GENERATOR_CARD, "generator_base.pth", AudioSealWMConfig, create_generator)
@@ -128,10 +129,10 @@ def load_pinned_models() -> tuple[Any, Any]:
     return _load_pinned_model("generator"), _load_pinned_model("detector")
 
 
-@lru_cache(maxsize=1)
-def load_pinned_detector() -> Any:
+@lru_cache(maxsize=4)
+def load_pinned_detector(device: str = "cpu") -> Any:
     """Load only the detector needed by the runtime path."""
-    return _load_pinned_model("detector")
+    return _load_pinned_model("detector", device=device)
 
 
 def clear_model_cache() -> None:
@@ -165,28 +166,63 @@ def embed(generator: Any, samples: Any, message: Sequence[int]) -> Any:
     return marked.view(-1).numpy()
 
 
-def read(detector: Any, samples: Any) -> AudioSealReading:
-    """Read detection probabilities and the decoded message from samples."""
+def _read_batch_raw(detector: Any, windows: Sequence[Any], *, batch_size: int = 8) -> list[AudioSealReading]:
     import numpy as np
 
     torch = import_module("torch")
+    by_length: dict[int, list[tuple[int, Any]]] = {}
+    for idx, window in enumerate(windows):
+        arr = np.asarray(window, dtype=np.float32)
+        if arr.ndim != 1 or not arr.size or not np.isfinite(arr).all():
+            raise ValueError("AudioSeal samples must be nonempty finite mono audio")
+        by_length.setdefault(int(arr.shape[0]), []).append((idx, np.ascontiguousarray(arr)))
 
-    array = np.asarray(samples, dtype=np.float32)
-    if array.ndim != 1 or not array.size or not np.isfinite(array).all():
-        raise ValueError("AudioSeal samples must be nonempty finite mono audio")
-    wav = torch.from_numpy(np.ascontiguousarray(array)).view(1, 1, -1)
-    with _eager(), torch.no_grad():
-        result, message = detector(wav, sample_rate=SAMPLE_RATE)
-    probs = result[0, 1, :].numpy()
-    message_values = message.view(-1).numpy()
-    if not np.isfinite(probs).all() or not np.isfinite(message_values).all():
-        raise RuntimeError("AudioSeal returned nonfinite detector values")
-    bits = tuple(int(bit) for bit in (message_values > MESSAGE_THRESHOLD).astype(int))
-    return AudioSealReading(
-        mean_detect_prob=float(probs.mean()),
-        frac_above_threshold=float((probs > DETECTION_THRESHOLD).mean()),
-        decoded_bits=bits,
-    )
+    dev = "cpu"
+    if hasattr(detector, "parameters"):
+        first_param = next(detector.parameters(), None)
+        if first_param is not None:
+            dev = first_param.device
+
+    readings: list[AudioSealReading | None] = [None] * len(windows)
+    with _eager(), torch.inference_mode():
+        for group in by_length.values():
+            for start in range(0, len(group), batch_size):
+                chunk = group[start : start + batch_size]
+                batch_np = np.stack([item[1] for item in chunk], axis=0)
+                wav = torch.from_numpy(batch_np).unsqueeze(1).to(dev)
+                result, message = detector(wav, sample_rate=SAMPLE_RATE)
+                probs_batch = result[:, 1, :].detach().cpu().numpy()
+                msg_batch = message.detach().cpu().numpy()
+                if not np.isfinite(probs_batch).all() or not np.isfinite(msg_batch).all():
+                    raise RuntimeError("AudioSeal returned nonfinite detector values")
+                for b_i, (orig_idx, _arr) in enumerate(chunk):
+                    probs = probs_batch[b_i]
+                    bits = tuple(int(bit) for bit in (msg_batch[b_i].reshape(-1) > MESSAGE_THRESHOLD).astype(int))
+                    readings[orig_idx] = AudioSealReading(
+                        mean_detect_prob=float(probs.mean()),
+                        frac_above_threshold=float((probs > DETECTION_THRESHOLD).mean()),
+                        decoded_bits=bits,
+                    )
+    return [r for r in readings if r is not None]
+
+
+def read(detector: Any, samples: Any) -> AudioSealReading:
+    """Read detection probabilities and the decoded message from samples."""
+    return _read_batch_raw(detector, (samples,), batch_size=1)[0]
+
+
+DEFAULT_READ = read
+
+
+def read_batch(detector: Any, windows: Sequence[Any], *, batch_size: int = 8) -> list[AudioSealReading]:
+    """Evaluate multiple mono sample arrays in bounded length-grouped mini-batches."""
+    if not windows:
+        return []
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+    if read is not DEFAULT_READ:
+        return [read(detector, window) for window in windows]
+    return _read_batch_raw(detector, windows, batch_size=batch_size)
 
 
 def window_bounds(total_samples: int, window_s: float, sample_rate: int) -> list[tuple[int, int]]:

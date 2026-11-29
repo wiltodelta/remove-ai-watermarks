@@ -73,7 +73,7 @@ when an optional backend is absent.
 | `audio_invisible` | `audio invisible --json`, with explicit `stream`, `vendor`, `allow_unverified`, `force`, and `verify` options | `.wav`, `.flac`, `.mp3`, `.m4a`, `.ogg`, `.oga`, `.opus`, `.aac`, or `.mka`, `<name>_processed.wav` by default |
 | `video_message_identify` | `video message identify --json`, required `reference`, optional `scheme` | Nothing |
 | `video_message_remove` | `video message remove --json`, same reference and scheme, profile and verification options | MP4, MOV, or M4V, `<name>_message_processed.mp4` by default |
-| `video_audio` | `video audio --json`, with optional `stream` (omitted cleans all watermarked tracks) and the same audio options | MKV/MOV with PCM or MP4 with AAC, `<name>_audio_processed.mkv` by default |
+| `video_audio` | `video audio --json`, with optional `stream` (omitted cleans all watermarked tracks) and the same audio options | MKV/MOV/AVI with PCM, MP4/M4V/FLV with AAC, or WebM with Opus, `<name>_audio_processed.mkv` by default |
 
 Audio tools ship since 0.63.0. `stream` is a nonnegative audio-track ordinal (`video_audio` inspects all tracks and cleans every detected watermarked track while stream-copying unmarked tracks when `stream` is omitted, or targets one track when `stream` is set).
 `audio_invisible` and `video_audio` accept `method: "auto"` (default), `"spectral"`, `"encodec"`,

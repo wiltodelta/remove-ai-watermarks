@@ -183,42 +183,56 @@ def resynthesize(
     stems_native = (
         np.column_stack(((value[:, 0] + value[:, 1]) / 2, (value[:, 0] - value[:, 1]) / 2)) if mid_side else value
     )
-    prepared = src.pad_model(src.forward(stems_native, clock), clock)
-    if not np.isfinite(prepared).all():
+    stem_rms = [
+        float(np.sqrt(np.mean(np.square(stems_native[:, ch], dtype=np.float64)))) for ch in range(stems_native.shape[1])
+    ]
+    active_indices = [ch for ch, rms in enumerate(stem_rms) if rms >= _SILENT_STEM_RMS]
+    if not active_indices:
+        return np.zeros_like(value, dtype=np.float32)
+
+    prepared_active = src.pad_model(src.forward(stems_native[:, active_indices], clock), clock)
+    if not np.isfinite(prepared_active).all():
         raise ValueError("DAC prepared input must be finite")
 
-    output_channels: list[Any] = []
+    scales: list[float] = []
+    scaled_cols: list[Any] = []
+    for pos in range(len(active_indices)):
+        model_stem = prepared_active[:, pos]
+        peak_in = float(np.max(np.abs(model_stem)))
+        scale = min(32.0, 0.50 / max(peak_in, 1e-6)) if peak_in > 1e-6 else 1.0
+        scales.append(scale)
+        scaled_cols.append(np.ascontiguousarray(model_stem * scale, dtype=np.float32))
+
+    decoded_by_channel: dict[int, Any] = {}
     with _MODEL_LOCK, torch.inference_mode():
         model = (
             load_pinned_model(local_files_only=local_files_only)
             if device == "cpu"
             else load_pinned_model(local_files_only=local_files_only, device=device)
         )
-        for channel in range(prepared.shape[1]):
-            native_stem = stems_native[:, channel]
-            in_rms = float(np.sqrt(np.mean(np.square(native_stem, dtype=np.float64))))
-            if in_rms < _SILENT_STEM_RMS:
-                output_channels.append(np.zeros_like(native_stem, dtype=np.float32))
-                continue
-            model_stem = prepared[:, channel]
-            peak_in = float(np.max(np.abs(model_stem)))
-            scale = min(32.0, 0.50 / max(peak_in, 1e-6)) if peak_in > 1e-6 else 1.0
-            dac_in = (
-                torch.from_numpy(np.ascontiguousarray(model_stem * scale, dtype=np.float32)).view(1, 1, -1).to(device)
-            )
+        for pos, channel in enumerate(active_indices):
+            dac_in = torch.from_numpy(scaled_cols[pos]).view(1, 1, -1).to(device)
             encoded = model.encode(dac_in, n_quantizers=FIXED_QUANTIZERS)
             decoded_tensor = model.decode(audio_codes=encoded.audio_codes).audio_values
-            decoded = decoded_tensor.reshape(-1).detach().to(device="cpu", dtype=torch.float32).numpy() / scale
+            decoded = decoded_tensor.reshape(-1).detach().to(device="cpu", dtype=torch.float32).numpy() / scales[pos]
             if decoded.shape[0] < clock.padded_frames:
                 raise RuntimeError("DAC returned fewer samples than expected for the padded model grid")
             decoded = decoded[: clock.padded_frames]
             if not np.isfinite(decoded).all():
                 raise RuntimeError("DAC returned nonfinite samples")
-            restored = src.inverse(src.unpad_model(decoded, clock), clock)
-            out_rms = float(np.sqrt(np.mean(np.square(restored, dtype=np.float64))))
-            if out_rms > 1e-6:
-                restored = restored * (in_rms / out_rms)
-            output_channels.append(np.asarray(restored, dtype=np.float32))
+            decoded_by_channel[channel] = decoded
+
+    output_channels: list[Any] = []
+    for channel in range(stems_native.shape[1]):
+        if channel not in decoded_by_channel:
+            output_channels.append(np.zeros_like(stems_native[:, channel], dtype=np.float32))
+            continue
+        restored = src.inverse(src.unpad_model(decoded_by_channel[channel], clock), clock)
+        in_rms = stem_rms[channel]
+        out_rms = float(np.sqrt(np.mean(np.square(restored, dtype=np.float64))))
+        if out_rms > 1e-6:
+            restored = restored * (in_rms / out_rms)
+        output_channels.append(np.asarray(restored, dtype=np.float32))
 
     delivered = np.column_stack(output_channels)
     if mid_side:

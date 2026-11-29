@@ -261,6 +261,20 @@ def _audio_codec_args(suffix: str, info: AudioStreamInfo, *, bitexact: bool) -> 
     raise ValueError("Audio sample output must be WAV, FLAC, MP3, M4A, OGG, OGA, OPUS, AAC, or MKA")
 
 
+def _repair_mpeg2_lame_delay(path: Path) -> None:
+    """Repair FFmpeg 9.1 Lavc63.24+ MPEG-2 Layer III LAME Info encoder_delay (47 -> 576)."""
+    with path.open("r+b") as handle:
+        head = bytearray(handle.read(512))
+        idx = head.find(b"Lavc")
+        if idx < 0 or idx + 24 > len(head):
+            return
+        val = int.from_bytes(head[idx + 21 : idx + 24], "big")
+        enc_delay, end_pad = val >> 12, val & 0xFFF
+        if enc_delay == 47:
+            handle.seek(idx + 21)
+            handle.write(((576 << 12) | end_pad).to_bytes(3, "big"))
+
+
 def write_audio(
     info: AudioStreamInfo,
     output: Path,
@@ -331,6 +345,8 @@ def write_audio(
                 raise ValueError(f"Audio frame count mismatch: wrote {count}, expected {expected_frames}")
             process.stdin.close()
             finish_process(process, stderr, command)
+            if suffix == ".mp3" and info.sample_rate <= 24000:
+                _repair_mpeg2_lame_delay(staged)
             delivered = probe_audio(staged)
             from remove_ai_watermarks._internal.constants import AUDIO_OPUS_EXTENSIONS
 

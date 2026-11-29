@@ -580,8 +580,8 @@ source shorter than three seconds stays unverified. Symbol consistency is
 agreement, not watermark probability; on a negative it includes invalid framing
 hypotheses and can still be high.
 
-`remove_audio_invisible(source, output, force=False, verify=True, stream=0)`
-selects an adaptive minimal-distortion processing sequence. By default it skips without a compatible
+`remove_audio_invisible(source, output, force=False, verify=True, stream=0, *, before=None, ...)`
+selects an adaptive minimal-distortion processing sequence (reusing an already-computed `AudioProvenanceReport` when `before` is supplied so callers that ran `identify_audio` first skip re-scanning the source). By default it skips without a compatible
 positive source signal and publishes only a fully checked negative saved output.
 `AudioVerificationIncomplete` exposes `before` and `after` on rejection and
 preserves an existing output. `force=True` permits unverified or still-positive
@@ -642,8 +642,8 @@ selects that cohort's `method="auto"` candidate order and, because naming it
 asserts the proprietary mark is present, implies `allow_unverified=True`.
 
 `remove_video_audio(source, output, stream=0, force=False, verify=True)` processes
-one selected audio track into MKV/MOV with float PCM, or MP4 with lossy AAC
-(target 192 kbps), while copying other encoded streams. `remove_video_audio_all_streams(source, output=None, ...)` inspects every audio track in the container, stream-copying unmarked tracks and cleaning all positively detected audio tracks into one atomic mux (`VideoAudioMultiStreamResult`).
+one selected audio track into MKV/MOV/AVI with float PCM, MP4/M4V/FLV with lossy AAC
+(target 192 kbps), or WebM with Opus (target 192 kbps), while copying other encoded streams. `remove_video_audio_all_streams(source, output=None, ...)` inspects every audio track in the container, stream-copying unmarked tracks and cleaning all positively detected audio tracks into one atomic mux (`VideoAudioMultiStreamResult`).
 It returns `VideoAudioRemovalResult` with the same source/output decoder reports,
 delivered fidelity, `quality_passed`, `frames_processed`, `verified_removed`, and `skipped`, plus
 `unchanged_streams`, `source_audio_start`, `output_audio_start`, and caveats.
@@ -724,7 +724,7 @@ with the default `invisible_profile="auto"` (routing to `wan21-synthid` / `wan21
 recipe, or `invisible_profile="wan21-synthid"` / `"wan21-seedance"`
 on NVIDIA CUDA GPUs (or explicit Apple Silicon `device="mps"`) for full native-resolution 3D `Wan 2.1` video diffusion, and
 `invisible_quality="delivery"` (default) or `"master"` for their output encode.
-Pass `include_audio_invisible=True` (with `audio_scheme="auto"`, `audio_method="auto"`, `audio_allow_unverified=False`, `audio_allow_positive=False`, `audio_allow_quality_override=False`, `audio_streams=None`, or compatibility alias `audio_force=False`) to also inspect and clean compatible watermarked audio tracks in the same atomic pipeline.
+Pass `include_audio_invisible=True` (or `"auto"`, which cleans compatible or Google/Veo-identified audio tracks when `scipy` is installed and falls back cleanly to stream-copy when it is absent; with `audio_scheme="auto"`, `audio_method="auto"`, `audio_allow_unverified=False`, `audio_allow_positive=False`, `audio_allow_quality_override=False`, `audio_streams=None`, or compatibility alias `audio_force=False`) to also inspect and clean compatible watermarked audio tracks in the same atomic pipeline, and pass `encoder="software"` (`"auto"`, `"videotoolbox"`, or `"nvenc"`) on `remove_video_visible`, `remove_video_invisible`, `remove_video_all`, or `remove_video_batch` to select hardware-accelerated video encoding when supported.
 These options also apply to `remove_video_batch(..., mode="all")`, where each `VideoBatchItem` also exposes `audio_verification_scope` and `audio_quality_passed`.
 `VideoAllResult.invisible_profile` records the selected stage, or `None` when
 it did not run.
@@ -803,10 +803,10 @@ if result.remaining_metadata:
     raise RuntimeError(f"AI metadata remains: {result.remaining_metadata}")
 ```
 
-`remove_video_invisible` supports MP4, MOV, and M4V. It regenerates the complete
+`remove_video_invisible` supports MP4, MOV, M4V, MKV, WebM, AVI, and FLV. It regenerates the complete
 video through a VAE in bounded batches, shares one seeded latent-noise field
-across all frames, applies default motion-compensated optical-flow blending (`temporal_stabilize=True`) to suppress VAE inter-frame flicker (`fps=None` preserves native source FPS), streams pixels to ffmpeg, copies complete audio, strips
-source metadata, and publishes atomically. The default output is
+across all frames, applies default motion-compensated optical-flow blending (`temporal_stabilize=True`) to suppress VAE inter-frame flicker (`fps=None` preserves native source FPS, VFR presentation timestamps, non-zero start offsets, and ISOBMFF video end durations), streams pixels to ffmpeg (`encoder="software"`, `"auto"`, `"videotoolbox"`, or `"nvenc"`), copies complete audio, strips
+source metadata, and publishes atomically. `scan_video_marks` also accepts `frame_stride >= 1` for strided post-verification scans. The default output is
 `input_clean.mp4`; a distinct same-container output is required.
 
 The returned `VideoInvisibleResult` includes output geometry, frame rate, frame

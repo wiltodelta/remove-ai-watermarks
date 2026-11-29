@@ -401,4 +401,13 @@ In Wave 14 (2026-11-26, `v0.76.0`):
     `veo/provider-original.mp4` and `240/240` on clean ceramic-jar video `41b3e3bf...` while preserving `90/90` on
     `hailuo/example.mp4` and `124/124` on `hailuo/provider-original.mp4` including `720p`/`480p` CRF 28 re-encodes).
 
+In Wave 15 (2026-11-28, `v0.77.0`):
+- **Video pixel & visible-stage latency, VFR preservation, and hardware encoding**:
+  - Preserved per-frame presentation timestamps, VFR bursts (`preserve_all_frames=True`), non-zero `start_pts`, and ISOBMFF terminal durations in 2D `synthid` (`fps=None` via `_TimestampedNutWriter`).
+  - Bypassed redundant optical-flow/MSE telemetry inside `remove_video_all` / `remove_video_batch` (`compute_metrics=False`), moved `_upscale_clean_guide` onto `cuda`/`mps` with cached 9-tap separable Gaussian kernels (`0.704s -> 0.245s`, `2.9x` faster on 16 frames at `1080p`), eliminated the intermediate `crf=0` `master` file on `Seedance` `quality="delivery"`, and wired `--encoder [software|auto|videotoolbox|nvenc]` across `video visible|invisible|all|batch`.
+  - Bounded `erase_cv2` via `cv2.boundingRect` (`5.64 ms -> 2.21 ms` per `1080p` frame, `2.6x` faster), added static overlapping-donor/neighbor Farnebäck fast-skips in `video_temporal.py`, and added `frame_stride` on `scan_video_marks` (`0.403s -> 0.252s` at `stride=6`).
+- **Audio batching, 7-container mux parity, and FFmpeg 9.1 fixes**:
+  - Added length-grouped `audioseal.read_batch(..., batch_size=8)` (`0.308s -> 0.230s`, `1.34x` faster on CPU and batching interleaved 16 kHz + 24/48 kHz windows), `load_pinned_detector(device=...)`, dual-mono (`L == R`) channel deduplication (`1.270s` on 30s 44.1 kHz stereo), first-batch post-verification abort before `measure_fidelity`, and `before=` report reuse on `remove_audio_invisible` / `remove_audio_all`.
+  - Extended `video_audio` (`remove_video_audio` and `remove_video_audio_all_streams`) to `.avi` (float PCM) and `.flv` (192 kbps AAC), added `include_audio_invisible="auto"` with Google/Veo DAC routing in `remove_video_all`, and repaired FFmpeg 9.1 `Lavc63.24+` MPEG-2 (`<= 24 kHz`) MP3 `encoder_delay` (`47 -> 576`) plus `-sws_flags neighbor` on 16-bit `yuv420p10le -> bgr48le` video decodes.
+
 

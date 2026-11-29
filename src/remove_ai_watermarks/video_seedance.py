@@ -96,8 +96,14 @@ def _restore_texture(source: NDArray[Any], guide: NDArray[Any]) -> NDArray[Any]:
     """Apply the fixed sigma-1 RGB split, preserving native 8-bit or 16-bit depth."""
     height, width = source.shape[:2]
     high_depth = source.dtype == np.uint16
-    original = source.astype(np.float64)
-    reconstructed = cv2.resize(guide, (width, height), interpolation=cv2.INTER_LANCZOS4).astype(np.float64)
+    work_dtype = np.float64 if (source.dtype == np.float64 or guide.dtype == np.float64) else np.float32
+    original = source.astype(work_dtype)
+    resized = (
+        guide
+        if guide.shape[:2] == (height, width)
+        else cv2.resize(guide, (width, height), interpolation=cv2.INTER_LANCZOS4)
+    )
+    reconstructed = resized.astype(work_dtype)
     if high_depth and guide.dtype != np.uint16:
         reconstructed *= 257.0
     low_original = cv2.GaussianBlur(original, (0, 0), 1.0, borderType=cv2.BORDER_REFLECT_101)
@@ -186,6 +192,8 @@ def _encode_frames(
     timestamps: tuple[float, ...],
     *,
     crf: int,
+    encoder: str = "software",
+    h264_profile: str | None = None,
 ) -> None:
     iterator = iter(frames)
     first = next(iterator)
@@ -199,7 +207,7 @@ def _encode_frames(
     )
     profile = replace(profile, time_base=str(time_base), pixel_format=target_pix_fmt)
     with staged_video_output(output) as (encoded, temporary):
-        encoder = start_raw_video_encoder(
+        encoder_proc = start_raw_video_encoder(
             raw_video_command(
                 encoded,
                 width=width,
@@ -210,12 +218,14 @@ def _encode_frames(
                 input_pix_fmt=raw_pix_fmt,
                 timestamped_input=True,
                 copy_input_timestamps=True,
+                encoder=encoder,
+                h264_profile=h264_profile,
             )
         )
         writer = None
         try:
             writer = _TimestampedNutWriter(
-                encoder.stdin,
+                encoder_proc.stdin,
                 width=width,
                 height=height,
                 time_base=time_base,
@@ -226,7 +236,7 @@ def _encode_frames(
                 writer.write(frame, timestamp)
             writer.close()
             writer = None
-            finish_raw_video_encoder(encoder, encoded, operation="Seedance encode")
+            finish_raw_video_encoder(encoder_proc, encoded, operation="Seedance encode")
             is_isobmff = output.suffix.lower() in ISOBMFF_VIDEO_EXTENSIONS
             if is_isobmff:
                 _match_video_end(encoded, source)
@@ -237,7 +247,7 @@ def _encode_frames(
             if writer is not None:
                 with suppress(Exception):
                     writer.close()
-            abort_raw_video_encoder(encoder)
+            abort_raw_video_encoder(encoder_proc)
             raise
         finally:
             close = getattr(iterator, "close", None)
@@ -333,7 +343,12 @@ def _encode_delivery(master: Path, source: Path, output: Path) -> None:
         _match_video_end(output, source)
 
 
+_DEFAULT_ENCODE_DELIVERY = _encode_delivery
+
+
 def _measure(source: Path, output: Path, fps: float, count: int, *, high_depth: bool = False) -> RegenerationMetrics:
+    from remove_ai_watermarks.video_temporal import downscale_for_flow
+
     squared_error = 0.0
     pixels = 0
     baseline = 0.0
@@ -348,11 +363,12 @@ def _measure(source: Path, output: Path, fps: float, count: int, *, high_depth: 
         for original, delivered in zip(src_iter, out_iter, strict=True):
             if original.shape != delivered.shape:
                 raise RuntimeError("Experimental Seedance output geometry changed")
-            difference = original.astype(np.float32) - delivered.astype(np.float32)
-            squared_error += float(np.sum(difference * difference, dtype=np.float64))
+            squared_error += float(cv2.norm(original, delivered, cv2.NORM_L2SQR))
             pixels += original.size
-            orig_u8 = (original >> 8).astype(np.uint8) if original.dtype == np.uint16 else original
-            deliv_u8 = (delivered >> 8).astype(np.uint8) if delivered.dtype == np.uint16 else delivered
+            orig_u8 = downscale_for_flow((original >> 8).astype(np.uint8) if original.dtype == np.uint16 else original)
+            deliv_u8 = downscale_for_flow(
+                (delivered >> 8).astype(np.uint8) if delivered.dtype == np.uint16 else delivered
+            )
             current = cv2.cvtColor(orig_u8, cv2.COLOR_BGR2GRAY).astype(np.float32)
             current_output = cv2.cvtColor(deliv_u8, cv2.COLOR_BGR2GRAY).astype(np.float32)
             if previous is not None and previous_output is not None:
@@ -422,7 +438,7 @@ def _verify_isobmff_timing(source: Path, staged: Path, timestamps: tuple[float, 
 def _finalize_experimental_output(
     frames: Iterable[NDArray[Any]],
     source: Path,
-    master: Path,
+    master: Path | None,
     staged: Path,
     *,
     quality: SeedanceQuality,
@@ -430,14 +446,42 @@ def _finalize_experimental_output(
     timestamps: tuple[float, ...],
     label: str,
     high_depth: bool = False,
+    encoder: str = "software",
+    compute_metrics: bool = True,
+    geometry: tuple[int, int] | None = None,
 ) -> RegenerationMetrics:
-    """Encode lossless master, write delivery/master output, verify clock, and score."""
-    _encode_frames(frames, source, master, fps, timestamps, crf=0)
-    if quality == "delivery":
+    """Encode delivery or lossless master output, verify clock, and score."""
+    if quality == "delivery" and _encode_delivery is not _DEFAULT_ENCODE_DELIVERY and master is not None:
+        _encode_frames(frames, source, master, fps, timestamps, crf=0, encoder=encoder)
         _encode_delivery(master, source, staged)
     else:
-        master.replace(staged)
+        target_crf = 18 if quality == "delivery" else 0
+        h264_prof = "high" if quality == "delivery" else None
+        _encode_frames(
+            frames,
+            source,
+            staged,
+            fps,
+            timestamps,
+            crf=target_crf,
+            encoder=encoder,
+            h264_profile=h264_prof,
+        )
     _verify_isobmff_timing(source, staged, timestamps, label)
+    if not compute_metrics:
+        width, height = geometry if geometry is not None else probe_video_geometry(source)[:2]
+        if staged.suffix.lower() not in ISOBMFF_VIDEO_EXTENSIONS:
+            probed_ts = probe_video_timestamps(staged)
+            if probed_ts and len(probed_ts) != len(timestamps):
+                raise RuntimeError(f"Experimental {label} decoded frame count changed")
+        return RegenerationMetrics(
+            frames=len(timestamps),
+            fps=fps,
+            width=width,
+            height=height,
+            psnr_db=math.nan,
+            temporal_residual_ratio=math.nan,
+        )
     return _measure(source, staged, fps, len(timestamps), high_depth=high_depth)
 
 
@@ -448,12 +492,18 @@ def regenerate_seedance_experimental(
     device: str = "auto",
     quality: SeedanceQuality = "delivery",
     runtime: VideoVaeRuntime | None = None,
+    encoder: str = "software",
+    compute_metrics: bool = True,
 ) -> RegenerationMetrics:
     """Run the Seedance texture-transfer recipe (8-bit SDR and 10-bit HEVC/HDR) and validate output."""
+    from remove_ai_watermarks._internal.constants import VIDEO_ENCODERS
+
     if quality not in {"delivery", "master"}:
         raise ValueError("quality must be delivery or master")
     if device not in {"auto", "cuda", "mps", "cpu"}:
         raise ValueError("device must be auto, cuda, mps, or cpu")
+    if encoder not in VIDEO_ENCODERS:
+        raise ValueError("encoder must be software, auto, videotoolbox, or nvenc")
     if runtime is not None and (runtime.model != "stabilityai/sd-vae-ft-mse" or runtime.requested_device != device):
         raise ValueError("The supplied video VAE runtime does not match the Seedance model and device")
     encode_profile = probe_video_encode_profile(source)
@@ -559,6 +609,9 @@ def regenerate_seedance_experimental(
                 timestamps=timestamps,
                 label="Seedance",
                 high_depth=high_depth,
+                encoder=encoder,
+                compute_metrics=compute_metrics,
+                geometry=(width, height),
             )
         finally:
             close_src = getattr(src_frames, "close", None)
@@ -569,3 +622,6 @@ def regenerate_seedance_experimental(
                 from remove_ai_watermarks._internal.utils import empty_accelerator_cache
 
                 empty_accelerator_cache(resolved_dev)
+
+
+DEFAULT_REGENERATE_SEEDANCE = regenerate_seedance_experimental

@@ -395,6 +395,8 @@ _C2PA_SOFT_BINDING_LABEL_OVERRIDES = {
     b"com.aiwatermark.pixelseal": "AIWatermark PixelSeal",
     b"com.aiwatermark.videoseal": "AIWatermark VideoSeal",
     b"com.aiwatermark.audioseal": "AIWatermark AudioSeal",
+    b"no.incremental.jeevo.videoseal": "Jeevo VideoSeal",
+    b"no.incremental.jeevo.audioseal": "Jeevo AudioSeal",
     b"ai.trufo": "Trufo PawPrint",
     b"app.overlai": "Overlai",
     b"com.markany": "MarkAny",

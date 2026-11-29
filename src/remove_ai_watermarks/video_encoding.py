@@ -604,7 +604,7 @@ def _video_codec_args(
         args.extend(["-x265-params", ":".join(x265_params)])
         return args
     args = ["-c:v", "libx264", "-preset", "medium", "-crf", str(crf)]
-    if h264_profile is not None:
+    if h264_profile is not None and crf > 0 and profile.pixel_format == "yuv420p":
         args.extend(["-profile:v", h264_profile])
     x264_params: list[str] = []
     if profile.color_primaries == "bt709":

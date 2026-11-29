@@ -627,10 +627,10 @@ Filters and resynthesis can alter speech timbre, music, or fine visual detail;
 quality and synchronization must accompany a detector result.
 
 By default, visual video paths copy audio unchanged unless `--audio-invisible`
-(`include_audio_invisible=True` on `remove_video_all` / `remove_video_batch`) is
+(`include_audio_invisible=True` or `"auto"` on `remove_video_all` / `remove_video_batch`, and default multimodal `all` / `batch`) is
 enabled. `video audio` inspects all audio tracks and cleans every watermarked
 audio stream by default (`remove_video_audio_all_streams`), or restricts
-processing to one or more tracks via repeatable `--stream N`; it saves float PCM in MKV/MOV or lossy AAC in MP4 (target 192 kbps),
+processing to one or more tracks via repeatable `--stream N`; it saves float PCM in MKV/MOV/AVI, lossy AAC in MP4/M4V/FLV (target 192 kbps), or Opus in WebM (target 192 kbps),
 and copies all non-target streams unchanged. Publication checks untouched
 streams' encoded packet hashes, timestamps, and audio priming/tail trimming,
 each cleaned audio track's continuous timeline, sample-frame count and offset,

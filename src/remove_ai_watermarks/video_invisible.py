@@ -15,6 +15,7 @@ import math
 from collections import deque
 from contextlib import ExitStack
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import chain
 from typing import TYPE_CHECKING, Any
 
@@ -48,6 +49,7 @@ from remove_ai_watermarks.video_temporal import (
     _motion_residual,
     anchor_low_freq_color,
     build_temporal_reference,
+    downscale_for_flow,
     iter_stabilized_regenerated_frames,
     temporal_residual_ratio,
 )
@@ -273,6 +275,7 @@ def _iter_sampled_frames(
     high_depth: bool = False,
     source_size: tuple[int, int] | None = None,
     timestamps: Sequence[float] | None = None,
+    preserve_all_frames: bool = False,
     _frame_stream: Iterable[NDArray[Any]] | None = None,
 ) -> Generator[NDArray[Any], None, None]:
     """Yield uniformly sampled frames without retaining the full video or converting dropped frames."""
@@ -280,7 +283,9 @@ def _iter_sampled_frames(
     next_sample_time = 0.0
     base_ts = float(timestamps[0]) if timestamps else 0.0
     selected_set = (
-        set(select_sampled_indices(timestamps, effective_fps, duration=duration)) if timestamps is not None else None
+        set(select_sampled_indices(timestamps, effective_fps, duration=duration))
+        if (timestamps is not None and not preserve_all_frames)
+        else None
     )
     max_selected = max(selected_set, default=-1) if selected_set is not None else None
 
@@ -296,16 +301,21 @@ def _iter_sampled_frames(
                         else cv2.resize(frame, size, interpolation=cv2.INTER_LANCZOS4)
                     )
                 continue
-            timestamp = frame_index / source_fps
+            timestamp = (
+                float(timestamps[frame_index]) - base_ts
+                if timestamps is not None and frame_index < len(timestamps)
+                else frame_index / source_fps
+            )
             if duration is not None and timestamp + 1e-9 >= duration:
                 break
-            if timestamp + 1e-9 >= next_sample_time:
+            if preserve_all_frames or timestamp + 1e-9 >= next_sample_time:
                 yield (
                     frame
                     if (frame.shape[1], frame.shape[0]) == size
                     else cv2.resize(frame, size, interpolation=cv2.INTER_LANCZOS4)
                 )
-                next_sample_time += sample_period
+                if not preserve_all_frames:
+                    next_sample_time += sample_period
         return
 
     if high_depth:
@@ -331,8 +341,8 @@ def _iter_sampled_frames(
                 )
                 if duration is not None and timestamp + 1e-9 >= duration:
                     break
-                want = timestamp + 1e-9 >= next_sample_time
-                if want:
+                want = True if preserve_all_frames else (timestamp + 1e-9 >= next_sample_time)
+                if want and not preserve_all_frames:
                     next_sample_time += sample_period
             if has_grab:
                 if not capture.grab():
@@ -445,6 +455,7 @@ def encode_video_frames(
     output: Path,
     *,
     fps: float,
+    encoder: str = "software",
 ) -> None:
     """Encode regenerated frames, copy audio, and omit source metadata."""
     iterator = iter(frames)
@@ -467,6 +478,7 @@ def encode_video_frames(
                     crf=18,
                     profile=probe_video_encode_profile(source),
                     input_pix_fmt=raw_pix_fmt,
+                    encoder=encoder,
                 )
             )
             frame_pipe = process.stdin
@@ -482,18 +494,54 @@ def encode_video_frames(
                 raise
 
 
+@lru_cache(maxsize=8)
+def _gaussian_unsharp_kernels(device_str: str) -> tuple[Any, Any]:
+    import torch
+
+    radius = 4
+    coords = torch.arange(-radius, radius + 1, device=device_str, dtype=torch.float32)
+    kernel_1d = torch.exp(-(coords * coords) / (2.0 * 1.2 * 1.2))
+    kh = (kernel_1d / kernel_1d.sum()).view(1, 1, 1, -1).expand(3, 1, 1, -1).contiguous()
+    return kh, kh.transpose(2, 3).contiguous()
+
+
 def _upscale_clean_guide(
     native_reference: NDArray[Any],
     small_reference: NDArray[Any],
     guide_small: NDArray[Any],
+    *,
+    device: str = "cpu",
 ) -> NDArray[Any]:
     """Color-anchor at guide resolution and upscale cleanly without source HF residual leakage."""
     target_h, target_w = native_reference.shape[:2]
     anchored_small = anchor_low_freq_color(small_reference, guide_small)
     if anchored_small.shape[:2] == (target_h, target_w):
         return anchored_small
+    if device in {"cuda", "mps"}:
+        import torch
+        import torch.nn.functional as F
+
+        is_u16 = anchored_small.dtype == np.uint16
+        peak = 65535.0 if is_u16 else 255.0
+        with torch.inference_mode():
+            raw_np = anchored_small.astype(np.int32) if is_u16 else np.ascontiguousarray(anchored_small)
+            src_t = torch.from_numpy(raw_np).to(device=device).to(dtype=torch.float32).permute(2, 0, 1).unsqueeze(0)
+            up = F.interpolate(src_t, size=(target_h, target_w), mode="bicubic", align_corners=False, antialias=True)
+            up = up.clamp(0.0, peak)
+            kh, kv = _gaussian_unsharp_kernels(str(device))
+            blur_h = F.conv2d(F.pad(up, (4, 4, 0, 0), mode="reflect"), kh, groups=3)
+            blur = F.conv2d(F.pad(blur_h, (0, 0, 4, 4), mode="reflect"), kv, groups=3)
+            sharp = (up + 0.35 * (up - blur)).clamp(0.0, peak).round().squeeze(0).permute(1, 2, 0)
+            if is_u16:
+                return sharp.to(torch.int32).cpu().numpy().astype(np.uint16)
+            return sharp.to(torch.uint8).cpu().numpy()
     upscaled = cv2.resize(anchored_small, (target_w, target_h), interpolation=cv2.INTER_LANCZOS4)
     return unsharp_mask(upscaled, amount=0.35, sigma=1.2)
+
+
+def _metric_frame(frame: NDArray[Any], max_long_side: int = 512) -> NDArray[Any]:
+    """Downsample large frames to flow resolution for bounded temporal-residual scoring."""
+    return downscale_for_flow(frame, max_long_side=max_long_side)
 
 
 def regenerate_video_candidate(
@@ -512,17 +560,27 @@ def regenerate_video_candidate(
     temporal_stabilize: bool = True,
     timestamps: Sequence[float] | None = None,
     output_size: tuple[int, int] | None = None,
+    encoder: str = "software",
+    compute_metrics: bool = True,
     _frame_stream: Iterable[NDArray[Any]] | None = None,
 ) -> RegenerationMetrics:
     """Regenerate video pixels and return fidelity metrics.
 
     The default profile is certified against the provider oracle. This function
     does not perform a per-file SynthID decode because Google exposes no local
-    decoder. When ``fps=None``, the source video's native frame rate is preserved.
+    decoder. When ``fps=None``, the source video's native frame rate and per-frame
+    timestamps (including VFR and non-zero start PTS) are preserved.
     Latent regeneration runs at ``long_side`` and upscales cleanly to
     ``output_size`` (defaulting to native ``(width, height)``) with CIE Lab
     low-frequency color anchoring.
     """
+    from contextlib import suppress
+    from dataclasses import replace
+
+    from remove_ai_watermarks._internal.constants import ISOBMFF_VIDEO_EXTENSIONS, VIDEO_ENCODERS
+    from remove_ai_watermarks.video_encoding import probe_video_timestamps
+    from remove_ai_watermarks.video_visible import _timestamp_time_base, _TimestampedNutWriter
+
     if not 0.0 <= noise_std <= 1.0:
         raise ValueError("noise_std must be between 0 and 1")
     if fps is not None and fps < 1.0:
@@ -533,9 +591,12 @@ def regenerate_video_candidate(
         raise ValueError("duration must be positive")
     if device not in {"auto", "cuda", "mps", "cpu"}:
         raise ValueError("device must be auto, cuda, mps, or cpu")
+    if encoder not in VIDEO_ENCODERS:
+        raise ValueError("encoder must be software, auto, videotoolbox, or nvenc")
     width, height, source_fps = _probe_video(source)
     out_w, out_h = (width, height) if output_size is None else output_size
     size = _fit_size(out_w, out_h, min(long_side, max(out_w, out_h)))
+    preserve_native_cadence = fps is None
     effective_fps = source_fps if fps is None else min(fps, source_fps)
     if (out_w, out_h) != (width, height) or effective_fps < source_fps - 0.5:
         log.warning(
@@ -572,7 +633,35 @@ def regenerate_video_candidate(
             f"{color_trc or 'unknown transfer'} to 8-bit SDR"
         )
 
+    raw_timestamps = (
+        [float(t) for t in timestamps]
+        if timestamps is not None
+        else (list(probed_ts) if preserve_native_cadence and (probed_ts := probe_video_timestamps(source)) else None)
+    )
+    active_timestamps: list[float] | None = raw_timestamps or None
+    if active_timestamps and duration is not None:
+        base_t = active_timestamps[0]
+        trimmed_timestamps = [t for t in active_timestamps if t - base_t + 1e-9 < duration]
+        active_timestamps = trimmed_timestamps or None
+
+    use_timestamped_nut = bool(preserve_native_cadence and active_timestamps and len(active_timestamps) >= 2)
     raw_pix_fmt = "bgr48le" if high_depth else "bgr24"
+    time_base = _timestamp_time_base(getattr(encode_profile, "time_base", None))
+    cmd_profile = (
+        replace(
+            encode_profile,
+            time_base=str(time_base),
+            pixel_format=(
+                encode_profile.pixel_format
+                if (high_depth and encode_profile.pixel_format in HIGH_BIT_DEPTH_PIXEL_FORMATS)
+                else "yuv420p"
+            ),
+        )
+        if use_timestamped_nut
+        else encode_profile
+    )
+    h264_prof = "high" if use_timestamped_nut else None
+
     with staged_video_output(output) as (encoded_video, temporary_output):
         process = start_raw_video_encoder(
             raw_video_command(
@@ -581,11 +670,16 @@ def regenerate_video_candidate(
                 height=out_h,
                 fps=effective_fps,
                 crf=18,
-                profile=encode_profile,
+                profile=cmd_profile,
+                timestamped_input=use_timestamped_nut,
+                copy_input_timestamps=use_timestamped_nut,
                 input_pix_fmt=raw_pix_fmt,
+                encoder=encoder,
+                h264_profile=h264_prof,
             )
         )
         frame_pipe = process.stdin
+        nut_writer: _TimestampedNutWriter | None = None
         frame_count = 0
         squared_error = 0.0
         pixel_count = 0
@@ -596,17 +690,27 @@ def regenerate_video_candidate(
         previous_candidate_f32: np.ndarray | None = None
         shared_noise: Any | None = None
         try:
+            if use_timestamped_nut and active_timestamps is not None:
+                nut_writer = _TimestampedNutWriter(
+                    frame_pipe,
+                    width=out_w,
+                    height=out_h,
+                    time_base=time_base,
+                    start_pts=round(active_timestamps[0] / float(time_base)),
+                    pix_fmt=raw_pix_fmt,
+                )
             sample_kwargs: dict[str, Any] = {
                 "source_fps": source_fps,
                 "duration": duration,
                 "effective_fps": effective_fps,
                 "size": (out_w, out_h),
+                "preserve_all_frames": preserve_native_cadence,
             }
             if high_depth:
                 sample_kwargs["high_depth"] = True
                 sample_kwargs["source_size"] = (width, height)
-            if timestamps is not None:
-                sample_kwargs["timestamps"] = timestamps
+            if active_timestamps is not None and len(active_timestamps) >= 2:
+                sample_kwargs["timestamps"] = active_timestamps
             if _frame_stream is not None:
                 sample_kwargs["_frame_stream"] = _frame_stream
             sampled_frames = _iter_sampled_frames(source, **sample_kwargs)
@@ -664,32 +768,45 @@ def regenerate_video_candidate(
                     iter_stabilized_regenerated_frames(_small_pairs()) if temporal_stabilize else _small_pairs()
                 )
                 return (
-                    (out_ref, _upscale_clean_guide(out_ref, small_ref, small_cand))
+                    (out_ref, _upscale_clean_guide(out_ref, small_ref, small_cand, device=resolved_device))
                     for small_ref, small_cand in raw_pairs
                     for out_ref in (frame_queue.popleft(),)
                 )
 
             for reference, candidate in _final_pairs():
-                write_raw_frame_bytes(frame_pipe, candidate)
-                reference_f32 = reference.astype(np.float32)
-                candidate_f32 = candidate.astype(np.float32)
-                difference = reference_f32 - candidate_f32
-                squared_error += float(np.sum(difference * difference, dtype=np.float64))
-                pixel_count += reference.size
-                ref_u8 = (reference >> 8).astype(np.uint8) if reference.dtype == np.uint16 else reference
-                current_gray = cv2.cvtColor(ref_u8, cv2.COLOR_BGR2GRAY)
-                if (
-                    previous_gray is not None
-                    and previous_reference_f32 is not None
-                    and previous_candidate_f32 is not None
-                ):
-                    frame_maps = _backward_map(current_gray, previous_gray)
-                    temporal_baseline += _motion_residual(reference_f32, previous_reference_f32, frame_maps)
-                    temporal_candidate += _motion_residual(candidate_f32, previous_candidate_f32, frame_maps)
-                previous_gray = current_gray
-                previous_reference_f32 = reference_f32
-                previous_candidate_f32 = candidate_f32
+                if nut_writer is not None and active_timestamps is not None:
+                    ts_val = (
+                        active_timestamps[frame_count]
+                        if frame_count < len(active_timestamps)
+                        else active_timestamps[-1] + (frame_count - len(active_timestamps) + 1) / effective_fps
+                    )
+                    nut_writer.write(candidate, ts_val)
+                else:
+                    write_raw_frame_bytes(frame_pipe, candidate)
+                if compute_metrics:
+                    squared_error += float(cv2.norm(reference, candidate, cv2.NORM_L2SQR))
+                    pixel_count += reference.size
+                    metric_ref = _metric_frame(reference)
+                    metric_cand = _metric_frame(candidate)
+                    metric_ref_f32 = metric_ref.astype(np.float32)
+                    metric_cand_f32 = metric_cand.astype(np.float32)
+                    ref_u8 = (metric_ref >> 8).astype(np.uint8) if metric_ref.dtype == np.uint16 else metric_ref
+                    current_gray = cv2.cvtColor(ref_u8, cv2.COLOR_BGR2GRAY)
+                    if (
+                        previous_gray is not None
+                        and previous_reference_f32 is not None
+                        and previous_candidate_f32 is not None
+                    ):
+                        frame_maps = _backward_map(current_gray, previous_gray)
+                        temporal_baseline += _motion_residual(metric_ref_f32, previous_reference_f32, frame_maps)
+                        temporal_candidate += _motion_residual(metric_cand_f32, previous_candidate_f32, frame_maps)
+                    previous_gray = current_gray
+                    previous_reference_f32 = metric_ref_f32
+                    previous_candidate_f32 = metric_cand_f32
                 frame_count += 1
+            if nut_writer is not None:
+                nut_writer.close()
+                nut_writer = None
             if frame_count < 2:
                 raise ValueError("The selected clip produced fewer than two frames")
             finish_raw_video_encoder(
@@ -697,8 +814,30 @@ def regenerate_video_candidate(
                 encoded_video,
                 operation="SynthID removal encode",
             )
-            mux_encoded_video(encoded_video, source, temporary_output, strip_metadata=True)
+            is_isobmff = output.suffix.lower() in ISOBMFF_VIDEO_EXTENSIONS
+            can_repair_end = (
+                use_timestamped_nut
+                and is_isobmff
+                and duration is None
+                and active_timestamps is not None
+                and frame_count == len(active_timestamps)
+            )
+            mux_encoded_video(
+                encoded_video,
+                source,
+                temporary_output,
+                strip_metadata=True,
+                copy_input_timestamps=use_timestamped_nut,
+            )
+            if can_repair_end:
+                from remove_ai_watermarks.video_seedance import _match_video_end
+
+                with suppress(Exception):
+                    _match_video_end(temporary_output, source)
         except Exception:
+            if nut_writer is not None:
+                with suppress(Exception):
+                    nut_writer.close()
             abort_raw_video_encoder(process)
             raise
         finally:
@@ -708,6 +847,15 @@ def regenerate_video_candidate(
 
                 empty_accelerator_cache(resolved_device)
 
+        if not compute_metrics:
+            return RegenerationMetrics(
+                frames=frame_count,
+                fps=effective_fps,
+                width=out_w,
+                height=out_h,
+                psnr_db=math.nan,
+                temporal_residual_ratio=math.nan,
+            )
         mse = squared_error / pixel_count
         peak = 65535.0 if high_depth else 255.0
         return RegenerationMetrics(

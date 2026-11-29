@@ -150,9 +150,9 @@ It accepts `--allow-unverified`, `--force`, `--verify/--no-verify`, `--stream`, 
 `-o` / `--output` with the same verification and exit policy as `audio invisible`.
 It also accepts `--method`, `--vocoder-device`, and `--vendor` with the same audio backend rules.
 When `--stream` is omitted (or repeated), every targeted audio track in the container is inspected sequentially; unmarked tracks are stream-copied unchanged while each positively detected track is cleaned and verified in the final mux.
-The default output is `SOURCE_audio_processed.mkv`. MKV and MOV store the selected audio as uncompressed float PCM and can substantially
-increase file size. An explicit `.mp4` output encodes only the selected track as
-lossy AAC with a target bitrate of 192 kbps. Final verification and fidelity
+The default output is `SOURCE_audio_processed.mkv`. MKV, MOV, and AVI store the selected audio as uncompressed float PCM and can substantially
+increase file size. Explicit `.mp4`, `.m4v`, and `.flv` outputs encode only the selected track as
+lossy AAC with a target bitrate of 192 kbps, while `.webm` encodes Opus at 192 kbps. Final verification and fidelity
 measurements use the delivered decoded audio, including AAC priming and tail trimming.
 Source formats and other stream codecs must be compatible with that container.
 
@@ -432,7 +432,7 @@ remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible --audio-invisi
 ```
 
 That option is supported across all seven video containers (`.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, `.flv`). It is lossy and uses the
-same default SynthID profile as `video invisible` (preserving native resolution and frame rate with motion-compensated optical-flow stabilization by default, and supporting `--low-memory` on `video invisible`, `video all`, and `video batch` to evict cached neural models and empty GPU/MPS allocator caches between stages and files). Pass `--audio-invisible` (`--no-audio-invisible` is the default) alongside `--audio-scheme` (default `auto`), `--audio-method` (default `auto`), repeatable `--audio-stream N` (to restrict inspection/processing to specific zero-based audio tracks), and optional `--audio-allow-unverified` (or `--audio-force`) to also inspect and clean compatible watermarked audio tracks in the same atomic pipeline, yielding 4-layer audiovisual cleaning (metadata + visible marks + video pixels + audio tracks). Silent videos skip `scipy` audio-extra requirements even when `--audio-invisible` is set. To select the Seedance recipe:
+same default SynthID profile as `video invisible` (preserving native resolution, native frame rate, and exact per-frame VFR/non-zero-start timestamps with motion-compensated optical-flow stabilization by default, supporting `--encoder [software|auto|videotoolbox|nvenc]` on `video visible`, `video invisible`, `video all`, and `video batch`, and supporting `--low-memory` on `video invisible`, `video all`, and `video batch` to evict cached neural models and empty GPU/MPS allocator caches between stages and files). Pass `--audio-invisible` (`--no-audio-invisible` is the default) alongside `--audio-scheme` (default `auto`), `--audio-method` (default `auto`), repeatable `--audio-stream N` (to restrict inspection/processing to specific zero-based audio tracks), and optional `--audio-allow-unverified` (or `--audio-force`) to also inspect and clean compatible watermarked audio tracks in the same atomic pipeline, yielding 4-layer audiovisual cleaning (metadata + visible marks + video pixels + audio tracks). Silent videos skip `scipy` audio-extra requirements even when `--audio-invisible` is set, and Google/Veo/SynthID videos auto-route `--audio-vendor auto` to Google DAC resynthesis. To select the Seedance recipe:
 
 ```bash
 remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible --profile seedance

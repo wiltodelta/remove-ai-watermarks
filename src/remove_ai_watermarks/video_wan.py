@@ -33,9 +33,7 @@ from remove_ai_watermarks.video_encoding import (
 )
 from remove_ai_watermarks.video_seedance import (
     SeedanceQuality,
-    _encode_frames,
     _frames,
-    _measure,
     _restore_texture,
     validate_experimental_mp4_source,
 )
@@ -523,14 +521,27 @@ def _finalize_wan_output(
     fps: float,
     timestamps: tuple[float, ...],
     high_depth: bool = False,
+    encoder: str = "software",
+    compute_metrics: bool = True,
+    geometry: tuple[int, int] | None = None,
 ) -> RegenerationMetrics:
     """Encode Wan 2.1 frames directly to delivery (CRF 18) or master (CRF 0) in a single pass."""
-    from remove_ai_watermarks.video_seedance import _verify_isobmff_timing
+    from remove_ai_watermarks.video_seedance import _finalize_experimental_output
 
-    target_crf = 18 if quality == "delivery" else 0
-    _encode_frames(frames, source, staged, fps, timestamps, crf=target_crf)
-    _verify_isobmff_timing(source, staged, timestamps, "Wan 2.1")
-    return _measure(source, staged, fps, len(timestamps), high_depth=high_depth)
+    return _finalize_experimental_output(
+        frames,
+        source,
+        None,
+        staged,
+        quality=quality,
+        fps=fps,
+        timestamps=timestamps,
+        label="Wan 2.1",
+        high_depth=high_depth,
+        encoder=encoder,
+        compute_metrics=compute_metrics,
+        geometry=geometry,
+    )
 
 
 def regenerate_wan_experimental(
@@ -545,6 +556,8 @@ def regenerate_wan_experimental(
     overlap_frames: int = WAN21_DEFAULT_OVERLAP_FRAMES,
     inference_steps: int | None = None,
     runtime: VideoWanRuntime | None = None,
+    encoder: str = "software",
+    compute_metrics: bool = True,
     _frame_stream: Iterable[np.ndarray] | None = None,
 ) -> RegenerationMetrics:
     """Run pinned 3D Wan 2.1 video-to-video regeneration and validate timestamps."""
@@ -629,6 +642,9 @@ def regenerate_wan_experimental(
                 fps=fps,
                 timestamps=timestamps,
                 high_depth=high_depth,
+                encoder=encoder,
+                compute_metrics=compute_metrics,
+                geometry=(width, height),
             )
         finally:
             if runtime is None:
@@ -636,3 +652,6 @@ def regenerate_wan_experimental(
                 from remove_ai_watermarks._internal.utils import empty_accelerator_cache
 
                 empty_accelerator_cache(resolved_dev)
+
+
+DEFAULT_REGENERATE_WAN = regenerate_wan_experimental

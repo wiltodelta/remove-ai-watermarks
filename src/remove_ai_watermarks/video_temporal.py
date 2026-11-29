@@ -23,17 +23,28 @@ if TYPE_CHECKING:
 _FLOW_MAX_LONG_SIDE = 512
 
 
+def downscale_for_flow(frame: NDArray[Any], max_long_side: int = _FLOW_MAX_LONG_SIDE) -> NDArray[Any]:
+    """Downsample ``frame`` to at most ``max_long_side`` along its longer axis using area averaging."""
+    height, width = frame.shape[:2]
+    long_side = max(width, height)
+    if long_side <= max_long_side:
+        return frame
+    scale = max_long_side / float(long_side)
+    return cv2.resize(
+        frame,
+        (max(16, round(width * scale)), max(16, round(height * scale))),
+        interpolation=cv2.INTER_AREA,
+    )
+
+
 def _scaled_farneback(from_gray: NDArray[Any], to_gray: NDArray[Any]) -> NDArray[Any]:
     """Run Farneback optical flow at bounded resolution and scale vectors back to native geometry."""
     height, width = from_gray.shape[:2]
-    long_side = max(width, height)
-    if long_side <= _FLOW_MAX_LONG_SIDE:
+    if max(width, height) <= _FLOW_MAX_LONG_SIDE:
         return cv2.calcOpticalFlowFarneback(from_gray, to_gray, None, 0.5, 3, 15, 3, 5, 1.2, 0)
-    scale = _FLOW_MAX_LONG_SIDE / float(long_side)
-    work_w = max(16, round(width * scale))
-    work_h = max(16, round(height * scale))
-    small_from = cv2.resize(from_gray, (work_w, work_h), interpolation=cv2.INTER_AREA)
-    small_to = cv2.resize(to_gray, (work_w, work_h), interpolation=cv2.INTER_AREA)
+    small_from = downscale_for_flow(from_gray)
+    small_to = downscale_for_flow(to_gray)
+    work_h, work_w = small_from.shape[:2]
     small_flow = cv2.calcOpticalFlowFarneback(small_from, small_to, None, 0.5, 3, 15, 3, 5, 1.2, 0)
     full_flow = cv2.resize(small_flow, (width, height), interpolation=cv2.INTER_LINEAR)
     full_flow[..., 0] *= float(width) / float(work_w)
@@ -249,6 +260,23 @@ def stabilize_filled_frame_bidirectional(
         nb_src_crop = nb_src[y0:y1, x0:x1]
         nb_clean_crop = nb_clean[y0:y1, x0:x1]
         nb_mask_crop = nb_mask[y0:y1, x0:x1]
+        nb_hole = nb_mask_crop > 0
+        zero_covered = current_hole & nb_hole
+        if float(np.mean(zero_covered[current_hole])) >= 0.85:
+            zero_occ = current_hole | nb_hole
+            zero_ctx = cv2.dilate(zero_occ.astype(np.uint8), kernel).astype(bool) & ~zero_occ
+            if np.count_nonzero(zero_ctx) >= 64:
+                zero_res = float(
+                    np.mean(
+                        np.abs(
+                            current_source_crop[zero_ctx].astype(np.float32) - nb_src_crop[zero_ctx].astype(np.float32)
+                        )
+                    )
+                )
+                if zero_res <= min(_depth_bounds(current_cleaned.dtype, 1.25)[0], eff_max_residual):
+                    conf = max(0.0, 1.0 - zero_res / eff_max_residual)
+                    accepted.append((conf, zero_covered, nb_clean_crop.astype(np.float32)))
+                    continue
         maps = _background_aligned_maps(current_source_crop, current_mask_crop, nb_src_crop, nb_mask_crop)
         warped_nb_src = _backward_warp(nb_src_crop, maps)
         warped_nb_clean = _backward_warp(nb_clean_crop, maps)
@@ -415,9 +443,7 @@ def recover_unobscured_background(
     curr_guard = cv2.dilate(curr_hole.astype(np.uint8) * 255, guard_kernel)
     curr_guard_mask = curr_guard > 0
     curr_gray_raw = _to_gray_u8(curr_src_crop)
-    # Pre-inpaint the watermark out of the flow-estimation grayscale image so
-    # Farneback tracks background motion rather than the moving overlay itself.
-    curr_gray_clean = cv2.inpaint(curr_gray_raw, curr_guard, 3.0, cv2.INPAINT_TELEA)
+    curr_gray_clean: NDArray[Any] | None = None
 
     ring_dilation = max(9, round(max(mask_width, mask_height) * 0.30)) | 1
     ring_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (ring_dilation, ring_dilation))
@@ -461,7 +487,26 @@ def recover_unobscured_background(
             donor_mask_crop = donor_mask[y0:y1, x0:x1]
             if np.any(donor_mask_crop > 0):
                 donor_guard = cv2.dilate((donor_mask_crop > 0).astype(np.uint8) * 255, guard_kernel)
+                donor_guard_bool = donor_guard > 0
+                if float(np.mean(donor_guard_bool[curr_hole])) >= 0.98:
+                    static_ctx = outer_ring & ~(curr_guard_mask | donor_guard_bool)
+                    if int(np.count_nonzero(static_ctx)) >= 48:
+                        static_mae = float(
+                            np.mean(
+                                np.abs(
+                                    curr_gray_raw[static_ctx].astype(np.float32)
+                                    - donor_gray_raw[static_ctx].astype(np.float32)
+                                )
+                            )
+                        )
+                        if static_mae < 1.25:
+                            continue
                 donor_gray_clean = cv2.inpaint(donor_gray_raw, donor_guard, 3.0, cv2.INPAINT_TELEA)
+
+        if curr_gray_clean is None:
+            # Pre-inpaint the watermark out of the flow-estimation grayscale image lazily so
+            # static overlapping donors skip both Telea and dense Farneback completely.
+            curr_gray_clean = cv2.inpaint(curr_gray_raw, curr_guard, 3.0, cv2.INPAINT_TELEA)
 
         flow_to_donor, fb_err = _coarse_shifted_flow(curr_gray_clean, donor_gray_clean)
         _raw_maps, _raw_bounds, _raw_donor_masked, raw_context = _project_donor_flow(flow_to_donor, donor_guard)

@@ -116,7 +116,7 @@ def _opus_aligned_decode_info(
             raise RuntimeError("Audio output changed the source sample rate or channel count")
         if (
             info.channel_layout
-            and suffix not in AUDIO_LOSSY_OUTPUT_EXTENSIONS
+            and suffix not in (*AUDIO_LOSSY_OUTPUT_EXTENSIONS, ".mp4", ".m4v", ".webm", ".flv")
             and delivered.channel_layout != info.channel_layout
         ):
             raise RuntimeError("Audio output changed the source channel layout")
@@ -156,7 +156,7 @@ def measure_fidelity(source: Path, info: audio_io.AudioStreamInfo, output: Path,
     import numpy as np
 
     decode_info, opus_clock = _opus_aligned_decode_info(info, output, stream=stream, strict_geometry=True)
-    adts_padding = output.suffix.lower() == ".aac"
+    adts_padding = output.suffix.lower() in {".aac", ".flv"}
     relaxed_len = opus_clock or adts_padding
     power = output_power = residual = max_error = peak = source_peak = 0.0
     count = above = source_above = 0

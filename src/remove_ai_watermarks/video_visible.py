@@ -2432,8 +2432,11 @@ def _scan_video_detectors(
     detectors: dict[str, Any],
     *,
     collect_timestamps: bool = True,
+    frame_stride: int = 1,
 ) -> dict[str, VideoScan]:
     """Collect untrusted candidates per detector and frame, using coarse-to-fine multi-mark pruning."""
+    if frame_stride < 1:
+        raise ValueError("frame_stride must be at least 1")
     capture = open_video_capture(source)
     if not capture.isOpened():
         raise RuntimeError(f"OpenCV could not decode video: {source}")
@@ -2449,8 +2452,10 @@ def _scan_video_detectors(
         cv2.setNumThreads(1)
     try:
         probed_timestamps = probe_video_timestamps(source) if collect_timestamps else ()
-        use_coarse = bool(detectors) and not (0 < len(probed_timestamps) < _COARSE_MIN_CLIP_FRAMES)
-        stride = _COARSE_SCAN_STRIDE if use_coarse else 1
+        use_coarse = (
+            frame_stride == 1 and bool(detectors) and not (0 < len(probed_timestamps) < _COARSE_MIN_CLIP_FRAMES)
+        )
+        stride = frame_stride if frame_stride > 1 else (_COARSE_SCAN_STRIDE if use_coarse else 1)
         can_grab = callable(getattr(capture, "grab", None)) and (not collect_timestamps or bool(probed_timestamps))
         by_mark: dict[str, dict[int, FrameLocalization]] = {mark: {} for mark in detectors}
         fallback_timestamps: list[float] = []
@@ -2566,6 +2571,7 @@ def scan_video_marks(
     marks: tuple[str, ...] = VIDEO_VISIBLE_MARKS,
     *,
     collect_timestamps: bool = True,
+    frame_stride: int = 1,
 ) -> dict[str, VideoScan]:
     """Decode once and collect candidates for every requested provider mark.
 
@@ -2604,6 +2610,7 @@ def scan_video_marks(
         source,
         {mark: detectors[mark] for mark in marks},
         collect_timestamps=collect_timestamps,
+        frame_stride=frame_stride,
     )
 
 
@@ -3455,6 +3462,7 @@ def encode_clean_video(
     allow_unmasked_donors: bool = True,
     trim_end_frame: int | None = None,
     crf: int = 14,
+    encoder: str = "software",
 ) -> int:
     """Decode again, fill accepted regions, and atomically encode with complete audio."""
     if len(regions) != len(scan.detections):
@@ -3492,26 +3500,30 @@ def encode_clean_video(
                 profile,
                 time_base=f"{time_base.numerator}/{time_base.denominator}",
             )
-        selective_removed = _try_selective_gop_clean_encode(
-            source,
-            temporary_output,
-            active_scan,
-            active_regions,
-            backend=backend,
-            strip_metadata=strip_metadata,
-            padding_fraction=padding_fraction,
-            mask_style=mask_style,
-            slot_padding_fractions=slot_padding_fractions,
-            slot_mask_styles=slot_mask_styles,
-            temporal_consistency=temporal_consistency,
-            dilate_px=dilate_px,
-            allow_unmasked_donors=allow_unmasked_donors,
-            trim_end_frame=trim_end_frame,
-            trim_end_seconds=trim_end_seconds,
-            crf=crf,
-            profile=profile,
-            timestamped_input=timestamped_input,
-            high_depth=high_depth,
+        selective_removed = (
+            _try_selective_gop_clean_encode(
+                source,
+                temporary_output,
+                active_scan,
+                active_regions,
+                backend=backend,
+                strip_metadata=strip_metadata,
+                padding_fraction=padding_fraction,
+                mask_style=mask_style,
+                slot_padding_fractions=slot_padding_fractions,
+                slot_mask_styles=slot_mask_styles,
+                temporal_consistency=temporal_consistency,
+                dilate_px=dilate_px,
+                allow_unmasked_donors=allow_unmasked_donors,
+                trim_end_frame=trim_end_frame,
+                trim_end_seconds=trim_end_seconds,
+                crf=crf,
+                profile=profile,
+                timestamped_input=timestamped_input,
+                high_depth=high_depth,
+            )
+            if encoder == "software"
+            else None
         )
         if selective_removed is not None:
             return selective_removed
@@ -3527,6 +3539,7 @@ def encode_clean_video(
                 timestamped_input=timestamped_input,
                 copy_input_timestamps=preserve_start_offset,
                 input_pix_fmt=raw_pix_fmt,
+                encoder=encoder,
             )
         )
         frame_pipe = process.stdin

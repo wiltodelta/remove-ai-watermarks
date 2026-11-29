@@ -176,6 +176,12 @@ def _padded_crop_box(
     context the inpainter sees (LaMa then resizes the crop to its fixed square,
     MI-GAN feeds it at native resolution).
     """
+    if mask.dtype == np.uint8:
+        rx, ry, rw, rh = cv2.boundingRect(mask)
+        if rw == 0 or rh == 0:
+            return None
+        pad = max(pad_min, int(pad_frac * max(rw, rh)))
+        return max(0, rx - pad), max(0, ry - pad), min(w, rx + rw + pad), min(h, ry + rh + pad)
     ys, xs = np.where(mask > 0)
     if len(xs) == 0:
         return None
@@ -203,14 +209,29 @@ def erase_cv2(
     raise a bare ``icvInpaint`` "Unsupported format" error.
     """
     flag = cv2.INPAINT_TELEA if method == "telea" else cv2.INPAINT_NS
-    if image_bgr.dtype == np.uint16 and image_bgr.ndim == 2:
-        return cv2.inpaint(image_bgr, mask, radius, flag)
-    if image_bgr.dtype != np.uint8:
+    if image_bgr.dtype != np.uint8 and not (image_bgr.dtype == np.uint16 and image_bgr.ndim == 2):
         return _erase_via_uint8(lambda img, m: erase_cv2(img, m, method=method, radius=radius), image_bgr, mask)
-    if image_bgr.ndim == 3 and image_bgr.shape[2] == 4:
-        bgr = cv2.inpaint(image_bgr[:, :, :3], mask, radius, flag)
-        return np.dstack([bgr, image_bgr[:, :, 3]])
-    return cv2.inpaint(image_bgr, mask, radius, flag)
+    h, w = image_bgr.shape[:2]
+    box = _padded_crop_box(mask, h, w, pad_frac=0.05, pad_min=max(16, int(radius) * 3))
+    if box is None:
+        return image_bgr.copy()
+    x0, y0, x1, y1 = box
+    use_crop = (x1 - x0) * (y1 - y0) < int(h * w * 0.75)
+    work_img = image_bgr[y0:y1, x0:x1] if use_crop else image_bgr
+    work_mask = mask[y0:y1, x0:x1] if use_crop else mask
+    if work_img.dtype == np.uint16 and work_img.ndim == 2:
+        filled = cv2.inpaint(work_img, work_mask, radius, flag)
+    elif work_img.ndim == 3 and work_img.shape[2] == 4:
+        bgr = cv2.inpaint(work_img[:, :, :3], work_mask, radius, flag)
+        filled = np.dstack([bgr, work_img[:, :, 3]])
+    else:
+        filled = cv2.inpaint(work_img, work_mask, radius, flag)
+    if not use_crop:
+        return filled
+    out = image_bgr.copy()
+    hole = work_mask > 0
+    out[y0:y1, x0:x1][hole] = filled[hole]
+    return out
 
 
 def lama_available() -> bool:

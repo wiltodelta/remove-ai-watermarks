@@ -127,6 +127,8 @@ class _FFmpeg16BitCapture:
             str(source),
             "-map",
             "0:v:0",
+            "-sws_flags",
+            "neighbor",
             "-f",
             "rawvideo",
             "-pix_fmt",

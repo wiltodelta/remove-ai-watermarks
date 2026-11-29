@@ -269,8 +269,12 @@ def _model_samples(samples: NDArray[Any], sample_rate: int) -> NDArray[Any]:
     factor = gcd(sample_rate, audioseal.SAMPLE_RATE)
     signal = import_module("scipy.signal")
     return np.asarray(
-        signal.resample_poly(samples, audioseal.SAMPLE_RATE // factor, sample_rate // factor), dtype=np.float32
+        signal.resample_poly(samples, audioseal.SAMPLE_RATE // factor, sample_rate // factor, axis=0), dtype=np.float32
     )
+
+
+class _EarlyDetectedStop(Exception):
+    """Internal signal to stop candidate post-verification on the first positive window."""
 
 
 def _read_prepared_model(
@@ -541,6 +545,8 @@ def _scan_audio_multi(
     source: Path,
     info: audio_io.AudioStreamInfo,
     schemes: tuple[str, ...],
+    *,
+    _stop_on_detected: bool = False,
 ) -> tuple[tuple[AudioDetection, ...], tuple[str, ...]]:
     """Decode the audio stream once via ffmpeg and share resampled 16 kHz windows across active decoders."""
     import numpy as np
@@ -559,7 +565,9 @@ def _scan_audio_multi(
         channels.append("mix")
 
     one_sec_schemes = tuple(s for s in schemes if s != "silentcipher")
-    has_native_audioseal = "audioseal" in one_sec_schemes and info.sample_rate in _AUDIOSEAL_NATIVE_SAMPLE_RATES
+    has_audioseal = "audioseal" in one_sec_schemes
+    other_1s_schemes = tuple(s for s in one_sec_schemes if s != "audioseal")
+    has_native_audioseal = has_audioseal and info.sample_rate in _AUDIOSEAL_NATIVE_SAMPLE_RATES
     has_openvoice = "wavmark" in one_sec_schemes
     has_silentcipher = "silentcipher" in schemes
 
@@ -576,25 +584,96 @@ def _scan_audio_multi(
     sc_windows: dict[int | Literal["mix"], list[AudioWindowReading]] = {ch: [] for ch in channels}
     sc_segments: dict[int | Literal["mix"], list[AudioWindowReading]] = {ch: [] for ch in channels}
 
+    # Pending AudioSeal batch items: (target_dict, clock_key, target_channels, start_f, end_f, raw_len, samples_1d)
+    as_pending: list[
+        tuple[
+            dict[tuple[str, bool], dict[int | Literal["mix"], list[AudioWindowReading]]],
+            tuple[str, bool],
+            tuple[int | Literal["mix"], ...],
+            int,
+            int,
+            int,
+            NDArray[Any],
+        ]
+    ] = []
+
+    def _flush_as_pending() -> None:
+        if not as_pending:
+            return
+        batch_items = list(as_pending)
+        as_pending.clear()
+        try:
+            readings = audioseal.read_batch(models["audioseal"], [it[6] for it in batch_items], batch_size=8)
+            for (target_d, ck, ch_list, s_f, e_f, _r_len, _arr), r in zip(batch_items, readings, strict=True):
+                win_r = AudioWindowReading(s_f, e_f, r, None, inapplicable=False)
+                for ch in ch_list:
+                    target_d[ck][ch].append(win_r)
+                if _stop_on_detected and r.detected:
+                    raise _EarlyDetectedStop
+        except RuntimeError:
+            for target_d, ck, ch_list, s_f, e_f, r_len, arr in batch_items:
+                r, err, inapp = _read_prepared_model(models["audioseal"], arr, r_len, info.sample_rate, "audioseal")
+                win_r = AudioWindowReading(s_f, e_f, r, err, inapplicable=inapp)
+                for ch in ch_list:
+                    target_d[ck][ch].append(win_r)
+                if _stop_on_detected and r is not None and r.detected:
+                    raise _EarlyDetectedStop from None
+
+    def _channel_groups(
+        block: NDArray[Any],
+    ) -> tuple[list[tuple[tuple[int | Literal["mix"], ...], NDArray[Any]]], NDArray[Any]]:
+        if info.channels == 1:
+            mono = block[:, 0]
+            return ([((0,), mono)], _model_samples(mono[:, None], info.sample_rate))
+        if info.channels == 2 and np.array_equal(block[:, 0], block[:, 1]):
+            mono = block[:, 0]
+            return ([((0, 1, "mix"), mono)], _model_samples(mono[:, None], info.sample_rate))
+        cols = [block[:, idx] for idx in range(info.channels)]
+        cols.append(block.mean(axis=1))
+        mat = np.column_stack(cols)
+        groups: list[tuple[tuple[int | Literal["mix"], ...], NDArray[Any]]] = [
+            ((ch,), cols[pos]) for pos, ch in enumerate(channels)
+        ]
+        return groups, _model_samples(mat, info.sample_rate)
+
     def _eval_1s(
         target: dict[tuple[str, bool], dict[int | Literal["mix"], list[AudioWindowReading]]],
         block: NDArray[Any],
         start_f: int,
         end_f: int,
     ) -> None:
-        for ch in channels:
-            mono = block.mean(axis=1) if ch == "mix" else block[:, ch]
-            prep_16k = _model_samples(mono, info.sample_rate)
-            for s in one_sec_schemes:
-                r, err, inapp = _read_prepared_model(models[s], prep_16k, len(mono), info.sample_rate, s)
-                target[(s, False)][ch].append(AudioWindowReading(start_f, end_f, r, err, inapplicable=inapp))
+        groups, prep_mat = _channel_groups(block)
+        raw_len = len(block)
+        for pos, (ch_list, mono) in enumerate(groups):
+            prep_16k = np.ascontiguousarray(prep_mat[:, pos], dtype=np.float32)
+            for s in other_1s_schemes:
+                r, err, inapp = _read_prepared_model(models[s], prep_16k, raw_len, info.sample_rate, s)
+                win_r = AudioWindowReading(start_f, end_f, r, err, inapplicable=inapp)
+                for ch in ch_list:
+                    target[(s, False)][ch].append(win_r)
+                if _stop_on_detected and r is not None and r.detected:
+                    raise _EarlyDetectedStop
+            if has_audioseal:
+                as_pending.append((target, ("audioseal", False), ch_list, start_f, end_f, raw_len, prep_16k))
             if has_native_audioseal:
-                r, err, inapp = _read_prepared_model(
-                    models["audioseal"], mono, len(mono), info.sample_rate, "audioseal"
+                as_pending.append(
+                    (
+                        target,
+                        ("audioseal", True),
+                        ch_list,
+                        start_f,
+                        end_f,
+                        raw_len,
+                        np.ascontiguousarray(mono, dtype=np.float32),
+                    )
                 )
-                target[("audioseal", True)][ch].append(AudioWindowReading(start_f, end_f, r, err, inapplicable=inapp))
+            if len(as_pending) >= (8 if not has_native_audioseal else 16):
+                _flush_as_pending()
+        if target is segments_1s:
+            _flush_as_pending()
 
     def _on_1s_segment(block: NDArray[Any] | None, start_f: int, end_f: int, reuse_single: bool) -> None:
+        _flush_as_pending()
         if reuse_single or block is None:
             for ck in clock_keys:
                 for ch in channels:
@@ -612,6 +691,8 @@ def _scan_audio_multi(
             mono = block.mean(axis=1) if ch == "mix" else block[:, ch]
             r, err, inapp = _read_model(models["silentcipher"], mono, info.sample_rate, "silentcipher")
             target[ch].append(AudioWindowReading(start_f, end_f, r, err, inapplicable=inapp))
+            if _stop_on_detected and r is not None and r.detected:
+                raise _EarlyDetectedStop
 
     def _on_sc_segment(block: NDArray[Any] | None, start_f: int, end_f: int, reuse_single: bool) -> None:
         if reuse_single or block is None:
@@ -658,39 +739,47 @@ def _scan_audio_multi(
     ov_len = 0
 
     read_chunk = win_frames_sc if (acc_sc is not None and acc_1s is None and not has_openvoice) else win_frames_1s
-    for frames in audio_io.read_audio(source, info, chunk_frames=read_chunk):
-        if not np.isfinite(frames).all():
-            raise ValueError("Audio input contains nonfinite samples")
-        if has_openvoice and ov_len < wavmark.OPENVOICE_PREFIX_SAMPLES:
-            take_ov = frames[: wavmark.OPENVOICE_PREFIX_SAMPLES - ov_len]
-            ov_parts.append(take_ov)
-            ov_len += len(take_ov)
+    early_stopped = False
+    reader = audio_io.read_audio(source, info, chunk_frames=read_chunk)
+    try:
+        with closing(reader):
+            for frames in reader:
+                if not np.isfinite(frames).all():
+                    raise ValueError("Audio input contains nonfinite samples")
+                if has_openvoice and ov_len < wavmark.OPENVOICE_PREFIX_SAMPLES:
+                    take_ov = frames[: wavmark.OPENVOICE_PREFIX_SAMPLES - ov_len]
+                    ov_parts.append(take_ov)
+                    ov_len += len(take_ov)
+
+                if acc_1s is not None:
+                    acc_1s.feed(frames)
+
+                if acc_sc is not None:
+                    if read_chunk == win_frames_sc:
+                        acc_sc.feed(frames)
+                    else:
+                        rem_sc = frames
+                        while len(rem_sc):
+                            take_n = min(len(rem_sc), win_frames_sc - sc_buf_len)
+                            sc_buf.append(rem_sc[:take_n])
+                            sc_buf_len += take_n
+                            rem_sc = rem_sc[take_n:]
+                            if sc_buf_len == win_frames_sc:
+                                acc_sc.feed(np.concatenate(sc_buf) if len(sc_buf) > 1 else sc_buf[0])
+                                sc_buf = []
+                                sc_buf_len = 0
 
         if acc_1s is not None:
-            acc_1s.feed(frames)
+            acc_1s.finish()
+        _flush_as_pending()
 
         if acc_sc is not None:
-            if read_chunk == win_frames_sc:
-                acc_sc.feed(frames)
-            else:
-                rem_sc = frames
-                while len(rem_sc):
-                    take_n = min(len(rem_sc), win_frames_sc - sc_buf_len)
-                    sc_buf.append(rem_sc[:take_n])
-                    sc_buf_len += take_n
-                    rem_sc = rem_sc[take_n:]
-                    if sc_buf_len == win_frames_sc:
-                        acc_sc.feed(np.concatenate(sc_buf) if len(sc_buf) > 1 else sc_buf[0])
-                        sc_buf = []
-                        sc_buf_len = 0
-
-    if acc_1s is not None:
-        acc_1s.finish()
-
-    if acc_sc is not None:
-        if sc_buf_len > 0:
-            acc_sc.feed(np.concatenate(sc_buf) if len(sc_buf) > 1 else sc_buf[0])
-        acc_sc.finish()
+            if sc_buf_len > 0:
+                acc_sc.feed(np.concatenate(sc_buf) if len(sc_buf) > 1 else sc_buf[0])
+            acc_sc.finish()
+    except _EarlyDetectedStop:
+        early_stopped = True
+        as_pending.clear()
 
     all_detections: list[AudioDetection] = []
     all_caveats: list[str] = []
@@ -726,7 +815,7 @@ def _scan_audio_multi(
             )
             dets = (*dets, *nat_dets)
             notes = tuple(dict.fromkeys((*notes, *nat_notes)))
-        elif s == "wavmark":
+        elif s == "wavmark" and not early_stopped:
             ov_arr = (
                 np.concatenate(ov_parts)
                 if len(ov_parts) > 1
@@ -846,6 +935,7 @@ def identify_audio(
     stream: int = 0,
     scheme: AudioScheme = "audioseal",
     _metadata_markers: dict[str, str] | None = None,
+    _stop_on_detected: bool = False,
 ) -> AudioProvenanceReport:
     """Inspect one audio track; missing decoders remain explicitly unverified.
 
@@ -898,7 +988,7 @@ def identify_audio(
                 continue
             active_names.append(name)
         if _scan_audio is _DEFAULT_SCAN_AUDIO:
-            checks, notes = _scan_audio_multi(path, info, tuple(active_names))
+            checks, notes = _scan_audio_multi(path, info, tuple(active_names), _stop_on_detected=_stop_on_detected)
             for det in checks:
                 by_scheme.setdefault(det.scheme, []).append(det)
             caveats.extend(notes)
@@ -928,6 +1018,17 @@ def identify_audio(
     status = _aggregate(detections)
     recipe = _recommend_audio_recipe(path, info=info, markers=markers, watermark_status=status)
     return AudioProvenanceReport(path, digest, info, markers, status, detections, tuple(caveats), recipe)
+
+
+def accepts_kwarg(fn: Callable[..., Any], name: str) -> bool:
+    """Return whether ``fn`` accepts ``name`` either explicitly or via ``**kwargs``."""
+    import inspect
+
+    try:
+        params = inspect.signature(fn).parameters
+    except (TypeError, ValueError):
+        return False
+    return name in params or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values())
 
 
 def clear_audio_model_caches() -> None:
@@ -1164,6 +1265,7 @@ def remove_audio_invisible(
     max_duration_seconds: float | None = None,
     progress_callback: Callable[[str, float], None] | None = None,
     low_memory: bool = False,
+    before: AudioProvenanceReport | None = None,
 ) -> AudioRemovalResult:
     """Process audio and publish only a fully checked negative by default.
 
@@ -1201,7 +1303,11 @@ def remove_audio_invisible(
     if progress_callback is not None:
         progress_callback("identify", 0.1)
     try:
-        before = identify_audio(source, check_invisible=verify, stream=stream, scheme=scheme)
+        if before is not None:
+            if Path(before.source).expanduser().resolve() != original or sha256_file(original) != before.sha256:
+                raise ValueError("Supplied AudioProvenanceReport does not match the audio source")
+        else:
+            before = identify_audio(source, check_invisible=verify, stream=stream, scheme=scheme)
         if (
             max_duration_seconds is not None
             and before.stream.duration is not None
@@ -1431,12 +1537,25 @@ def _remove_audio_profile(
                 bandwidth_kbps=bandwidth_kbps if neural else None,
                 vocoder_device=resolved_device if method in _RAW_CODEC_PROFILES else None,
             )
-        fidelity = measure_fidelity(before.source, before.stream, staged)
-        quality_ok = audio_quality_passed(fidelity, lossy=staged.suffix.lower() in AUDIO_LOSSY_OUTPUT_EXTENSIONS)
-        after = identify_audio(staged, check_invisible=verify, scheme=scheme)
+        after_kwargs: dict[str, Any] = {"check_invisible": verify, "scheme": scheme}
+        if accepts_kwarg(identify_audio, "_stop_on_detected"):
+            after_kwargs["_stop_on_detected"] = not eff_positive
+        after = identify_audio(staged, **after_kwargs)
         if after.metadata_markers:
             raise RuntimeError(f"AI metadata remains in the processed audio: {sorted(after.metadata_markers)}")
         verified = verification_outcome(before, after)
+        enforce_audio_publication_gates(
+            before,
+            after,
+            verified=verified,
+            quality_ok=True,
+            force=force,
+            allow_unverified=allow_unverified,
+            allow_positive=allow_positive,
+            allow_quality_override=allow_quality_override,
+        )
+        fidelity = measure_fidelity(before.source, before.stream, staged)
+        quality_ok = audio_quality_passed(fidelity, lossy=staged.suffix.lower() in AUDIO_LOSSY_OUTPUT_EXTENSIONS)
         enforce_audio_publication_gates(
             before,
             after,
@@ -1790,6 +1909,7 @@ def remove_audio_all(
     vendor: AudioVendor | None = None,
     preserve_hf_hz: float | None = None,
     low_memory: bool = False,
+    before: AudioProvenanceReport | None = None,
 ) -> AudioAllResult:
     """Remove AI metadata and optionally process compatible invisible audio watermarks.
 
@@ -1854,6 +1974,7 @@ def remove_audio_all(
         vendor=vendor,
         preserve_hf_hz=preserve_hf_hz,
         low_memory=low_memory,
+        before=before,
     )
     detected_metadata = dict(inv_res.before.metadata_markers)
     if not inv_res.skipped and inv_res.output is not None:

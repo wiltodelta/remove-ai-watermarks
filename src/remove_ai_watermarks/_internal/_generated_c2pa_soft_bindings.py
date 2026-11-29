@@ -1,7 +1,7 @@
 """Generated C2PA soft-binding registry; do not edit by hand.
 
 Source: https://raw.githubusercontent.com/c2pa-org/softbinding-algorithm-list/main/softbinding-algorithm-list.json
-Revision: fefec931eecc7ecb5e18403c987838f5e64bde2b
+Revision: 643cb2259b5988649c239b16fa573f87e58e6104
 Source license: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
 Changes: validated, ordered, and reduced to fields used at runtime; descriptions
 are shortened to their first sentence for display.
@@ -12,7 +12,7 @@ from __future__ import annotations
 C2PA_SOFT_BINDING_SOURCE_URL = (
     "https://raw.githubusercontent.com/c2pa-org/softbinding-algorithm-list/main/softbinding-algorithm-list.json"
 )
-C2PA_SOFT_BINDING_SOURCE_REVISION = "fefec931eecc7ecb5e18403c987838f5e64bde2b"
+C2PA_SOFT_BINDING_SOURCE_REVISION = "643cb2259b5988649c239b16fa573f87e58e6104"
 C2PA_SOFT_BINDING_SOURCE_LICENSE = "CC BY 4.0"
 
 C2PA_SOFT_BINDING_ROWS: tuple[
@@ -977,6 +977,46 @@ C2PA_SOFT_BINDING_ROWS: tuple[
         "BlockFact invisible image watermark for provenance recovery",
         "2026-11-18T00:00:00.000Z",
         ("https://api.blockfact.io/api/soft-binding/v1",),
+        False,
+    ),
+    (
+        82,
+        "no.incremental.jeevo.videoseal-1.0",
+        "watermark",
+        ("image", "video"),
+        ("image/png", "image/jpeg", "image/webp", "video/mp4"),
+        (
+            "Jeevo (Incremental AS) deployment of Meta FAIR's Video Seal 1.0 invisible watermark "
+            "(256-bit model, MIT, weights unchanged)"
+        ),
+        "2026-11-12T00:00:00Z",
+        ("https://api.jeevo.ai/v1/softbinding",),
+        False,
+    ),
+    (
+        83,
+        "no.incremental.jeevo.audioseal-0.2",
+        "watermark",
+        ("audio",),
+        ("audio/mpeg", "audio/wav"),
+        (
+            "Jeevo (Incremental AS) deployment of Meta FAIR's AudioSeal 0.2.1 invisible audio "
+            "watermark (16-bit message, MIT, weights unchanged) in AI-generated speech, music and "
+            "video sound tracks"
+        ),
+        "2026-11-12T00:00:00Z",
+        ("https://api.jeevo.ai/v1/softbinding",),
+        False,
+    ),
+    (
+        84,
+        "tech.lumid.fingerprint.v1",
+        "fingerprint",
+        ("image",),
+        (),
+        "Lumid image fingerprinting algorithm v1",
+        "2026-11-19T00:00:00Z",
+        (),
         False,
     ),
 )

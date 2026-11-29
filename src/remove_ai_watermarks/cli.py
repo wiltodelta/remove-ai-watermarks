@@ -1682,6 +1682,18 @@ def cmd_audio_batch(
         raise SystemExit(1)
 
 
+def _video_encoder_option(f: Any) -> Any:
+    from remove_ai_watermarks._internal.constants import VIDEO_ENCODERS
+
+    return click.option(
+        "--encoder",
+        type=click.Choice(list(VIDEO_ENCODERS)),
+        default="software",
+        show_default=True,
+        help="FFmpeg video encoder backend (auto prefers nvenc or videotoolbox when available).",
+    )(f)
+
+
 def _video_visible_options(f: Any) -> Any:
     """Apply the shared visible-video detector and fill options."""
     f = click.option(
@@ -1961,7 +1973,10 @@ def cmd_video_message_remove(
     "-o",
     "--output",
     type=click.Path(dir_okay=False, path_type=Path),
-    help="Output MKV/MOV with PCM or MP4 with AAC, default SOURCE_audio_processed.mkv.",
+    help=(
+        "Output MKV/MOV/AVI with PCM, MP4 with AAC (also M4V/FLV), or WebM with Opus, "
+        "default SOURCE_audio_processed.mkv."
+    ),
 )
 @click.option(
     "--stream",
@@ -2244,6 +2259,7 @@ def _print_video_audio_status(
 @click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @_video_output_option
 @_video_invisible_options
+@_video_encoder_option
 @click.option("--json", "as_json", is_flag=True, help="Emit the regeneration result as JSON.")
 def cmd_video_invisible(
     source: Path,
@@ -2256,6 +2272,7 @@ def cmd_video_invisible(
     batch_size: int = 4,
     seed: int = 0,
     device: str = "auto",
+    encoder: str = "software",
     as_json: bool = False,
 ) -> None:
     """Regenerate video pixels with an explicitly selected profile."""
@@ -2267,6 +2284,8 @@ def cmd_video_invisible(
         console.print(f"  Regenerating {source.name} with the {profile} profile...")
     try:
         inv_extra: dict[str, Any] = {"low_memory": True} if low_memory else {}
+        if encoder != "software":
+            inv_extra["encoder"] = encoder
         result = remove_video_invisible(
             source,
             output,
@@ -2298,6 +2317,7 @@ def cmd_video_invisible(
 @click.argument("source", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 @_video_output_option
 @_video_visible_options
+@_video_encoder_option
 @click.option("--strip-metadata/--keep-metadata", default=True, help="Strip AI metadata from the transcoded output.")
 @click.option("--trim-bumper", is_flag=True, help="Detect and trim a trailing full-screen static AI outro bumper.")
 @click.option("--json", "as_json", is_flag=True, help="Emit the visible removal result as JSON.")
@@ -2310,6 +2330,7 @@ def cmd_video_visible(
     strip_metadata: bool,
     trim_bumper: bool,
     as_json: bool,
+    encoder: str = "software",
 ) -> None:
     """Remove a temporally stable visible AI wordmark from video."""
 
@@ -2322,6 +2343,8 @@ def cmd_video_visible(
         vis_extra: dict[str, Any] = {}
         if trim_bumper:
             vis_extra["trim_bumper"] = True
+        if encoder != "software":
+            vis_extra["encoder"] = encoder
         result = remove_video_visible(
             source,
             output,
@@ -2440,6 +2463,7 @@ def cmd_video_erase(
     help="Opt into lossy video-pixel regeneration with the selected profile.",
 )
 @_video_invisible_options
+@_video_encoder_option
 @_video_audio_invisible_options
 @click.option("--trim-bumper", is_flag=True, help="Detect and trim a trailing full-screen static AI outro bumper.")
 @click.option("--json", "as_json", is_flag=True, help="Emit the complete video cleaning result as JSON.")
@@ -2458,7 +2482,7 @@ def cmd_video_all(
     batch_size: int = 4,
     seed: int = 0,
     device: str = "auto",
-    audio_invisible: bool = False,
+    audio_invisible: bool | Literal["auto"] = False,
     audio_scheme: AudioScheme = "auto",
     audio_method: AudioMethod = "auto",
     audio_force: bool = False,
@@ -2466,6 +2490,7 @@ def cmd_video_all(
     audio_streams: tuple[int, ...] = (),
     audio_vendor: AudioVendor = "auto",
     trim_bumper: bool | Literal["auto"] = False,
+    encoder: str = "software",
     as_json: bool = False,
 ) -> None:
     """Remove stable visible marks, AI metadata, and optional pixel/audio marks from video."""
@@ -2488,6 +2513,8 @@ def cmd_video_all(
             all_extra["trim_bumper"] = trim_bumper
         if low_memory:
             all_extra["low_memory"] = True
+        if encoder != "software":
+            all_extra["encoder"] = encoder
         result = remove_video_all(
             source,
             output,
@@ -2568,6 +2595,7 @@ def cmd_video_all(
     help="Opt into lossy video-pixel regeneration with the selected profile in all mode.",
 )
 @_video_invisible_options
+@_video_encoder_option
 @_video_audio_invisible_options
 @click.option("--json", "as_json", is_flag=True, help="Emit the video batch summary as JSON.")
 def cmd_video_batch(
@@ -2586,13 +2614,14 @@ def cmd_video_batch(
     batch_size: int = 4,
     seed: int = 0,
     device: str = "auto",
-    audio_invisible: bool = False,
+    audio_invisible: bool | Literal["auto"] = False,
     audio_scheme: AudioScheme = "auto",
     audio_method: AudioMethod = "auto",
     audio_force: bool = False,
     audio_allow_unverified: bool = False,
     audio_streams: tuple[int, ...] = (),
     audio_vendor: AudioVendor = "auto",
+    encoder: str = "software",
     as_json: bool = False,
 ) -> None:
     """Process every supported video in a directory."""
@@ -2605,6 +2634,8 @@ def cmd_video_batch(
         console.print(f"  Processing video directory {directory} in {mode} mode...")
     try:
         batch_extra: dict[str, Any] = {"low_memory": True} if low_memory else {}
+        if encoder != "software":
+            batch_extra["encoder"] = encoder
         result = remove_video_batch(
             directory,
             output_dir,
@@ -3189,6 +3220,9 @@ def cmd_all(
         vid_inv_mode: bool | Literal["auto"] = (
             False if lossless_only else (True if (eff_force or vendor not in (None, "auto")) else "auto")
         )
+        vid_audio_mode: bool | Literal["auto"] = (
+            False if lossless_only else (True if (eff_force or mapped_audio_vendor != "auto") else "auto")
+        )
         ctx.invoke(
             cmd_video_all,
             source=source,
@@ -3204,7 +3238,7 @@ def cmd_all(
             batch_size=4,
             seed=(seed or 0) if vid_inv_mode else 0,
             device="auto",
-            audio_invisible=not lossless_only,
+            audio_invisible=vid_audio_mode,
             audio_scheme="auto",
             audio_method="auto",
             audio_force=eff_force,
@@ -3580,6 +3614,11 @@ def cmd_batch(
                         if (mode != "all" or lossless_only)
                         else (True if (eff_force or vendor not in (None, "auto")) else "auto")
                     )
+                    vid_audio_batch: bool | Literal["auto"] = (
+                        False
+                        if (mode != "all" or lossless_only)
+                        else (True if (eff_force or mapped_av_vendor != "auto") else "auto")
+                    )
                     v_res = remove_video_batch(
                         directory,
                         output_dir,
@@ -3589,7 +3628,7 @@ def cmd_batch(
                         include_invisible=vid_inv_mode,
                         invisible_profile="auto",
                         seed=(seed or 0) if vid_inv_mode else 0,
-                        include_audio_invisible=(mode == "all" and not lossless_only),
+                        include_audio_invisible=vid_audio_batch,
                         audio_force=eff_force,
                         audio_vendor=mapped_av_vendor,
                         trim_bumper="auto" if (mode == "all" and not lossless_only) else False,

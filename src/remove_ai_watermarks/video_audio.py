@@ -243,6 +243,18 @@ def _verify_audio_trimming(source: Path, output: Path, index: int) -> None:
         after.close()
 
 
+def _video_audio_container_spec(suffix: str) -> tuple[bool, str]:
+    """Validate a video-audio container suffix and return ``(lossy, codec_label)``."""
+    from remove_ai_watermarks._internal.constants import VIDEO_EXTENSIONS
+
+    ext = suffix.lower()
+    if ext not in VIDEO_EXTENSIONS:
+        raise ValueError("Audio-only video output must be MKV, MOV, MP4, M4V, WebM, AVI, or FLV")
+    lossy = ext in {".mp4", ".m4v", ".webm", ".flv"}
+    codec_label = "Opus" if ext == ".webm" else ("AAC" if lossy else "PCM")
+    return lossy, codec_label
+
+
 def remove_video_audio(
     source: str | Path,
     output: str | Path,
@@ -273,10 +285,7 @@ def remove_video_audio(
     """
     source, output = Path(source).expanduser().resolve(), Path(output).expanduser()
     out_ext = output.suffix.lower()
-    if out_ext not in {".mkv", ".mov", ".mp4", ".m4v", ".webm"}:
-        raise ValueError("Audio-only video output must be MKV, MOV, MP4, M4V, or WebM")
-    lossy = out_ext in {".mp4", ".m4v", ".webm"}
-    codec_label = "Opus" if out_ext == ".webm" else "AAC"
+    lossy, codec_label = _video_audio_container_spec(out_ext)
     caveats = (
         *_CAVEATS,
         f"The selected track uses lossy {codec_label} (160k mono / 256k stereo+); "
@@ -426,15 +435,26 @@ def remove_video_audio(
                     output_tick = Fraction(delivered_streams[info.index]["time_base"])
                     delivered_rate = int(delivered_streams[info.index]["sample_rate"])
                     delivered_start, delivered_count = _timeline(staged, info.index, delivered_rate, output_tick)
+                    start_tolerance = output_tick
                     if target_audio_codec == "libopus":
                         expected_count = round(count * delivered_rate / info.sample_rate)
                         count_slack = max(2, delivered_rate // 100)
                         bad_count = abs(delivered_count - expected_count) > count_slack
+                    elif out_ext == ".flv" and target_audio_codec == "aac":
+                        bad_count = abs(delivered_count - count) > 4096
+                        start_tolerance = max(output_tick, Fraction(2048, delivered_rate))
                     else:
                         bad_count = count != delivered_count
-                    if bad_count or abs(start - delivered_start) > output_tick:
+                    if bad_count or abs(start - delivered_start) > start_tolerance:
                         raise RuntimeError("Mux changed the selected audio timeline")
-                    after = audio.identify_audio(staged, check_invisible=verify, stream=stream, scheme=scheme)
+                    after_kwargs: dict[str, Any] = {
+                        "check_invisible": verify,
+                        "stream": stream,
+                        "scheme": scheme,
+                    }
+                    if audio.accepts_kwarg(audio.identify_audio, "_stop_on_detected"):
+                        after_kwargs["_stop_on_detected"] = not attempt_positive
+                    after = audio.identify_audio(staged, **after_kwargs)
                     verified = audio.verification_outcome(before, after)
                     fidelity = measure_fidelity(source, info, staged, stream=stream)
                     quality_ok = audio_quality_passed(fidelity, lossy=lossy)
@@ -573,12 +593,10 @@ def preflight_video_audio_workload(
         return ()
     for ordinal in range(len(audio_streams)):
         try:
-            rep = audio.identify_audio(
-                source_path,
-                check_invisible=verify,
-                stream=ordinal,
-                scheme=scheme,
-            )
+            id_kwargs: dict[str, Any] = {"check_invisible": verify, "stream": ordinal, "scheme": scheme}
+            if _metadata_markers is not None and audio.accepts_kwarg(audio.identify_audio, "_metadata_markers"):
+                id_kwargs["_metadata_markers"] = _metadata_markers
+            rep = audio.identify_audio(source_path, **id_kwargs)
             if _metadata_markers and not rep.metadata_markers:
                 rep = replace(rep, metadata_markers=dict(_metadata_markers))
             inspected.append(rep)
@@ -655,8 +673,7 @@ def remove_video_audio_all_streams(
 ) -> VideoAudioMultiStreamResult:
     """Inspect and clean every watermarked audio track while preserving video and clean tracks."""
     source_path, output_path = Path(source).expanduser().resolve(), Path(output).expanduser()
-    if output_path.suffix.lower() not in {".mkv", ".mov", ".mp4", ".m4v", ".webm"}:
-        raise ValueError("Audio-only video output must be MKV, MOV, MP4, M4V, or WebM")
+    lossy, codec_label = _video_audio_container_spec(output_path.suffix)
     if output_path.resolve() == source_path or (output_path.exists() and output_path.samefile(source_path)):
         raise ValueError("Video output must differ from the source")
     explicit_vendor = audio.normalize_audio_vendor(vendor)
@@ -678,12 +695,11 @@ def remove_video_audio_all_streams(
     if not audio_global_indices:
         raise ValueError("Source has no audio stream")
     selected_set = set(_resolve_selected_ordinals(streams, len(audio_global_indices)))
-    lossy = output_path.suffix.lower() in {".mp4", ".m4v", ".webm"}
     caveats = (
         "All source-positive audio tracks are processed; clean tracks and video marks remain unchanged.",
         "Metadata is not intentionally stripped; container conversion can change it. "
         "Verification covers the named decoder.",
-        "Processed tracks use lossy AAC with a target bitrate of 192 kbps; "
+        f"Processed tracks use lossy {codec_label} with a target bitrate of 192 kbps; "
         "verification and fidelity cover the delivered decoded audio."
         if lossy
         else "Processed tracks are stored as uncompressed float PCM, which can increase file size.",

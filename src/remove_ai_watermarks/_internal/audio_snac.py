@@ -189,18 +189,22 @@ def resynthesize(
     if not np.isfinite(prepared_active).all():
         raise ValueError("SNAC prepared input must be finite")
 
+    scales: list[float] = []
+    scaled_cols: list[Any] = []
+    for pos in range(len(active_indices)):
+        model_stem = prepared_active[:, pos]
+        peak_in = float(np.max(np.abs(model_stem)))
+        scale = min(32.0, 0.50 / max(peak_in, 1e-6)) if peak_in > 1e-6 else 1.0
+        scales.append(scale)
+        scaled_cols.append(np.ascontiguousarray(model_stem * scale, dtype=np.float32))
+
     decoded_by_channel: dict[int, Any] = {}
     with _MODEL_LOCK, torch.inference_mode():
         model = load_pinned_model(local_files_only=local_files_only, device=device)
         for pos, channel in enumerate(active_indices):
-            model_stem = prepared_active[:, pos]
-            peak_in = float(np.max(np.abs(model_stem)))
-            scale = min(32.0, 0.50 / max(peak_in, 1e-6)) if peak_in > 1e-6 else 1.0
-            snac_in = (
-                torch.from_numpy(np.ascontiguousarray(model_stem * scale, dtype=np.float32)).view(1, 1, -1).to(device)
-            )
+            snac_in = torch.from_numpy(scaled_cols[pos]).view(1, 1, -1).to(device)
             decoded_tensor = model.reconstruct(snac_in, n_quantizers=FIXED_QUANTIZERS)
-            decoded = decoded_tensor.reshape(-1).detach().to(device="cpu", dtype=torch.float32).numpy() / scale
+            decoded = decoded_tensor.reshape(-1).detach().to(device="cpu", dtype=torch.float32).numpy() / scales[pos]
             if decoded.shape[0] < clock.padded_frames:
                 raise RuntimeError("SNAC returned fewer samples than expected for the padded model grid")
             decoded = decoded[: clock.padded_frames]

@@ -169,8 +169,8 @@ for _name, _description, _options in (
     (
         "video_audio",
         "Process one selected audio track (stream=N) or all source-positive tracks (when stream is omitted) inside a "
-        "video, copying other encoded streams. Outputs MKV/MOV with float PCM or MP4 with selected-track AAC "
-        "(target 192 kbps). "
+        "video, copying other encoded streams. Outputs MKV/MOV/AVI with float PCM, MP4/M4V/FLV with AAC "
+        "(target 192 kbps), or WebM with Opus. "
         "Visual marks and untouched audio tracks remain unchanged. "
         "Default publication requires compatible source-positive and final-mux-negative checks "
         "for the requested models.",

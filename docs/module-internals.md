@@ -234,10 +234,10 @@ ffprobe (falling back to `video_tools.find_video_tool` from
 and writes atomic `.wav`, `.flac`, `.mp3` (`libmp3lame` 256 kbps CBR + Xing header), `.m4a` (`aac` 192 kbps + faststart), `.ogg`, `.oga`, `.opus` (`libopus` 192 kbps; RFC 7845 48 kHz resampled back to `info.sample_rate` during `audio_quality.measure_fidelity`), `.aac` (`aac` 192 kbps ADTS), or `.mka` (`flac` in Matroska) outputs. WAV outputs default to the RF64-capable writer; FLAC/MKA remain separate encoding and verdict scopes.
 `_internal/audio_spectral.py` applies the fixed zero-phase SOS
 profile with neighboring context at streaming boundaries. `_internal/audioseal.py`
-owns the hash-pinned open-model loader and decoder math; the development
+owns the hash-pinned open-model loader (`load_pinned_detector(device=...)`) and decoder math, including `read_batch(..., batch_size=8)` batched 1-second window inference; the development
 `scripts/audioseal_oracle.py` is its compatibility facade. The benchmark adapter
 hashes the implementation module. Inference disables upstream lazy compilation
-locally without changing global Torch settings. NumPy, SciPy, and neural imports
+locally without changing global Torch settings. `audio.py` vectorizes multi-channel `resample_poly(..., axis=0)`, deduplicates bit-identical dual-mono (`L == R`) channels during detector scans, accepts a pre-inspected `before` `AudioProvenanceReport` on `remove_audio_invisible` and `remove_audio_all` to avoid re-scanning the source, and aborts candidate post-verification on the first positive channel/window (`_stop_on_detected=True`) before running `measure_fidelity` so failed `spectral` attempts skip full-file fidelity decodes. NumPy, SciPy, and neural imports
 remain optional. See [coverage and evidence](audio-video-removal.md).
 
 Audio probing retains the declared spatial channel layout. Raw sample encoding
@@ -280,7 +280,7 @@ to CUDA/MPS when available, else CPU; EnCodec takes the same device) with
 SHA-256-verified configuration and safetensors, fixed `n_quantizers=3`, default
 `preserve_hf_hz=14000.0` on `>= 44.1 kHz` tracks, rational half-open resampling
 around the 44.1 kHz hop-512 grid, raw mid/side stereo decomposition (skipping
-silent Side stems below `1e-5` RMS), stem-level RMS restoration with quiet-stem
+silent Side stems below `1e-5` RMS and vectorizing active-stem resampling outside `_MODEL_LOCK`), stem-level RMS restoration with quiet-stem
 gain staging, and `0.999` peak ceiling.
 It preserves full `22.05 kHz` stereo bandwidth without adding lockfile packages,
 runs single-pass resynthesis up to 30 seconds and raised-cosine overlap-window
@@ -299,7 +299,7 @@ and adaptation notices in `licenses/snac/`) via a pure-PyTorch lazy builder with
 SHA-256-verified configuration and 286-key checkpoint (`weights_only=True`),
 post-load weight-norm fusion, fixed `n_quantizers=3` (`vq_strides` `8, 4, 2`,
 dropping the finest `stride=1` residual codebook where `Perth` survives), rational
-half-open resampling around the 44.1 kHz hop-3072 grid, raw mid/side stereo and
+half-open resampling around the 44.1 kHz hop-3072 grid, vectorized active-stem resampling with raw mid/side stereo and
 `5.1`/`7.1` surround stem routing, and overlap-window streaming on `auto`, `cpu`,
 `mps`, or `cuda`.
 
@@ -358,8 +358,8 @@ of `remove_audio_all` / `remove_audio_batch`, and the audio-invisible stage of
 `remove_video_all` / `remove_video_batch`. It preserves pre-strip vendor
 metadata across intermediate `remove_video_all` container stages, and copies completely clean inputs byte-for-byte in
 `remove_audio_all`. `video_audio.py` processes
-one selected audio track into MKV/MOV with float PCM or MP4 with AAC (target
-192 kbps), stream-copies the other tracks, runs `method="auto"` candidate
+one selected audio track into MKV/MOV/AVI with float PCM, MP4/M4V/FLV with AAC (target
+192 kbps; `.flv` shares the `<= 4096`-sample AAC priming/tail slack alongside ADTS `.aac` because FLV lacks edit-list side data), or WebM with Opus, stream-copies the other tracks, runs `method="auto"` candidate
 fallback across the final muxed container so an AAC-recompressed relapse on
 `spectral` retries `combined`, and rejects discontinuous decoded audio timestamps. It verifies unchanged per-packet payload hashes and
 PTS/DTS within one output time-base tick (durations allow one source or output
@@ -369,7 +369,7 @@ compatible decoder on the actual mux. AAC priming and tail trimming must preserv
 the native decoded count and offset; there is no padding, truncation, or timing
 repair. Final fidelity also uses decoded mux audio, with the final source-SHA256
 immutability assertion evaluated after all staged reads complete.
-Its CLI route is `video audio` (by default inspecting all tracks and cleaning every watermarked track via `remove_video_audio_all_streams`, or targeting one track via `--stream N` / `remove_video_audio` or selected tracks via repeated `--stream N`), separate from visual processing unless `include_audio_invisible=True` (`--audio-invisible`) is passed to `remove_video_all` or `remove_video_batch` (which inspects `stream_inventory` first so silent videos do not require `scipy`, probes canonical `audio_io.probe_audio` channel layouts with untagged 1/2-channel fallbacks, checks `adaptive_auto_profiles`, returns reusable source `AudioProvenanceReport` readings to avoid duplicate packet scans, wraps `remove_video_all` in an outer `atomic_video_output` transaction across final `get_ai_metadata` verification, and copies completely clean videos byte-for-byte). Post-processing verification across `audio.py` and `video_audio.py` delegates to `audio.verification_outcome`, requiring every source-positive `(scheme, channel, decoder_sample_rate)` check to return `not_detected` on the saved output while distinguishing short-clip window inapplicability from execution failures under `scheme="auto"`. Other stream
+Its CLI route is `video audio` (by default inspecting all tracks and cleaning every watermarked track via `remove_video_audio_all_streams`, or targeting one track via `--stream N` / `remove_video_audio` or selected tracks via repeated `--stream N`), separate from visual processing unless `include_audio_invisible=True` or `"auto"` (`--audio-invisible`, or multimodal `all` / `batch`) is passed to `remove_video_all` or `remove_video_batch` (which inspects `stream_inventory` first so silent videos do not require `scipy`, gracefully falls back to `copied_if_present` under `"auto"` when `scipy` is absent, auto-routes Google/Veo/SynthID videos to `vendor="google"` DAC scrubbing when `audio_vendor="auto"`, probes canonical `audio_io.probe_audio` channel layouts with untagged 1/2-channel fallbacks, checks `adaptive_auto_profiles`, returns reusable source `AudioProvenanceReport` readings to avoid duplicate packet scans, wraps `remove_video_all` in an outer `atomic_video_output` transaction across final `get_ai_metadata` verification, and copies completely clean videos byte-for-byte). Post-processing verification across `audio.py` and `video_audio.py` delegates to `audio.verification_outcome`, requiring every source-positive `(scheme, channel, decoder_sample_rate)` check to return `not_detected` on the saved output while distinguishing short-clip window inapplicability from execution failures under `scheme="auto"`. Other stream
 marks and metadata remain outside standalone `video audio`'s verification scope. The packet format is
 FFmpeg's [per-packet hash muxer](https://ffmpeg.org/ffmpeg-formats.html#framemd5).
 
@@ -645,7 +645,7 @@ uncalibrated core before any donor or fill step. Mattes need
 Visible removal then runs a
 bounded `+/- 12`-frame sliding donor window in `iter_clean_video_frames` (none on
 the 16-bit path, which also skips stabilization): before
-calling single-frame `fill()`, `recover_unobscured_background` uses FFT coarse
+calling single-frame `fill()`, `recover_unobscured_background` fast-skips static overlapping donors (`MAE < 1.25`, `overlap >= 0.98`) so stationary marks on static shots skip optical flow and lazy `curr_gray_clean` Telea pre-cleaning, uses FFT coarse
 pre-alignment (`_coarse_shifted_flow`) for `>4 px` pans, fits a robust
 local affine motion field on the cycle-consistent unmasked context ring, and
 warps genuine unobscured background pixels from strided window donors plus the
@@ -656,7 +656,7 @@ scene cuts fail the context-ring residual gate; `estimate_clip_alpha_matte` also
 keeps opaque `alpha > 0.78` cores masked on pass 2 so solid logos stay in the
 donor/inpaint mask). When stationary mask pixels remain, `fill()` runs on
 `working_mask` followed by 1-frame lookahead `stabilize_filled_frame_bidirectional`
-(`stabilize_filled_frame` delegates to it for single-neighbor calls): it estimates
+(`stabilize_filled_frame` delegates to it for single-neighbor calls): it short-circuits zero-shift static neighbors without Farnebäck flow when the unmasked context ring matches within `MAE < 1.25`, estimates
 background-locked affine flow (`_background_aligned_maps`) on a bounded crop so
 static corner logos do not pin motion to zero, warps prior and next cleaned frames,
 requires high warped-mask coverage, gates each neighbor on an unmasked
@@ -671,13 +671,12 @@ Farnebäck flow and source motion-compensated residual before the single FFmpeg
 encode when `temporal_stabilize=True`.
 
 [`video_invisible.py`](../src/remove_ai_watermarks/video_invisible.py)
-implements the calibrated video-pixel SynthID-removal engine. It samples frames
-uniformly, resizes to a VAE-aligned geometry, encodes each frame to latent
-space, applies one seeded spatial-noise field across the entire sequence, and
-decodes fresh pixels. Reusing a single noise field avoids independent
+implements the calibrated video-pixel SynthID-removal engine. When `fps=None` (the default), it preserves every source frame (`preserve_all_frames=True` in `_iter_sampled_frames`), per-frame presentation timestamps (including VFR bursts and non-zero `start_pts` via `_TimestampedNutWriter`), and ISOBMFF terminal video end durations (`_match_video_end`); explicit `fps` samples frames uniformly. It resizes to a VAE-aligned geometry, encodes each frame to latent
+space, applies one seeded spatial-noise field across the entire sequence,
+decodes fresh pixels, and upscales clean guides back to native resolution on `cuda`/`mps` when available (GPU bicubic + separable Gaussian unsharp mask in `_upscale_clean_guide`, CPU fallback otherwise). Reusing a single noise field avoids independent
 frame-to-frame noise. The shipped path retains only one configured frame batch,
-updates PSNR and temporal residuals incrementally, and streams BGR frames
-directly to the video-only ffmpeg encoder. A separate stream-copy mux then adds
+bounds optical-flow quality telemetry to `<= 512p` when `compute_metrics=True` (skipping MSE and optical flow completely when `compute_metrics=False`, as used by `remove_video_all` and `remove_video_batch`), and streams BGR frames
+directly to the video-only ffmpeg encoder (`encoder="software"`, `"auto"`, `"videotoolbox"`, or `"nvenc"`). A separate stream-copy mux then adds
 optional source audio and drops all source metadata. The result is written
 through same-directory temporary files and atomically replaced only after both
 stages succeed.
@@ -723,13 +722,11 @@ the `remove_video_seedance_experimental` recipe, also dispatched by
 pipeline's `invisible_profile` selector. All/batch requires explicit invisible
 opt-in, validates profile/tuning combinations before the visible stage, and
 runs visible removal before reconstruction. Batch mode reuses one matching VAE
-runtime. The CLI exposes `--profile` and Seedance `--quality` on all three
+runtime. The CLI exposes `--profile`, `--encoder`, and Seedance `--quality` on the
 pixel-processing commands; SynthID stays the default. Its
-fixed `seedance-texture-v1` profile reconstructs a 512-grid CRF18 guide with
+fixed `seedance-texture-v1` profile reconstructs a 512-grid guide with
 the pinned SD VAE and zero noise, restores source high-frequency texture with
-a float64 sigma-1 Gaussian split, and encodes a native-size CRF0 master.
-`quality="delivery"` adds the separately checked H.264 High CRF18 encode;
-`quality="master"` retains the master. The high-level result extends the
+a `float32` sigma-1 Gaussian split (`float64` retained when the caller supplies `float64` guides), and encodes directly to a single-pass H.264 High CRF18 output for `quality="delivery"` or a lossless CRF0 output for `quality="master"` (skipping `_measure` optical flow when `compute_metrics=False` and bounding `_measure` optical flow to `<= 512p` otherwise). The high-level result extends the
 ordinary video-pixel result with explicit experimental/profile/quality fields.
 No provider oracle runs in the installed pipeline.
 
@@ -883,7 +880,7 @@ for `--track` moving overlay removal, while `iter_clean_video_frames` streams
 cleaned BGR frames directly into `remove_video_invisible` without an intermediate
 lossy encode. `vidu` precedes `kling` because the
 Kling detector also scores the Vidu wordmark. An explicit mark uses the same scan path with one
-candidate. Removal also collects authoritative per-frame timestamps for the
+candidate (`scan_video_marks` also accepts `frame_stride >= 1` for strided inspection, while `remove_video_visible` accepts precomputed `_scans` and `encoder`). Removal also collects authoritative per-frame timestamps for the
 encoder, while identification omits that unused ffprobe pass.
 Cross-matches between providers are settled by the provenance veto below: a
 Sora run on a clip with valid Google AI-video provenance and no Sora provenance
@@ -2710,7 +2707,7 @@ OpenCV for `auto`. A memory-constrained caller should explicitly select MI-GAN
 or OpenCV instead of relying on `auto`.
 
 MI-GAN and LaMa crop around the mask before model inference and paste back only
-masked pixels. Their model sessions are loaded lazily. MI-GAN uses the inverse
+masked pixels; `erase_cv2` likewise crops to `_padded_crop_box` (`pad_min=max(16, radius * 3)`) whenever the padded box covers less than 75% of the frame so corner-logo Telea inpainting on 1080p/4K frames runs in sub-millisecond ROI time. Their model sessions are loaded lazily. MI-GAN uses the inverse
 mask polarity expected by its ONNX model.
 
 Depth is the source's, and only the filled pixels can lose it. `cv2.inpaint`

@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Python 3.11-3.14. Invisible image removal needs NVIDIA CUDA. Audio needs ffmpeg and ffprobe. The video extra bundles these tools on supported platforms. Installer may be uv, pipx, pip, or Homebrew.
 metadata:
   author: wiltodelta
-  version: "1.0.25"
+  version: "1.0.26"
   homepage: https://raiw.cc
   repository: https://github.com/wiltodelta/remove-ai-watermarks
 ---
@@ -193,8 +193,8 @@ fallback fails without replacing output. Explicit `--method spectral`, `encodec`
 or `combined` fixes one profile. Neural processing can also fail and changes
 audio timbre. Keep the same verification gate. Use the result's actual method,
 bandwidth, and verification scope when describing what was done.
-Visual video commands copy audio unchanged by default, or clean all compatible watermarked audio tracks in one pass when `--audio-invisible` is passed to `video all` or `video batch`. Use `video audio` (omitting `--stream` to clean all watermarked tracks, or passing repeatable `--stream N` to restrict tracks) for audio-only track processing while stream-copying video, with MKV/MOV PCM or MP4 AAC
-output (target 192 kbps), and the same verification policy. It copies other encoded streams and checks their
+Visual video commands copy audio unchanged by default, or clean all compatible watermarked audio tracks in one pass when `--audio-invisible` is passed to `video all` or `video batch` (multimodal `all` and `batch` enable auto audio inspection automatically when `scipy` is installed). Use `video audio` (omitting `--stream` to clean all watermarked tracks, or passing repeatable `--stream N` to restrict tracks) for audio-only track processing while stream-copying video, with MKV/MOV/AVI PCM, MP4/M4V/FLV AAC
+output (target 192 kbps), or WebM Opus output (target 192 kbps), and the same verification policy. It copies other encoded streams and checks their
 packet payloads, timing, and audio priming/tail trimming. Final checks use the
 actual decoded mux; count or offset failures are rejected without padding or
 truncation. Standalone audio processing does not modify a video.
@@ -316,7 +316,7 @@ Output:
 - Do not pass `--model`, `--steps`, or `--guidance-scale`. Profiles pin those
   values, and no command accepts them.
 - `--device` exists on `video invisible`, `video all`, `video batch`, and `video message remove`.
-  Leave it at `auto`. The image commands have no `--device` at all.
+  Leave it at `auto`. `--encoder` (`software`, `auto`, `videotoolbox`, `nvenc`) exists on `video visible`, `video invisible`, `video all`, and `video batch`. The image commands have no `--device` or `--encoder` at all.
 - Do not use backslashes in skill paths, even on Windows.
 
 ## Do not
