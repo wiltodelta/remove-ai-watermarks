@@ -1,4 +1,4 @@
-"""Experimental fixed Seedance video reconstruction, without a runtime oracle.
+"""Fixed Seedance video reconstruction, without a runtime oracle.
 
 This module implements the label-free forest recipe recorded in
 docs/seedance-video-study.md. Visible overlays must be handled before this stage.
@@ -69,6 +69,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
+SEEDANCE_PROFILE = "seedance"
 SEEDANCE_EXPERIMENTAL_PROFILE = "seedance-texture-v1"
 SeedanceQuality = Literal["delivery", "master"]
 
@@ -485,7 +486,7 @@ def _finalize_experimental_output(
     return _measure(source, staged, fps, len(timestamps), high_depth=high_depth)
 
 
-def regenerate_seedance_experimental(
+def regenerate_seedance(
     source: Path,
     output: Path,
     *,
@@ -518,13 +519,13 @@ def regenerate_seedance_experimental(
         raise RuntimeError("Seedance processing requires 'remove-ai-watermarks[video,diffusion]'")
     log.info(
         "Applying %s (%s, %s); no per-file CapCut verification is performed",
-        SEEDANCE_EXPERIMENTAL_PROFILE,
+        SEEDANCE_PROFILE,
         quality,
         encode_profile.pixel_format,
     )
     with (
         atomic_video_output(output) as staged,
-        TemporaryDirectory(prefix="seedance-experimental-", dir=output.parent) as directory,
+        TemporaryDirectory(prefix=".seedance-", dir=output.parent) as directory,
     ):
         master = Path(directory) / f"master{source.suffix.lower()}"
         owned_runtime = runtime is None
@@ -624,4 +625,5 @@ def regenerate_seedance_experimental(
                 empty_accelerator_cache(resolved_dev)
 
 
-DEFAULT_REGENERATE_SEEDANCE = regenerate_seedance_experimental
+regenerate_seedance_experimental = regenerate_seedance
+DEFAULT_REGENERATE_SEEDANCE = regenerate_seedance

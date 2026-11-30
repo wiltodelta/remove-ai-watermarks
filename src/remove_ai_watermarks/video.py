@@ -3,7 +3,7 @@
 The product path covers provenance identification, container-level AI metadata
 removal, temporally stabilized visible Sora, Veo, Seedance, Doubao, Dola,
 Hailuo AI, Vidu, and Kling AI removal, and explicit VAE profiles for video
-SynthID and experimental Seedance processing.
+SynthID, Seedance, and 3D Wan 2.1 processing.
 The visible pixel path reuses the image package's shared fill backends.
 """
 
@@ -21,6 +21,7 @@ from remove_ai_watermarks._internal.constants import (
     VIDEO_INVISIBLE_PROFILES,
     VIDEO_PROFILE_ALIASES,
     WAN_EXPERIMENTAL_PROFILES,
+    WAN_PROFILES,
     VideoInvisibleProfile,
 )
 from remove_ai_watermarks._internal.tc260_producers import TC260_PRODUCERS
@@ -76,6 +77,7 @@ VIDEO_VISIBLE_MARKS = (
     "kling",
 )
 _EXPECTED_VIDEO_MARKS = f"{', '.join(('auto', *VIDEO_VISIBLE_MARKS[:-1]))}, or {VIDEO_VISIBLE_MARKS[-1]}"
+_NON_GOOGLE_GENERATOR_MARKS: frozenset[str] = frozenset(VIDEO_VISIBLE_MARKS) - {"veo", "generic_ai_label", "tiktok_ai"}
 _ISOBMFF_VIDEO_EXTENSIONS: frozenset[str] = ISOBMFF_VIDEO_EXTENSIONS
 _EBML_VIDEO_EXTENSIONS: frozenset[str] = frozenset({".webm", ".mkv"})
 _RIFF_VIDEO_EXTENSIONS: frozenset[str] = frozenset({".avi"})
@@ -199,6 +201,10 @@ class VideoInvisibleResult(_VideoAudioBoundary):
     metrics: RegenerationMetrics
     remaining_metadata: dict[str, str]
     profile: str = "synthid"
+    audio_status: VideoAudioStatus | None = None
+    audio_processed_streams: tuple[int, ...] = ()
+    audio_verification_scope: tuple[str, ...] = ()
+    audio_quality_passed: bool | None = None
 
     @property
     def visual_invisible_action(self) -> Literal["regenerated"]:
@@ -231,30 +237,36 @@ class VideoInvisibleResult(_VideoAudioBoundary):
 
 
 @dataclass(frozen=True)
-class VideoSeedanceExperimentalResult(VideoInvisibleResult):
-    """Experimental Seedance reconstruction, without a per-file detector verdict."""
+class VideoSeedanceResult(VideoInvisibleResult):
+    """Seedance texture-transfer video reconstruction result."""
 
     quality: Literal["delivery", "master"] = "delivery"
-    profile: Literal["seedance-texture-v1"] = "seedance-texture-v1"
-    experimental: bool = True
+    profile: str = "seedance"
+    experimental: bool = False
+
+
+VideoSeedanceExperimentalResult = VideoSeedanceResult
 
 
 @dataclass(frozen=True)
-class VideoWanExperimentalResult(VideoInvisibleResult):
-    """Experimental CUDA 3D Wan 2.1 reconstruction, without a per-file detector verdict.
+class VideoWanResult(VideoInvisibleResult):
+    """CUDA/MPS 3D Wan 2.1 video diffusion reconstruction result.
 
     ``strength`` carries the calibrated flow-matching denoising strength;
     ``noise_std`` mirrors it for ``VideoInvisibleResult`` compatibility.
     """
 
     quality: Literal["delivery", "master"] = "delivery"
-    profile: WanExperimentalProfile = "wan21-synthid-experimental"
-    experimental: bool = True
+    profile: WanExperimentalProfile = "wan21-synthid"
+    experimental: bool = False
     strength: float = -1.0
 
     def __post_init__(self) -> None:
         if self.strength < 0.0:
             object.__setattr__(self, "strength", self.noise_std)
+
+
+VideoWanExperimentalResult = VideoWanResult
 
 
 @dataclass(frozen=True)
@@ -1310,10 +1322,10 @@ def _resolve_video_invisible_profile(
     detected_metadata: dict[str, str] | None = None,
     visible_mark: str | None = None,
     runtime: VideoVaeRuntime | VideoWanRuntime | None = None,
-) -> Literal["synthid", "seedance-experimental", "wan21-synthid-experimental", "wan21-seedance-experimental"]:
+) -> Literal["synthid", "seedance", "wan21-synthid", "wan21-seedance"]:
     if profile != "auto":
         return cast(
-            "Literal['synthid', 'seedance-experimental', 'wan21-synthid-experimental', 'wan21-seedance-experimental']",
+            "Literal['synthid', 'seedance', 'wan21-synthid', 'wan21-seedance']",
             _normalize_video_profile(profile),
         )
     has_overrides = _has_2d_vae_overrides(
@@ -1324,7 +1336,7 @@ def _resolve_video_invisible_profile(
         model=model,
         temporal_stabilize=temporal_stabilize,
     )
-    resolved: Literal["synthid", "seedance-experimental", "wan21-synthid-experimental", "wan21-seedance-experimental"]
+    resolved: Literal["synthid", "seedance", "wan21-synthid", "wan21-seedance"]
     if has_overrides or source_path.suffix.lower() not in _REGENERATED_VIDEO_EXTENSIONS:
         resolved = "synthid"
     else:
@@ -1342,11 +1354,11 @@ def _resolve_video_invisible_profile(
                 else ({} if visible_mark in _BYTEDANCE_VISIBLE_MARKS else get_ai_metadata(source_path))
             )
             if _is_bytedance_video_provenance(markers, visible_mark):
-                resolved = "wan21-seedance-experimental" if can_wan else "seedance-experimental"
+                resolved = "wan21-seedance" if can_wan else "seedance"
             else:
-                resolved = "wan21-synthid-experimental" if can_wan else "synthid"
+                resolved = "wan21-synthid" if can_wan else "synthid"
     if quality != "delivery" and resolved == "synthid":
-        raise ValueError("quality=master requires the enabled seedance-experimental or wan21-*-experimental profile")
+        raise ValueError("quality=master requires the enabled seedance, wan21-synthid, or wan21-seedance profile")
     return resolved
 
 
@@ -1436,24 +1448,22 @@ def _validate_video_profile(
     temporal_stabilize: bool = True,
 ) -> None:
     """Reject incompatible profile options before processing any stage."""
-    if profile not in VIDEO_INVISIBLE_PROFILES:
-        raise ValueError(
-            "profile must be auto, synthid, seedance, wan21-synthid, or wan21-seedance "
-            "(legacy *-experimental aliases are also accepted)"
-        )
-    profile = _normalize_video_profile(profile)
+    norm_profile = _normalize_video_profile(profile)
+    if norm_profile not in VIDEO_INVISIBLE_PROFILES:
+        raise ValueError("profile must be auto, synthid, seedance, wan21-synthid, or wan21-seedance")
+    profile = cast("VideoInvisibleProfile", norm_profile)
     if quality not in {"delivery", "master"}:
         raise ValueError("quality must be delivery or master")
     if profile not in {"auto", "synthid"} and not enabled:
         raise ValueError("Selecting an invisible profile requires include_invisible=True (--invisible)")
     fixed_quality_profiles = {
         "auto",
-        "seedance-experimental",
-        "wan21-synthid-experimental",
-        "wan21-seedance-experimental",
+        "seedance",
+        "wan21-synthid",
+        "wan21-seedance",
     }
     if quality != "delivery" and (not enabled or profile not in fixed_quality_profiles):
-        raise ValueError("quality=master requires the enabled seedance-experimental or wan21-*-experimental profile")
+        raise ValueError("quality=master requires the enabled seedance, wan21-synthid, or wan21-seedance profile")
     has_overrides = _has_2d_vae_overrides(
         noise_std=noise_std,
         long_side=long_side,
@@ -1462,13 +1472,71 @@ def _validate_video_profile(
         model=model,
         temporal_stabilize=temporal_stabilize,
     )
-    if profile == "seedance-experimental" and (has_overrides or seed != 0):
+    if profile == "seedance" and (has_overrides or seed != 0):
         raise ValueError("Seedance uses a fixed recipe; SynthID tuning options must retain their defaults")
-    if profile in WAN_EXPERIMENTAL_PROFILES and has_overrides:
+    if profile in WAN_PROFILES and has_overrides:
         raise ValueError(
             "Wan 2.1 profiles use fixed native geometry and frame timing; "
             "2D VAE SynthID tuning options must retain their defaults"
         )
+
+
+def _resolve_audio_invisible_option(
+    include_audio_invisible: bool | Literal["auto"] | None,
+    *,
+    include_invisible: bool | Literal["auto"],
+) -> bool | Literal["auto"]:
+    resolved: bool | Literal["auto"] = (
+        ("auto" if include_invisible else False) if include_audio_invisible is None else include_audio_invisible
+    )
+    if resolved not in {False, True, "auto"}:
+        raise ValueError("include_audio_invisible must be True, False, 'auto', or None")
+    return resolved
+
+
+def _streams_support_dac_scrub(
+    streams: Sequence[dict[str, Any]],
+    selected_ordinals: Sequence[int] | None = None,
+) -> bool:
+    from remove_ai_watermarks.audio import audio_dac, can_dac_scrub_stream_layout
+
+    if not audio_dac.is_available():
+        return False
+    audio_items = [s for s in streams if s.get("codec_type") == "audio"]
+    if not audio_items:
+        return False
+    chosen = (
+        [audio_items[o] for o in selected_ordinals if 0 <= o < len(audio_items)] if selected_ordinals else audio_items
+    )
+    if not chosen:
+        return False
+    return all(
+        ("channels" not in s or int(s["channels"]) <= 0)
+        or can_dac_scrub_stream_layout(int(s["channels"]), s.get("channel_layout"))
+        for s in chosen
+    )
+
+
+def _reuse_preflight_audio_reports(
+    source_path: Path,
+    stage_path: Path,
+    preflight_befores: Sequence[AudioProvenanceReport],
+    dst_streams: Sequence[dict[str, Any]],
+) -> Sequence[AudioProvenanceReport] | None:
+    if not preflight_befores:
+        return None
+    from remove_ai_watermarks import video_audio
+
+    try:
+        src_a = [int(rep.stream.index) for rep in preflight_befores]
+        dst_a = [int(s["index"]) for s in dst_streams if s.get("codec_type") == "audio"]
+        if len(src_a) != len(dst_a):
+            return None
+        for sa, da in zip(src_a, dst_a, strict=True):
+            video_audio.verify_stream_packets(source_path, stage_path, sa, output_index=da)
+        return preflight_befores
+    except Exception:
+        return None
 
 
 def remove_video_all(
@@ -1490,7 +1558,7 @@ def remove_video_all(
     device: str = "auto",
     temporal_stabilize: bool = True,
     encoder: str = "software",
-    include_audio_invisible: bool | Literal["auto"] = False,
+    include_audio_invisible: bool | Literal["auto"] | None = None,
     audio_scheme: AudioScheme = "auto",
     audio_method: AudioMethod = "auto",
     audio_bandwidth_kbps: float = 24.0,
@@ -1519,8 +1587,9 @@ def remove_video_all(
     when neither signal is present, giving product callers one predictable
     output contract. ``include_invisible=True`` additionally runs lossy VAE
     regeneration with the oracle-certified default SynthID profile (with
-    motion-compensated temporal stabilization enabled by default) or the
-    explicitly selected experimental Seedance profile. ``include_audio_invisible=True``
+    motion-compensated temporal stabilization enabled by default, plus automatic
+    44.1 kHz DAC SynthID audio scrubbing) or the selected Seedance / Wan 2.1
+    profile. ``include_audio_invisible=True``
     additionally inspects all audio streams with compatible public decoders and
     cleans any watermarked tracks while preserving clean audio tracks unchanged.
     """
@@ -1574,10 +1643,8 @@ def remove_video_all(
     auto_invisible = include_invisible == "auto"
     if explicit_invisible and source_path.suffix.lower() not in _REGENERATED_VIDEO_EXTENSIONS:
         raise ValueError(f"Video invisible regeneration requires one of: {_EXPECTED_REGENERATED_VIDEO_EXTENSIONS}")
+    from remove_ai_watermarks import audio as _audio_mod
     from remove_ai_watermarks._internal.constants import VIDEO_ENCODERS
-    from remove_ai_watermarks.audio import (
-        audio_dac as _audio_dac_mod,
-    )
     from remove_ai_watermarks.audio import (
         audio_io as _audio_io_mod,
     )
@@ -1590,18 +1657,35 @@ def remove_video_all(
 
     if encoder not in VIDEO_ENCODERS:
         raise ValueError("encoder must be software, auto, videotoolbox, or nvenc")
-    if include_audio_invisible not in {False, True, "auto"}:
-        raise ValueError("include_audio_invisible must be True, False, or 'auto'")
+    resolved_audio_invisible = _resolve_audio_invisible_option(
+        include_audio_invisible,
+        include_invisible=include_invisible,
+    )
 
     preflight_befores: tuple[AudioProvenanceReport, ...] = ()
     explicit_audio_vendor = normalize_audio_vendor(audio_vendor)
-    auto_audio_invisible = include_audio_invisible == "auto" and explicit_audio_vendor is None
+    inferred_audio_invisible = include_audio_invisible is None and explicit_audio_vendor is None
+    auto_audio_invisible = resolved_audio_invisible == "auto" and explicit_audio_vendor is None
+    eff_audio_vocoder_device: AudioDevice = (
+        "cpu" if (device == "cpu" and audio_vocoder_device == "auto") else audio_vocoder_device
+    )
+    if bool(resolved_audio_invisible) or explicit_audio_vendor is not None:
+        _audio_mod.validate_audio_arguments(
+            method=audio_method,
+            scheme=audio_scheme,
+            verify=audio_verify,
+            force=audio_force,
+            bandwidth_kbps=audio_bandwidth_kbps,
+            vocoder_device=eff_audio_vocoder_device,
+            allow_unverified=audio_allow_unverified or explicit_audio_vendor is not None,
+            vendor=audio_vendor,
+        )
     audio_stack_missing_in_auto = False
     if auto_audio_invisible and (not _audio_io_mod.is_available() or not _audio_spectral_mod.is_available()):
         audio_stack_missing_in_auto = True
         eff_include_audio_invisible = False
     else:
-        eff_include_audio_invisible = bool(include_audio_invisible) or explicit_audio_vendor is not None
+        eff_include_audio_invisible = bool(resolved_audio_invisible) or explicit_audio_vendor is not None
     pre_metadata: dict[str, str] | None = _detected_metadata
     if eff_include_audio_invisible:
         if source_path.suffix.lower() not in _REGENERATED_VIDEO_EXTENSIONS:
@@ -1612,21 +1696,27 @@ def remove_video_all(
 
         if pre_metadata is None:
             pre_metadata = get_ai_metadata(source_path)
-        preflight_befores = _video_audio_mod.preflight_video_audio_workload(
-            source_path,
-            force=audio_force,
-            verify=audio_verify,
-            method=audio_method,
-            bandwidth_kbps=audio_bandwidth_kbps,
-            scheme=audio_scheme,
-            vocoder_device=audio_vocoder_device,
-            allow_unverified=audio_allow_unverified,
-            allow_positive=audio_allow_positive,
-            allow_quality_override=audio_allow_quality_override,
-            vendor=audio_vendor,
-            streams=audio_streams,
-            _metadata_markers=pre_metadata,
-        )
+        if not inferred_audio_invisible:
+            try:
+                preflight_befores = _video_audio_mod.preflight_video_audio_workload(
+                    source_path,
+                    force=audio_force,
+                    verify=audio_verify,
+                    method=audio_method,
+                    bandwidth_kbps=audio_bandwidth_kbps,
+                    scheme=audio_scheme,
+                    vocoder_device=eff_audio_vocoder_device,
+                    allow_unverified=audio_allow_unverified,
+                    allow_positive=audio_allow_positive,
+                    allow_quality_override=audio_allow_quality_override,
+                    vendor=audio_vendor,
+                    streams=audio_streams,
+                    _metadata_markers=pre_metadata,
+                )
+            except _video_audio_mod.VideoStreamProbeError:
+                if not auto_audio_invisible:
+                    raise
+                preflight_befores = ()
     _require_video_runtime()
     detected_metadata = pre_metadata if pre_metadata is not None else get_ai_metadata(source_path)
     audio_status: VideoAudioStatus | None = None
@@ -1636,7 +1726,7 @@ def remove_video_all(
 
     with (
         atomic_video_output(output_path) as staged_final,
-        TemporaryDirectory(prefix=f".{source_path.stem}-video-all-", dir=source_path.parent) as temp_dir,
+        TemporaryDirectory(prefix=f".{source_path.stem}-video-all-", dir=output_path.parent) as temp_dir,
     ):
         stage_target = (
             Path(temp_dir) / f"visual-final{source_path.suffix}" if eff_include_audio_invisible else staged_final
@@ -1687,10 +1777,8 @@ def remove_video_all(
                 progress_callback("invisible", 0.5)
             active_runtime = _invisible_runtime
             if active_runtime is None and _runtime_getter is not None:
-                active_runtime = _runtime_getter(
-                    "wan" if resolved_invisible_profile in WAN_EXPERIMENTAL_PROFILES else "vae"
-                )
-            inv_fast_kwargs: dict[str, Any] = {"_compute_metrics": False}
+                active_runtime = _runtime_getter("wan" if resolved_invisible_profile in WAN_PROFILES else "vae")
+            inv_fast_kwargs: dict[str, Any] = {"_compute_metrics": False, "include_audio_invisible": False}
             if encoder != "software":
                 inv_fast_kwargs["encoder"] = encoder
             if not selected_all:
@@ -1737,7 +1825,7 @@ def remove_video_all(
 
                 src_prof = probe_video_encode_profile(source_path)
                 high_depth = src_prof.pixel_format in HIGH_BIT_DEPTH_PIXEL_FORMATS
-                if resolved_invisible_profile == "seedance-experimental":
+                if resolved_invisible_profile == "seedance":
                     lossless_vis = Path(temp_dir) / f"visible-lossless{source_path.suffix}"
                     rem_cnt = encode_clean_video(
                         source_path,
@@ -1882,12 +1970,11 @@ def remove_video_all(
                     progress_callback("invisible", 0.55)
                 active_runtime = _invisible_runtime
                 if active_runtime is None and _runtime_getter is not None:
-                    active_runtime = _runtime_getter(
-                        "wan" if resolved_invisible_profile in WAN_EXPERIMENTAL_PROFILES else "vae"
-                    )
+                    active_runtime = _runtime_getter("wan" if resolved_invisible_profile in WAN_PROFILES else "vae")
                 extra_inv: dict[str, Any] = {}
                 if remove_video_invisible is _ORIG_REMOVE_VIDEO_INVISIBLE:
                     extra_inv["_compute_metrics"] = False
+                    extra_inv["include_audio_invisible"] = False
                     if encoder != "software":
                         extra_inv["encoder"] = encoder
                 invisible_result = remove_video_invisible(
@@ -1923,109 +2010,125 @@ def remove_video_all(
         if audio_stack_missing_in_auto:
             from remove_ai_watermarks import video_audio
 
-            has_audio_auto = any(s.get("codec_type") == "audio" for s in video_audio.stream_inventory(stage_target))
-            audio_status = VideoAudioStatus(
-                stream_action="copied_if_present" if has_audio_auto else "absent",
-                watermark_status="unverified",
-            )
+            try:
+                has_audio_auto = any(s.get("codec_type") == "audio" for s in video_audio.stream_inventory(stage_target))
+                audio_status = VideoAudioStatus(
+                    stream_action="copied_if_present" if has_audio_auto else "absent",
+                    watermark_status="unverified",
+                )
+            except video_audio.VideoStreamProbeError:
+                audio_status = None
         elif eff_include_audio_invisible:
             if invisible_applied and _invisible_runtime is None and _runtime_getter is None:
                 active_runtime = None
+                if low_memory:
+                    release_video_models()
             if progress_callback is not None:
                 progress_callback("audio", 0.8)
             from remove_ai_watermarks import video_audio
+            from remove_ai_watermarks.audio import (
+                CERTIFIED_AUTO_AUDIO_VENDORS,
+                accepts_kwarg,
+                audio_metadata_vendor,
+            )
 
-            streams = video_audio.stream_inventory(stage_target)
-            has_audio = any(s.get("codec_type") == "audio" for s in streams)
+            streams: list[dict[str, Any]] | None
+            try:
+                streams = video_audio.stream_inventory(stage_target)
+            except video_audio.VideoStreamProbeError:
+                if not auto_audio_invisible:
+                    raise
+                streams = None
+            has_audio = streams is not None and any(s.get("codec_type") == "audio" for s in streams)
             published_by_audio = False
             wm_state: Literal["unverified", "not_detected", "detected"] = "unverified"
-            if has_audio:
-                reusable_befores: Sequence[AudioProvenanceReport] | None = None
-                if preflight_befores:
-                    try:
-                        src_a = [int(rep.stream.index) for rep in preflight_befores]
-                        dst_a = [int(s["index"]) for s in streams if s.get("codec_type") == "audio"]
-                        if len(src_a) == len(dst_a):
-                            for sa, da in zip(src_a, dst_a, strict=True):
-                                video_audio.verify_stream_packets(source_path, stage_target, sa, output_index=da)
-                            reusable_befores = preflight_befores
-                    except Exception:
-                        reusable_befores = None
+            if streams is not None and has_audio:
+                reusable_befores = _reuse_preflight_audio_reports(
+                    source_path,
+                    stage_target,
+                    preflight_befores,
+                    streams,
+                )
                 effective_audio_vendor: AudioVendor | None = audio_vendor
                 vis_primary = visible_result.mark if visible_result.output is not None else None
                 vis_marks_all = getattr(visible_result, "marks", ()) if visible_result.output is not None else ()
+                meta_audio_vendor = audio_metadata_vendor(detected_metadata)
                 is_google_synthid_video = (
                     "veo" in vis_marks_all
                     or video_invisible_target_cohort(detected_metadata, vis_primary) == "synthid"
                     or (
-                        auto_audio_invisible
-                        and invisible_applied
-                        and invisible_profile != "auto"
-                        and resolved_invisible_profile in {"synthid", "wan21-synthid-experimental"}
+                        invisible_applied
+                        and resolved_invisible_profile in {"synthid", "wan21-synthid"}
+                        and (
+                            invisible_profile != "auto"
+                            or (
+                                vis_primary not in _NON_GOOGLE_GENERATOR_MARKS
+                                and meta_audio_vendor in {None, "google_synthid"}
+                                and not _is_bytedance_video_provenance(detected_metadata, vis_primary)
+                            )
+                        )
                     )
                 )
-                if explicit_audio_vendor is None and is_google_synthid_video and _audio_dac_mod.is_available():
+                if (
+                    explicit_audio_vendor is None
+                    and audio_method == "auto"
+                    and is_google_synthid_video
+                    and _streams_support_dac_scrub(streams, audio_streams)
+                ):
                     effective_audio_vendor = "google"
-                audio_res = video_audio.remove_video_audio_all_streams(
-                    stage_target,
-                    staged_final,
-                    force=audio_force,
-                    verify=audio_verify,
-                    method=audio_method,
-                    bandwidth_kbps=audio_bandwidth_kbps,
-                    scheme=audio_scheme,
-                    vocoder_device=audio_vocoder_device,
-                    allow_unverified=audio_allow_unverified,
-                    allow_positive=audio_allow_positive,
-                    allow_quality_override=audio_allow_quality_override,
-                    vendor=effective_audio_vendor,
-                    streams=audio_streams,
-                    _befores=reusable_befores,
-                    _metadata_markers=detected_metadata,
+                skip_inferred_non_synthid = (
+                    inferred_audio_invisible
+                    and effective_audio_vendor is None
+                    and meta_audio_vendor not in CERTIFIED_AUTO_AUDIO_VENDORS
                 )
-                seen_schemes: set[str] = set()
-                for s in audio_res.streams:
-                    for det in getattr(s.before, "detections", ()):
-                        seen_schemes.add(det.scheme)
-                    after_obj = getattr(s, "after", None)
-                    if after_obj is not None:
-                        for det in getattr(after_obj, "detections", ()):
-                            seen_schemes.add(det.scheme)
-                audio_verification_scope = tuple(sorted(seen_schemes))
-                audio_quality_passed = getattr(audio_res, "quality_passed", None)
-                if audio_res.skipped or audio_res.output is None:
-                    all_neg = bool(audio_res.streams) and all(
-                        s.before.watermark_status == "not_detected" for s in audio_res.streams
+                if not skip_inferred_non_synthid:
+                    eff_verify = (
+                        False
+                        if (inferred_audio_invisible and effective_audio_vendor == "google" and audio_scheme == "auto")
+                        else audio_verify
                     )
-                    wm_state = "not_detected" if all_neg else "unverified"
-                else:
-                    published_by_audio = True
-                    remaining_metadata = get_ai_metadata(staged_final)
-                    unprocessed_detected = any(
-                        getattr(s, "skipped", False) and s.before.watermark_status == "detected"
-                        for s in audio_res.streams
+                    audio_call_kwargs: dict[str, Any] = {
+                        "force": audio_force,
+                        "verify": eff_verify,
+                        "method": audio_method,
+                        "bandwidth_kbps": audio_bandwidth_kbps,
+                        "scheme": audio_scheme,
+                        "vocoder_device": eff_audio_vocoder_device,
+                        "allow_unverified": audio_allow_unverified or not eff_verify,
+                        "allow_positive": audio_allow_positive,
+                        "allow_quality_override": audio_allow_quality_override,
+                        "vendor": effective_audio_vendor,
+                        "streams": audio_streams,
+                        "_befores": reusable_befores,
+                        "_metadata_markers": detected_metadata,
+                    }
+                    if accepts_kwarg(video_audio.remove_video_audio_all_streams, "_container_streams"):
+                        audio_call_kwargs["_container_streams"] = streams
+                    audio_res = video_audio.remove_video_audio_all_streams(
+                        stage_target,
+                        staged_final,
+                        **audio_call_kwargs,
                     )
-                    unprocessed_unverified = any(
-                        getattr(s, "skipped", False) and s.before.watermark_status != "not_detected"
-                        for s in audio_res.streams
-                    )
-                    if audio_res.verified_removed is False or unprocessed_detected:
-                        wm_state = "detected"
-                    elif audio_res.verified_removed is True and not unprocessed_unverified:
-                        wm_state = "not_detected"
-                    else:
-                        wm_state = "unverified"
-                    audio_status = VideoAudioStatus(stream_action="processed", watermark_status=wm_state)
-                    audio_processed_streams = audio_res.processed_ordinals
+                    (
+                        audio_verification_scope,
+                        audio_quality_passed,
+                        wm_state,
+                        published_by_audio,
+                        audio_processed_streams,
+                    ) = _summarize_audio_multi_stream(audio_res)
+                    if published_by_audio:
+                        remaining_metadata = get_ai_metadata(staged_final)
+                        audio_status = VideoAudioStatus(stream_action="processed", watermark_status=wm_state)
             if not published_by_audio:
                 if stage_target != source_path:
                     shutil.move(str(stage_target), str(staged_final))
                 else:
                     shutil.copyfile(stage_target, staged_final)
-                audio_status = VideoAudioStatus(
-                    stream_action="copied_if_present" if has_audio else "absent",
-                    watermark_status=wm_state,
-                )
+                if streams is not None:
+                    audio_status = VideoAudioStatus(
+                        stream_action="copied_if_present" if has_audio else "absent",
+                        watermark_status=wm_state,
+                    )
 
         if remaining_metadata:
             raise RuntimeError(
@@ -2077,7 +2180,7 @@ def remove_video_batch(
     device: str = "auto",
     temporal_stabilize: bool = True,
     encoder: str = "software",
-    include_audio_invisible: bool | Literal["auto"] = False,
+    include_audio_invisible: bool | Literal["auto"] | None = None,
     audio_scheme: AudioScheme = "auto",
     audio_method: AudioMethod = "auto",
     audio_bandwidth_kbps: float = 24.0,
@@ -2131,10 +2234,12 @@ def remove_video_batch(
 
     if encoder not in VIDEO_ENCODERS:
         raise ValueError("encoder must be software, auto, videotoolbox, or nvenc")
-    if include_audio_invisible not in {False, True, "auto"}:
-        raise ValueError("include_audio_invisible must be True, False, or 'auto'")
+    resolved_batch_audio_invisible = _resolve_audio_invisible_option(
+        include_audio_invisible,
+        include_invisible=include_invisible,
+    )
     explicit_batch_vendor = normalize_audio_vendor(audio_vendor)
-    eff_batch_audio_invisible = bool(include_audio_invisible) or explicit_batch_vendor is not None
+    eff_batch_audio_invisible = bool(resolved_batch_audio_invisible) or explicit_batch_vendor is not None
     if include_invisible and mode != "all":
         raise ValueError("The invisible video stage is available only in all mode")
     if eff_batch_audio_invisible and mode != "all":
@@ -2206,7 +2311,7 @@ def remove_video_batch(
                             lazy_getter = _get_batch_runtime
                     else:
                         norm_prof = _normalize_video_profile(invisible_profile)
-                        needs_wan = norm_prof in WAN_EXPERIMENTAL_PROFILES
+                        needs_wan = norm_prof in WAN_PROFILES
                         if source_path.suffix.lower() in _REGENERATED_VIDEO_EXTENSIONS:
                             selected_runtime = _get_batch_runtime("wan" if needs_wan else "vae")
                 all_result = remove_video_all(
@@ -2334,6 +2439,41 @@ def remove_video_batch(
     )
 
 
+def _summarize_audio_multi_stream(
+    audio_res: Any,
+) -> tuple[tuple[str, ...], bool | None, Literal["unverified", "not_detected", "detected"], bool, tuple[int, ...]]:
+    """Summarize multi-stream audio verification scope, quality, and publication state."""
+    seen_schemes: set[str] = set()
+    for s in audio_res.streams:
+        for det in getattr(s.before, "detections", ()):
+            seen_schemes.add(det.scheme)
+        after_obj = getattr(s, "after", None)
+        if after_obj is not None:
+            for det in getattr(after_obj, "detections", ()):
+                seen_schemes.add(det.scheme)
+    scope = tuple(sorted(seen_schemes))
+    quality_passed = getattr(audio_res, "quality_passed", None)
+    if audio_res.skipped or audio_res.output is None:
+        all_neg = bool(audio_res.streams) and all(
+            s.before.watermark_status == "not_detected" for s in audio_res.streams
+        )
+        wm_state: Literal["unverified", "not_detected", "detected"] = "not_detected" if all_neg else "unverified"
+        return scope, quality_passed, wm_state, False, ()
+    unprocessed_detected = any(
+        getattr(s, "skipped", False) and s.before.watermark_status == "detected" for s in audio_res.streams
+    )
+    unprocessed_unverified = any(
+        getattr(s, "skipped", False) and s.before.watermark_status != "not_detected" for s in audio_res.streams
+    )
+    if audio_res.verified_removed is False or unprocessed_detected:
+        wm_state = "detected"
+    elif audio_res.verified_removed is True and not unprocessed_unverified:
+        wm_state = "not_detected"
+    else:
+        wm_state = "unverified"
+    return scope, quality_passed, wm_state, True, tuple(audio_res.processed_ordinals)
+
+
 def remove_video_invisible(
     source: str | Path,
     output: str | Path | None = None,
@@ -2349,6 +2489,8 @@ def remove_video_invisible(
     device: str = "auto",
     temporal_stabilize: bool = True,
     encoder: str = "software",
+    include_audio_invisible: bool | Literal["auto"] = "auto",
+    audio_vendor: AudioVendor | None = None,
     low_memory: bool = False,
     _runtime: VideoVaeRuntime | VideoWanRuntime | None = None,
     _frame_stream: Iterable[Any] | None = None,
@@ -2356,14 +2498,26 @@ def remove_video_invisible(
 ) -> VideoInvisibleResult:
     """Regenerate video pixels through SynthID, Seedance, or CUDA Wan 2.1 profiles.
 
-    The function also strips source metadata during the transcode. The default
-    SynthID profile was calibrated against a provider oracle and applies
-    motion-compensated temporal stabilization by default; Seedance and the
-    CUDA 3D Wan 2.1 profiles are experimental. This call performs no per-file
-    verification. Source audio is copied if present and its watermark status
-    remains unverified.
+    The function also strips source metadata during the transcode and, by default
+    (``include_audio_invisible="auto"``), cleans Google SynthID or compatible
+    watermarked audio tracks on the output when the audio stack is installed.
     """
+    import shutil
+
+    from remove_ai_watermarks.audio import (
+        CERTIFIED_AUTO_AUDIO_VENDORS,
+        accepts_kwarg,
+        audio_metadata_vendor,
+        normalize_audio_vendor,
+    )
+    from remove_ai_watermarks.audio import (
+        audio_io as _audio_io_mod,
+    )
+    from remove_ai_watermarks.audio import (
+        audio_spectral as _audio_spectral_mod,
+    )
     from remove_ai_watermarks.metadata import get_ai_metadata
+    from remove_ai_watermarks.video_encoding import atomic_video_output
 
     _validate_video_profile(
         profile,
@@ -2376,11 +2530,34 @@ def remove_video_invisible(
         model=model,
         temporal_stabilize=temporal_stabilize,
     )
+    if include_audio_invisible not in {False, True, "auto"}:
+        raise ValueError("include_audio_invisible must be True, False, or 'auto'")
     source_path = _video_source(source)
     clean_output = Path(output) if output is not None else source_path.with_stem(source_path.stem + "_clean")
     requested_profile = profile
     is_legacy_experimental = requested_profile.endswith("-experimental")
+    cached_pre_meta: dict[str, str] | None = None
+
+    def _source_metadata() -> dict[str, str]:
+        nonlocal cached_pre_meta
+        if cached_pre_meta is None:
+            cached_pre_meta = get_ai_metadata(source_path)
+        return cached_pre_meta
+
     if profile == "auto":
+        has_2d_overrides = _has_2d_vae_overrides(
+            noise_std=noise_std,
+            long_side=long_side,
+            fps=fps,
+            batch_size=batch_size,
+            model=model,
+            temporal_stabilize=temporal_stabilize,
+        )
+        auto_meta = (
+            _source_metadata()
+            if (not has_2d_overrides and source_path.suffix.lower() in _REGENERATED_VIDEO_EXTENSIONS)
+            else None
+        )
         profile = _resolve_video_invisible_profile(
             "auto",
             source_path,
@@ -2393,30 +2570,32 @@ def remove_video_invisible(
             seed=seed,
             model=model,
             temporal_stabilize=temporal_stabilize,
+            detected_metadata=auto_meta,
             runtime=_runtime,
         )
     else:
         profile = cast("VideoInvisibleProfile", _normalize_video_profile(profile))
-    try:
+
+    def _run_visual_stage(target_output: Path, *, check_remaining_metadata: bool = True) -> VideoInvisibleResult:
         sub_extra: dict[str, Any] = {}
         if encoder != "software":
             sub_extra["encoder"] = encoder
         if not _compute_metrics:
             sub_extra["_compute_metrics"] = False
-        if profile == "seedance-experimental":
-            res_sd = remove_video_seedance_experimental(
+        if profile == "seedance":
+            res_sd = remove_video_seedance(
                 source_path,
-                clean_output,
+                target_output,
                 device=device,
                 quality=quality,
                 _runtime=cast("VideoVaeRuntime | None", _runtime),
                 **sub_extra,
             )
-            return res_sd if is_legacy_experimental else replace(res_sd, experimental=False)
-        if profile in WAN_EXPERIMENTAL_PROFILES:
-            res_wan = remove_video_wan_experimental(
+            return replace(res_sd, experimental=True) if is_legacy_experimental else res_sd
+        if profile in WAN_PROFILES:
+            res_wan = remove_video_wan(
                 source_path,
-                clean_output,
+                target_output,
                 profile=profile,
                 device=device,
                 quality=quality,
@@ -2425,16 +2604,20 @@ def remove_video_invisible(
                 _frame_stream=_frame_stream,
                 **sub_extra,
             )
-            return res_wan if is_legacy_experimental else replace(res_wan, experimental=False)
+            return (
+                replace(res_wan, profile=cast("WanExperimentalProfile", requested_profile), experimental=True)
+                if is_legacy_experimental
+                else res_wan
+            )
         if source_path.suffix.lower() not in _REGENERATED_VIDEO_EXTENSIONS:
             supported = ", ".join(sorted(_REGENERATED_VIDEO_EXTENSIONS))
             raise ValueError(f"Video SynthID regeneration requires one of: {supported}")
         _require_video_runtime()
         from remove_ai_watermarks.video_invisible import regenerate_video_candidate
 
-        output_path = _video_output(
+        validated_target = _video_output(
             source_path,
-            clean_output,
+            target_output,
             operation="SynthID removal",
         )
         cand_extra: dict[str, Any] = {}
@@ -2444,7 +2627,7 @@ def remove_video_invisible(
             cand_extra["compute_metrics"] = False
         metrics = regenerate_video_candidate(
             source_path,
-            output_path,
+            validated_target,
             noise_std=noise_std,
             long_side=long_side,
             fps=fps,
@@ -2459,14 +2642,176 @@ def remove_video_invisible(
         )
         return VideoInvisibleResult(
             source=source_path,
-            output=output_path,
+            output=validated_target,
             noise_std=noise_std,
             metrics=metrics,
-            remaining_metadata=get_ai_metadata(output_path),
+            remaining_metadata=get_ai_metadata(validated_target) if check_remaining_metadata else {},
+        )
+
+    explicit_audio_vendor = normalize_audio_vendor(audio_vendor)
+    auto_inv_audio = include_audio_invisible == "auto" and explicit_audio_vendor is None
+    want_inv_audio = bool(include_audio_invisible) or explicit_audio_vendor is not None
+    used_audio_models = False
+    try:
+        if not want_inv_audio:
+            return _run_visual_stage(clean_output)
+        if auto_inv_audio and (not _audio_io_mod.is_available() or not _audio_spectral_mod.is_available()):
+            return _run_visual_stage(clean_output)
+
+        from remove_ai_watermarks import video_audio as _video_audio_mod
+
+        try:
+            src_streams = _video_audio_mod.stream_inventory(source_path)
+        except _video_audio_mod.VideoStreamProbeError:
+            if not auto_inv_audio:
+                raise
+            return _run_visual_stage(clean_output)
+
+        has_src_audio = any(s.get("codec_type") == "audio" for s in src_streams)
+        if not has_src_audio:
+            vis_only = _run_visual_stage(clean_output)
+            return replace(
+                vis_only,
+                audio_status=VideoAudioStatus(stream_action="absent", watermark_status="unverified"),
+            )
+
+        final_output_path = _video_output(source_path, clean_output, operation="video invisible removal")
+        pre_meta = _source_metadata()
+        effective_audio_vendor: AudioVendor | None = audio_vendor
+        is_synthid_profile = (
+            profile in {"synthid", "wan21-synthid"} or video_invisible_target_cohort(pre_meta, None) == "synthid"
+        )
+        if explicit_audio_vendor is None and is_synthid_profile and _streams_support_dac_scrub(src_streams):
+            effective_audio_vendor = "google"
+        if (
+            auto_inv_audio
+            and effective_audio_vendor is None
+            and audio_metadata_vendor(pre_meta) not in CERTIFIED_AUTO_AUDIO_VENDORS
+        ):
+            return _run_visual_stage(clean_output)
+        inv_vocoder_device: AudioDevice = "cpu" if device == "cpu" else "auto"
+        inv_verify = not (auto_inv_audio and effective_audio_vendor == "google")
+        preflight_kwargs: dict[str, Any] = {
+            "verify": inv_verify,
+            "allow_unverified": not inv_verify,
+            "vocoder_device": inv_vocoder_device,
+            "vendor": effective_audio_vendor,
+            "_metadata_markers": pre_meta,
+        }
+        if accepts_kwarg(_video_audio_mod.preflight_video_audio_workload, "_container_streams"):
+            preflight_kwargs["_container_streams"] = src_streams
+        preflight_befores = _video_audio_mod.preflight_video_audio_workload(
+            source_path,
+            **preflight_kwargs,
+        )
+        used_audio_models = True
+        with (
+            atomic_video_output(final_output_path) as staged_final,
+            TemporaryDirectory(prefix=f".{source_path.stem}-video-inv-", dir=final_output_path.parent) as temp_dir,
+        ):
+            visual_stage = Path(temp_dir) / f"visual{source_path.suffix}"
+            vis_res = _run_visual_stage(visual_stage, check_remaining_metadata=False)
+            if low_memory and _runtime is None:
+                release_video_models()
+            dst_streams: list[dict[str, Any]] | None = None
+            try:
+                dst_streams = _video_audio_mod.stream_inventory(visual_stage)
+            except _video_audio_mod.VideoStreamProbeError:
+                dst_streams = None
+            reusable_befores = (
+                _reuse_preflight_audio_reports(source_path, visual_stage, preflight_befores, dst_streams)
+                if dst_streams is not None
+                else None
+            )
+            inv_audio_kwargs: dict[str, Any] = {
+                "verify": inv_verify,
+                "allow_unverified": not inv_verify,
+                "vocoder_device": inv_vocoder_device,
+                "vendor": effective_audio_vendor,
+                "_befores": reusable_befores,
+                "_metadata_markers": pre_meta,
+            }
+            if dst_streams is not None and accepts_kwarg(
+                _video_audio_mod.remove_video_audio_all_streams, "_container_streams"
+            ):
+                inv_audio_kwargs["_container_streams"] = dst_streams
+            audio_res = _video_audio_mod.remove_video_audio_all_streams(
+                visual_stage,
+                staged_final,
+                **inv_audio_kwargs,
+            )
+            scope, quality_passed, wm_state, published, processed_ordinals = _summarize_audio_multi_stream(audio_res)
+            if published:
+                audio_status = VideoAudioStatus(stream_action="processed", watermark_status=wm_state)
+            else:
+                shutil.move(str(visual_stage), str(staged_final))
+                audio_status = VideoAudioStatus(stream_action="copied_if_present", watermark_status=wm_state)
+            remaining_meta = get_ai_metadata(staged_final)
+        return replace(
+            vis_res,
+            output=final_output_path,
+            remaining_metadata=remaining_meta,
+            audio_status=audio_status,
+            audio_processed_streams=processed_ordinals,
+            audio_verification_scope=scope,
+            audio_quality_passed=quality_passed,
         )
     finally:
         if low_memory:
-            release_video_models()
+            if used_audio_models:
+                release_models()
+            else:
+                release_video_models()
+
+
+def remove_video_seedance(
+    source: str | Path,
+    output: str | Path | None = None,
+    *,
+    device: str = "auto",
+    quality: Literal["delivery", "master"] = "delivery",
+    encoder: str = "software",
+    _runtime: VideoVaeRuntime | None = None,
+    _compute_metrics: bool = True,
+) -> VideoSeedanceResult:
+    """Apply the Seedance texture-transfer recipe to an owned video.
+
+    This pixel stage expects visible AI labels to have been handled separately.
+    It preserves native geometry, all frame timestamps, and source audio, and
+    strips AI metadata. ``delivery`` writes H.264/HEVC CRF18; ``master`` retains
+    lossless-coded YUV.
+    """
+    from remove_ai_watermarks import video_seedance as _sd_mod
+    from remove_ai_watermarks.metadata import get_ai_metadata
+
+    source_path = _video_source(source)
+    if source_path.suffix.lower() not in _REGENERATED_VIDEO_EXTENSIONS:
+        raise ValueError(f"Seedance processing requires one of: {_EXPECTED_REGENERATED_VIDEO_EXTENSIONS}")
+    if quality not in {"delivery", "master"}:
+        raise ValueError("quality must be delivery or master")
+    _require_video_runtime()
+
+    clean_output = Path(output) if output is not None else source_path.with_stem(source_path.stem + "_clean")
+    output_path = _video_output(source_path, clean_output, operation="Seedance processing")
+    regen_fn = (
+        _sd_mod.regenerate_seedance_experimental
+        if _sd_mod.regenerate_seedance_experimental is not _sd_mod.DEFAULT_REGENERATE_SEEDANCE
+        else _sd_mod.regenerate_seedance
+    )
+    sd_kwargs: dict[str, Any] = {"device": device, "quality": quality, "runtime": _runtime}
+    if encoder != "software":
+        sd_kwargs["encoder"] = encoder
+    if not _compute_metrics and regen_fn is _sd_mod.DEFAULT_REGENERATE_SEEDANCE:
+        sd_kwargs["compute_metrics"] = False
+    metrics = regen_fn(source_path, output_path, **sd_kwargs)
+    return VideoSeedanceResult(
+        source=source_path,
+        output=output_path,
+        noise_std=0.0,
+        metrics=metrics,
+        remaining_metadata=get_ai_metadata(output_path),
+        quality=quality,
+    )
 
 
 def remove_video_seedance_experimental(
@@ -2478,45 +2823,94 @@ def remove_video_seedance_experimental(
     encoder: str = "software",
     _runtime: VideoVaeRuntime | None = None,
     _compute_metrics: bool = True,
-) -> VideoSeedanceExperimentalResult:
-    """Apply the experimental Seedance texture-transfer recipe to an owned MP4.
+) -> VideoSeedanceResult:
+    """Backward-compatible alias for ``remove_video_seedance``."""
+    src_path = Path(source)
+    clean_output = Path(output) if output is not None else src_path.with_stem(src_path.stem + "_seedance_experimental")
+    res = remove_video_seedance(
+        source,
+        clean_output,
+        device=device,
+        quality=quality,
+        encoder=encoder,
+        _runtime=_runtime,
+        _compute_metrics=_compute_metrics,
+    )
+    return replace(res, profile="seedance-texture-v1", experimental=True)
 
-    This pixel stage expects visible AI labels to have been handled separately.
-    It preserves native geometry, all frame timestamps, and source audio, and
-    strips AI metadata. CapCut verification remains a development-only check.
-    ``delivery`` writes H.264 High CRF18; ``master`` retains lossless-coded YUV.
-    Neither mode guarantees unchanged fine detail or a per-file detector result.
+
+def remove_video_wan(
+    source: str | Path,
+    output: str | Path | None = None,
+    *,
+    profile: WanExperimentalProfile = "wan21-synthid",
+    device: str = "auto",
+    quality: Literal["delivery", "master"] = "delivery",
+    seed: int = 0,
+    chunk_frames: int = 193,
+    overlap_frames: int = 17,
+    inference_steps: int | None = None,
+    encoder: str = "software",
+    _runtime: VideoWanRuntime | None = None,
+    _frame_stream: Iterable[Any] | None = None,
+    _compute_metrics: bool = True,
+) -> VideoWanResult:
+    """Apply a CUDA/MPS 3D Wan 2.1 video-to-video profile across supported video containers.
+
+    Preserves native resolution, exact frame timestamps, and source audio while
+    stripping AI metadata. Clips exceeding ``chunk_frames`` are processed through
+    overlapping 3D causal windows blended with a raised-cosine ramp. Requires an
+    NVIDIA CUDA GPU or explicit Apple Silicon MPS unless a preloaded test runtime
+    is supplied. Performs no runtime detector verification.
     """
+    from remove_ai_watermarks import video_wan as _wan_mod
     from remove_ai_watermarks.metadata import get_ai_metadata
 
     source_path = _video_source(source)
     if source_path.suffix.lower() not in _REGENERATED_VIDEO_EXTENSIONS:
-        raise ValueError(f"Seedance processing requires one of: {_EXPECTED_REGENERATED_VIDEO_EXTENSIONS}")
+        raise ValueError(f"Wan 2.1 processing requires one of: {_EXPECTED_REGENERATED_VIDEO_EXTENSIONS}")
+    if profile not in WAN_EXPERIMENTAL_PROFILES:
+        raise ValueError("profile must be wan21-synthid or wan21-seedance")
     if quality not in {"delivery", "master"}:
         raise ValueError("quality must be delivery or master")
     _require_video_runtime()
-    from remove_ai_watermarks.video_seedance import (
-        DEFAULT_REGENERATE_SEEDANCE,
-        regenerate_seedance_experimental,
-    )
 
-    clean_output = (
-        Path(output) if output is not None else source_path.with_stem(source_path.stem + "_seedance_experimental")
+    norm_profile = cast("WanExperimentalProfile", _normalize_video_profile(profile))
+    clean_output = Path(output) if output is not None else source_path.with_stem(source_path.stem + "_clean")
+    output_path = _video_output(source_path, clean_output, operation="Wan 2.1 processing")
+    regen_fn = (
+        _wan_mod.regenerate_wan_experimental
+        if _wan_mod.regenerate_wan_experimental is not _wan_mod.DEFAULT_REGENERATE_WAN
+        else _wan_mod.regenerate_wan
     )
-    output_path = _video_output(source_path, clean_output, operation="Experimental Seedance processing")
-    sd_kwargs: dict[str, Any] = {"device": device, "quality": quality, "runtime": _runtime}
+    wan_kwargs: dict[str, Any] = {
+        "profile": norm_profile,
+        "device": device,
+        "quality": quality,
+        "seed": seed,
+        "chunk_frames": chunk_frames,
+        "overlap_frames": overlap_frames,
+        "runtime": _runtime,
+    }
+    if inference_steps is not None:
+        wan_kwargs["inference_steps"] = inference_steps
+    if _frame_stream is not None:
+        wan_kwargs["_frame_stream"] = _frame_stream
     if encoder != "software":
-        sd_kwargs["encoder"] = encoder
-    if not _compute_metrics and regenerate_seedance_experimental is DEFAULT_REGENERATE_SEEDANCE:
-        sd_kwargs["compute_metrics"] = False
-    metrics = regenerate_seedance_experimental(source_path, output_path, **sd_kwargs)
-    return VideoSeedanceExperimentalResult(
+        wan_kwargs["encoder"] = encoder
+    if not _compute_metrics and regen_fn is _wan_mod.DEFAULT_REGENERATE_WAN:
+        wan_kwargs["compute_metrics"] = False
+    metrics = regen_fn(source_path, output_path, **wan_kwargs)
+    strength = _wan_mod.profile_strength(norm_profile)
+    return VideoWanResult(
         source=source_path,
         output=output_path,
-        noise_std=0.0,
+        noise_std=strength,
         metrics=metrics,
         remaining_metadata=get_ai_metadata(output_path),
         quality=quality,
+        profile=norm_profile,
+        strength=strength,
     )
 
 
@@ -2535,118 +2929,27 @@ def remove_video_wan_experimental(
     _runtime: VideoWanRuntime | None = None,
     _frame_stream: Iterable[Any] | None = None,
     _compute_metrics: bool = True,
-) -> VideoWanExperimentalResult:
-    """Apply an experimental CUDA/MPS 3D Wan 2.1 video-to-video profile to an owned MP4, MOV, or M4V.
-
-    Preserves native resolution, exact frame timestamps, and source audio while
-    stripping AI metadata. Clips exceeding ``chunk_frames`` are processed through
-    overlapping 3D causal windows blended with a raised-cosine ramp. Requires an
-    NVIDIA CUDA GPU or explicit Apple Silicon MPS unless a preloaded test runtime
-    is supplied. Performs no runtime detector verification.
-    """
-    from remove_ai_watermarks.metadata import get_ai_metadata
-
-    source_path = _video_source(source)
-    if source_path.suffix.lower() not in _REGENERATED_VIDEO_EXTENSIONS:
-        raise ValueError(f"Wan 2.1 processing requires one of: {_EXPECTED_REGENERATED_VIDEO_EXTENSIONS}")
-    if profile not in WAN_EXPERIMENTAL_PROFILES:
-        raise ValueError("profile must be wan21-synthid-experimental or wan21-seedance-experimental")
-    if quality not in {"delivery", "master"}:
-        raise ValueError("quality must be delivery or master")
-    _require_video_runtime()
-    from remove_ai_watermarks.video_wan import (
-        DEFAULT_REGENERATE_WAN,
-        profile_strength,
-        regenerate_wan_experimental,
-    )
-
+) -> VideoWanResult:
+    """Backward-compatible alias for ``remove_video_wan``."""
+    src_path = Path(source)
     suffix = profile.replace("-", "_")
-    clean_output = Path(output) if output is not None else source_path.with_stem(f"{source_path.stem}_{suffix}")
-    output_path = _video_output(source_path, clean_output, operation="Experimental Wan 2.1 processing")
-    wan_kwargs: dict[str, Any] = {
-        "profile": profile,
-        "device": device,
-        "quality": quality,
-        "seed": seed,
-        "chunk_frames": chunk_frames,
-        "overlap_frames": overlap_frames,
-        "runtime": _runtime,
-    }
-    if inference_steps is not None:
-        wan_kwargs["inference_steps"] = inference_steps
-    if _frame_stream is not None:
-        wan_kwargs["_frame_stream"] = _frame_stream
-    if encoder != "software":
-        wan_kwargs["encoder"] = encoder
-    if not _compute_metrics and regenerate_wan_experimental is DEFAULT_REGENERATE_WAN:
-        wan_kwargs["compute_metrics"] = False
-    metrics = regenerate_wan_experimental(source_path, output_path, **wan_kwargs)
-    strength = profile_strength(profile)
-    return VideoWanExperimentalResult(
-        source=source_path,
-        output=output_path,
-        noise_std=strength,
-        metrics=metrics,
-        remaining_metadata=get_ai_metadata(output_path),
-        quality=quality,
+    clean_output = Path(output) if output is not None else src_path.with_stem(f"{src_path.stem}_{suffix}")
+    res = remove_video_wan(
+        source,
+        clean_output,
         profile=profile,
-        strength=strength,
-    )
-
-
-def remove_video_seedance(
-    source: str | Path,
-    output: str | Path | None = None,
-    *,
-    device: str = "auto",
-    quality: Literal["delivery", "master"] = "delivery",
-    _runtime: VideoVaeRuntime | None = None,
-) -> VideoSeedanceExperimentalResult:
-    """Production Seedance video watermark removal (default output ``*_clean.mp4``)."""
-    source_path = _video_source(source)
-    clean_output = Path(output) if output is not None else source_path.with_stem(source_path.stem + "_clean")
-    result = remove_video_seedance_experimental(
-        source_path,
-        clean_output,
-        device=device,
-        quality=quality,
-        _runtime=_runtime,
-    )
-    return replace(result, experimental=False)
-
-
-def remove_video_wan(
-    source: str | Path,
-    output: str | Path | None = None,
-    *,
-    profile: WanExperimentalProfile = "wan21-synthid",
-    device: str = "auto",
-    quality: Literal["delivery", "master"] = "delivery",
-    seed: int = 0,
-    chunk_frames: int = 193,
-    overlap_frames: int = 17,
-    inference_steps: int | None = None,
-    _runtime: VideoWanRuntime | None = None,
-    _frame_stream: Iterable[Any] | None = None,
-) -> VideoWanExperimentalResult:
-    """Production 3D Wan 2.1 video watermark removal (default output ``*_clean.mp4``)."""
-    source_path = _video_source(source)
-    clean_output = Path(output) if output is not None else source_path.with_stem(source_path.stem + "_clean")
-    norm_profile = cast("WanExperimentalProfile", _normalize_video_profile(profile))
-    result = remove_video_wan_experimental(
-        source_path,
-        clean_output,
-        profile=norm_profile,
         device=device,
         quality=quality,
         seed=seed,
         chunk_frames=chunk_frames,
         overlap_frames=overlap_frames,
         inference_steps=inference_steps,
+        encoder=encoder,
         _runtime=_runtime,
         _frame_stream=_frame_stream,
+        _compute_metrics=_compute_metrics,
     )
-    return replace(result, experimental=False)
+    return replace(res, profile=profile, experimental=True)
 
 
 _ORIG_REMOVE_VIDEO_VISIBLE = remove_video_visible

@@ -78,7 +78,7 @@ def test_video_synthid_default_preserves_native_fps_and_allows_wan_auto_routing(
         model=video_synthid.DEFAULT_VIDEO_SYNTHID_VAE,
         temporal_stabilize=True,
     )
-    assert resolved == "wan21-synthid-experimental"
+    assert resolved == "wan21-synthid"
 
 
 def test_removed_video_flags_are_absent_and_long_side_exists_only_on_video_message_remove() -> None:

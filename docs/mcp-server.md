@@ -163,5 +163,5 @@ The video-message tools require an independent hexadecimal encoder message: 64
 digits for VideoSeal and PixelSeal, 256 for ChunkySeal. They compare known targets
 under public VideoSeal/PixelSeal/ChunkySeal weights, without classifying AI origin
 or unknown marks. The blind presence check without a reference is available as
-`cli_video_message_detect`. See the [CLI contract](cli.md#public-model-video-messages-experimental)
+`cli_video_message_detect`. See the [CLI contract](cli.md#public-model-video-messages)
 for fixed profiles, optional extras, timeline limits, quality reports, and force semantics.

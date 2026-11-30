@@ -169,9 +169,9 @@ user-specified `--region` boxes across frames.
 
 `video invisible` and `video all --invisible` accept MP4, MOV, M4V, MKV, WebM, AVI, and FLV.
 That is the default SynthID profile. It is lossy; its shipped noise profile
-is pinned, so do not lower it. Since CLI 0.76.0, 2D `synthid` preserves native resolution and native source frame rate by default (upscaling cleanly from its internal 512p VAE guide with CIE Lab low-frequency color anchoring and motion-compensated optical-flow stabilization, and preserving per-frame VFR/non-zero-start presentation timestamps when `--fps` is omitted, since CLI 0.77.0; pass `--fps` only to cap output frame rate), `--encoder [software|auto|videotoolbox|nvenc]` selects hardware-accelerated FFmpeg video encoding on `video visible`, `video invisible`, `video all`, and `video batch` (since CLI 0.77.0), and `--low-memory` (since CLI 0.75.0) on `video invisible`, `video all`, `video batch`, `audio invisible`, `audio all`, and `audio batch` evicts cached neural models and empties GPU/MPS caches after processing. On `video all` and `video batch`, `--audio-invisible` (`--audio-scheme`, `--audio-method`, `--audio-stream`, `--audio-allow-unverified`, or `--audio-force`) inspects and cleans compatible watermarked audio tracks across all 7 video containers (`.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, `.flv`) in the same pipeline (since CLI 0.63.0; `.avi`/`.flv` audio muxing, multimodal `all`/`batch` auto audio inspection when `scipy` is installed, and Google/Veo/SynthID `--audio-vendor auto` DAC routing since CLI 0.77.0). For proprietary audio marks with no local public decoder (such as short Veo/Gemini SynthID or ElevenLabs audio), pass `--audio-allow-unverified` (`--audio-invisible --audio-method dac --audio-allow-unverified`, or `--audio-method auto` when ElevenLabs/Google SynthID C2PA metadata is present), which processes unverified audio while keeping the SNR/RMS/window integrity gate active (`--audio-force` also overrides final decoder and quality checks; `--audio-method auto` without vendor metadata or a positive public decoder runs `spectral` only).
+is pinned, so do not lower it. Since CLI 0.76.0, 2D `synthid` preserves native resolution and native source frame rate by default (upscaling cleanly from its internal 512p VAE guide with CIE Lab low-frequency color anchoring and motion-compensated optical-flow stabilization, and preserving per-frame VFR/non-zero-start presentation timestamps when `--fps` is omitted, since CLI 0.77.0; pass `--fps` only to cap output frame rate), `--encoder [software|auto|videotoolbox|nvenc]` selects hardware-accelerated FFmpeg video encoding on `video visible`, `video invisible`, `video all`, and `video batch` (since CLI 0.77.0), and `--low-memory` (since CLI 0.75.0) on `video invisible`, `video all`, `video batch`, `audio invisible`, `audio all`, and `audio batch` evicts cached neural models and empties GPU/MPS caches after processing. On `video invisible`, `video all --invisible`, and `video batch --invisible`, `--audio-invisible` is enabled automatically by default (pass `--no-audio-invisible` to copy source audio unchanged, or pass `--audio-invisible` on visible/metadata-only `video all`/`video batch` runs to clean audio without regenerating frames), inspecting and cleaning audio tracks across all 7 video containers (`.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, `.flv`) and auto-routing SynthID video runs to 44.1 kHz Google DAC resynthesis (`[video,diffusion]` includes `scipy` and `transformers`). For non-SynthID video profiles with stripped metadata carrying proprietary third-party AI voice-over/music, pass `--audio-vendor <vendor>` (or `--audio-invisible --audio-method dac --audio-allow-unverified`), which processes unverified audio while keeping the SNR/RMS/window integrity gate active (`--audio-force` also overrides final decoder and quality checks).
 
-For an owned Seedance video, `--profile auto` routes ByteDance/Seedance clips automatically, or opt in explicitly with `--profile seedance` (legacy alias `seedance-experimental`):
+For an owned Seedance video, `--profile auto` routes ByteDance/Seedance clips automatically, or opt in explicitly with `--profile seedance`:
 
 ```bash
 remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible --profile seedance
@@ -189,7 +189,7 @@ matched-control CapCut evidence but performs no per-file detector request.
 
 On machines with a hardware BF16-capable NVIDIA CUDA GPU (Ampere or newer; ROCm
 and pre-Ampere emulation are excluded) or explicit Apple Silicon `--device mps`, two
-3D video diffusion profiles (`wan21-synthid` and `wan21-seedance`; legacy aliases `wan21-synthid-experimental`, `wan21-seedance-experimental`) preserve native resolution and frame
+3D video diffusion profiles (`wan21-synthid` and `wan21-seedance`) preserve native resolution and frame
 rate on SDR 8-bit and 10-bit HDR clips across all 7 containers (using 1080p-guided high-frequency texture restoration above `1920x1080` and streaming
 clips over 193 frames via overlapping 3D causal windows), and
 `--profile auto` (the default on `all`, `video all`, `video batch`, and `video invisible`) automatically routes eligible ByteDance/Seedance clips
@@ -344,7 +344,7 @@ for setup and constraints.
 `remove-ai-watermarks mcp` (since CLI 0.46.0) serves `identify`, `remove`
 and `batch` as MCP tools over stdin and stdout for MCP clients. Since 0.63.0,
 it also serves `audio_identify`, `audio_invisible`, and `video_audio`.
-The experimental `video_message_identify` and `video_message_remove` tools expose known-message video checks. It blocks
+The `video_message_identify` and `video_message_remove` tools expose known-message video checks. It blocks
 waiting for protocol messages, so do not run it from this skill; call the
 commands above directly.
 

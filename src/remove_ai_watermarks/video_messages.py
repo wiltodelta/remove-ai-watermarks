@@ -1,4 +1,4 @@
-"""Experimental known-message readouts for public video watermark models.
+"""Known-message readouts and presence checks for public video watermark models.
 
 The expected encoder message must be supplied independently of decoding the
 input. These APIs do not classify AI origin or detect arbitrary unknown marks.

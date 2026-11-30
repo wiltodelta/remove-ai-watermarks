@@ -50,43 +50,31 @@ AUDIO_LOSSY_OUTPUT_EXTENSIONS: frozenset[str] = frozenset({".mp3", ".m4a", *AUDI
 ISOBMFF_VIDEO_EXTENSIONS: frozenset[str] = frozenset({".mp4", ".mov", ".m4v"})
 VIDEO_EXTENSIONS: frozenset[str] = frozenset({*ISOBMFF_VIDEO_EXTENSIONS, ".mkv", ".webm", ".avi", ".flv"})
 
+WanProfile = Literal["wan21-synthid", "wan21-seedance"]
+WAN_PROFILES: tuple[WanProfile, ...] = get_args(WanProfile)
 WanExperimentalProfile = Literal[
     "wan21-synthid",
     "wan21-seedance",
     "wan21-synthid-experimental",
     "wan21-seedance-experimental",
 ]
-WAN_EXPERIMENTAL_PROFILES: tuple[WanExperimentalProfile, ...] = (
-    "wan21-synthid",
-    "wan21-seedance",
-    "wan21-synthid-experimental",
-    "wan21-seedance-experimental",
-)
+WAN_EXPERIMENTAL_PROFILES: tuple[WanExperimentalProfile, ...] = get_args(WanExperimentalProfile)
 WAN_SUPPORTED_EXTENSIONS: frozenset[str] = VIDEO_EXTENSIONS
 VideoInvisibleProfile = Literal[
     "auto",
     "synthid",
     "seedance",
-    "seedance-experimental",
     "wan21-synthid",
     "wan21-seedance",
+    "seedance-experimental",
     "wan21-synthid-experimental",
     "wan21-seedance-experimental",
 ]
-VIDEO_INVISIBLE_PROFILES: tuple[VideoInvisibleProfile, ...] = (
-    "auto",
-    "synthid",
-    "seedance",
-    "wan21-synthid",
-    "wan21-seedance",
-    "seedance-experimental",
-    "wan21-synthid-experimental",
-    "wan21-seedance-experimental",
-)
+VIDEO_INVISIBLE_PROFILES: tuple[str, ...] = ("auto", "synthid", "seedance", *WAN_PROFILES)
 VIDEO_PROFILE_ALIASES: dict[str, str] = {
-    "seedance": "seedance-experimental",
-    "wan21-synthid": "wan21-synthid-experimental",
-    "wan21-seedance": "wan21-seedance-experimental",
+    "seedance-experimental": "seedance",
+    "wan21-synthid-experimental": "wan21-synthid",
+    "wan21-seedance-experimental": "wan21-seedance",
 }
 VideoEncoder = Literal["software", "auto", "videotoolbox", "nvenc"]
 VIDEO_ENCODERS: tuple[VideoEncoder, ...] = get_args(VideoEncoder)

@@ -36,7 +36,7 @@ class MessageWindow:
 
 @dataclass(frozen=True)
 class VideoMessageReading:
-    """Known-target correlation under a named experimental receiver profile."""
+    """Known-target correlation under a named public receiver profile."""
 
     frames: int
     whole_clip: dict[str, float]

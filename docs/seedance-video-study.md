@@ -596,7 +596,7 @@ no provider requests. The common video invisible/all/batch pipeline also
 accepts the explicit `seedance-experimental` profile. In all mode, the existing
 visible-removal stage precedes it; the standalone function still expects a
 label-cleaned source. Batch processing reuses a matching VAE runtime.
-See [Python API](python-api.md#experimental-seedance-video-reconstruction).
+See [Python API](python-api.md#seedance-and-3d-wan-21-video-reconstruction).
 
 A complete native forest replay through the public function reproduced both
 previously checked MP4 files byte for byte, including the delivery encode.

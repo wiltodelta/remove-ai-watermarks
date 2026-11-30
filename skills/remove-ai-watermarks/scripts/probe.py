@@ -44,9 +44,11 @@ _GPU_MARKERS = ("GPU ", "gpu:")
 # and removes legacy debug/workaround CLI flags;
 # 0.77.0 adds `--encoder` on `video visible|invisible|all|batch`, VFR/PTS preservation
 # on 2D SynthID, `.avi`/`.flv` support in `video audio`, and auto audio inspection on `all`/`batch`.
+# 0.78.0 enables default 44.1 kHz DAC SynthID audio cleaning on video SynthID paths
+# and promotes canonical `seedance`, `wan21-synthid`, and `wan21-seedance` profiles.
 # tests/test_agent_skill.py pins it against the package version and against every
 # "(since CLI X.Y.Z)" annotation.
-MIN_CLI_VERSION = (0, 77, 0)
+MIN_CLI_VERSION = (0, 78, 0)
 # Markers a build without the pixel stack prints. The first is the current CLI's own
 # install hint; the rest are what older builds emit before the guard existed, and the
 # legacy Homebrew installs can still contain such a build.

@@ -210,7 +210,7 @@ release link in the inspected paper; it does not claim a global absence of code.
 
 ## Explicit known-message runtime
 
-The experimental [`video message` commands](cli.md#public-model-video-messages-experimental)
+The [`video message` commands](cli.md#public-model-video-messages)
 and Python APIs expose pinned VideoSeal and PixelSeal decoders without the
 training SDK. PixelSeal detector weights strictly match the verified JIT graph;
 raw logits and decoded bits matched the official pinned implementation across

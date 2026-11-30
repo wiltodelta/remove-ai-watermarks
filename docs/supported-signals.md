@@ -381,7 +381,7 @@ found a surviving matched message on one of four standardized carriers under
 the benchmark's threshold. The SynthID certification does not certify VideoSeal
 removal.
 
-The explicit [`video message`](cli.md#public-model-video-messages-experimental) route
+The explicit [`video message`](cli.md#public-model-video-messages) route
 compares an independently known message under pinned public VideoSeal, PixelSeal,
 or ChunkySeal weights and gates processing on saved-file checks. A separate blind
 presence check (`detect_video_watermark_presence`) reads detection probability
@@ -393,31 +393,29 @@ declarations, open-model VideoSeal/PixelSeal checks, and provider verification.
 Amazon Nova Reel, Microsoft video watermarks, and Adobe FlowMark remain subject
 to the verifier and positive-carrier limits recorded there.
 
-Seedance has an explicit `seedance-experimental` profile in the common video
-invisible/all/batch pipeline (`--profile seedance-experimental` in the CLI),
+Seedance has an explicit `seedance` profile in the common video
+invisible/all/batch pipeline (`--profile seedance` in the CLI),
 with `delivery` and `master` encoding modes. The standalone
-`remove_video_seedance_experimental` function exposes the same recipe.
-The fixed recipe has a positive-control/negative-output CapCut check on an
-owned label-free forest clip. It preserves native geometry, the complete frame
-clock and copied audio, while changing texture and color. This is an explicit
-experimental pixel transform, not a local detector or the default SynthID
-profile. Prepare visible labels separately. On NVIDIA CUDA GPUs (or with an
-explicit Apple Silicon MPS device), explicit
-`wan21-synthid-experimental` (`strength=0.38`) and `wan21-seedance-experimental`
+`remove_video_seedance` function exposes the same recipe.
+The fixed recipe has matched-control CapCut checks on the
+owned label-free `forest` and held-out `bottle` clips. It preserves native geometry, the complete frame
+clock and copied audio, while changing texture and color. Prepare visible labels separately when calling the standalone pixel stage. On NVIDIA CUDA GPUs (or with an
+explicit Apple Silicon MPS device),
+`wan21-synthid` (`strength=0.38`) and `wan21-seedance`
 (`strength=0.12`) additionally provide native-resolution 3D `Wan 2.1` video-to-video
-regeneration (`remove_video_wan_experimental`, using `chunk_frames=193` and
+regeneration (`remove_video_wan`, using `chunk_frames=193` and
 `overlap_frames=17` raised-cosine window blending for clips over 193 frames), and
 `--profile auto` (`profile="auto"`) selects the Seedance or SynthID family from
 pre-strip metadata and visible-mark signals while preferring CUDA `Wan 2.1` when
 available. On the label-free Seedance `forest` and held-out `bottle`
-carriers, `wan21-seedance-experimental` passed matched-control CapCut checks at
-higher PSNR and lower temporal residual than `seedance-experimental` (whereas
+carriers, `wan21-seedance` passed matched-control CapCut checks at
+higher PSNR and lower temporal residual than `seedance` (whereas
 Dreamina and BytePlus enterprise API exports cleared via C2PA metadata stripping
 alone); on `flow-001`, `lite-003`, 2-window 240-frame
-`google-gemini-omni-flash-api`, and `veo-3-1`, `wan21-synthid-experimental`
+`google-gemini-omni-flash-api`, and `veo-3-1`, `wan21-synthid`
 passed matched-control Google Gemini checks at native `1280x720 @ 24 fps`,
 including full-audiovisual MP4 deliveries paired with 44.1 kHz `--method dac`. See the
-[Python API](python-api.md#experimental-seedance-video-reconstruction) and
+[Python API](python-api.md#seedance-and-3d-wan-21-video-reconstruction) and
 [recorded study](seedance-video-study.md).
 
 The optional `detect` extra is different: it provides a local decoder for the
@@ -437,7 +435,7 @@ Registered fingerprint algorithms remain metadata, outside the watermark hints.
 | Provider or family | Visible | Invisible path | Metadata or provenance |
 | --- | --- | --- | --- |
 | Google Gemini | Sparkle | Diffusion regeneration | C2PA and related source signals |
-| Google Veo video | Veo diamond and legacy text | Oracle-certified VAE removal for SynthID (`synthid`); optional CUDA 3D `Wan 2.1` native-resolution profile (`wan21-synthid-experimental`) | C2PA and related source signals |
+| Google Veo video | Veo diamond and legacy text | Oracle-certified VAE removal (`synthid`) and CUDA 3D `Wan 2.1` native-resolution profile (`wan21-synthid`), plus 44.1 kHz `DAC` audio SynthID scrubbing | C2PA and related source signals |
 | OpenAI image generators | None registered | Diffusion regeneration for supported invisible signals | C2PA and generator provenance |
 | Meta Muse Image | None on Muse output (legacy `Imagined with AI` unregistered) | Diffusion regeneration for Content Seal, oracle-verified on the default profile | XMP IPTC `trainedAlgorithmicMedia` companion tag; no local Content Seal decoder |
 | Microsoft Paint local `Watermarker.dll` format | None registered | Local repeated-payload decoder and decoder-guided disruption; no usable external oracle for this format | Paint C2PA soft-binding algorithm and matching UUID |
@@ -448,7 +446,7 @@ Registered fingerprint algorithms remain metadata, outside the watermark hints.
 | Adobe Firefly | None registered | Optional TrustMark decoder and neural remover (`P`, `Q`, `C`); diffusion fallback when C2PA declares `com.adobe.trustmark.*` | C2PA |
 | Midjourney | None registered | No registered pixel decoder | EXIF, XMP, and IPTC signals |
 | Luma AI | None registered | No registered pixel decoder | PNG text generator tags (Uni-1) |
-| ByteDance generators | Doubao, Jimeng, Dola, and Seedance marks | Experimental Seedance reconstruction (`seedance-experimental` and CUDA `wan21-seedance-experimental`); no local pixel decoder | TC260 AIGC (Doubao, Jimeng, Volcano Engine), supported C2PA (Dreamina, Dola, Pippit AI, BytePlus), and exact app-export AIGC disclosures |
+| ByteDance generators | Doubao, Jimeng, Dola, and Seedance marks | Seedance reconstruction (`seedance` and CUDA `wan21-seedance`); no local pixel decoder | TC260 AIGC (Doubao, Jimeng, Volcano Engine), supported C2PA (Dreamina, Dola, Pippit AI, BytePlus), and exact app-export AIGC disclosures |
 | Tencent Yuanbao and WorkBuddy | Yuanbao and WorkBuddy image marks | No registered pixel decoder | TC260 AIGC (with raw-hex SM2 `SecurityData` on Yuanbao) |
 | Meitu, vivo, Xiaomi, and Agnes AI | Generic `AI生成` label on vivo and Xiaomi Gallery AI edits | No registered pixel decoder | TC260 AIGC producer attribution |
 | Sync Labs, PixelBin.io, and TikTok AI | None registered | No registered pixel decoder | C2PA attribution |

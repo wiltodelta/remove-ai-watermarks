@@ -432,7 +432,7 @@ remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible --audio-invisi
 ```
 
 That option is supported across all seven video containers (`.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, `.flv`). It is lossy and uses the
-same default SynthID profile as `video invisible` (preserving native resolution, native frame rate, and exact per-frame VFR/non-zero-start timestamps with motion-compensated optical-flow stabilization by default, supporting `--encoder [software|auto|videotoolbox|nvenc]` on `video visible`, `video invisible`, `video all`, and `video batch`, and supporting `--low-memory` on `video invisible`, `video all`, and `video batch` to evict cached neural models and empty GPU/MPS allocator caches between stages and files). Pass `--audio-invisible` (`--no-audio-invisible` is the default) alongside `--audio-scheme` (default `auto`), `--audio-method` (default `auto`), repeatable `--audio-stream N` (to restrict inspection/processing to specific zero-based audio tracks), and optional `--audio-allow-unverified` (or `--audio-force`) to also inspect and clean compatible watermarked audio tracks in the same atomic pipeline, yielding 4-layer audiovisual cleaning (metadata + visible marks + video pixels + audio tracks). Silent videos skip `scipy` audio-extra requirements even when `--audio-invisible` is set, and Google/Veo/SynthID videos auto-route `--audio-vendor auto` to Google DAC resynthesis. To select the Seedance recipe:
+same default SynthID profile as `video invisible` (preserving native resolution, native frame rate, and exact per-frame VFR/non-zero-start timestamps with motion-compensated optical-flow stabilization by default, supporting `--encoder [software|auto|videotoolbox|nvenc]` on `video visible`, `video invisible`, `video all`, and `video batch`, and supporting `--low-memory` on `video invisible`, `video all`, and `video batch` to evict cached neural models and empty GPU/MPS allocator caches between stages and files). When `--invisible` is enabled on `video all` or `video batch` (and on `video invisible`), `--audio-invisible` is enabled automatically by default (pass `--no-audio-invisible` to keep source audio copied unchanged, or pass `--audio-invisible` without `--invisible` to clean audio without regenerating video frames), alongside `--audio-scheme` (default `auto`), `--audio-method` (default `auto`), repeatable `--audio-stream N` (to restrict inspection/processing to specific zero-based audio tracks), and optional `--audio-allow-unverified` (or `--audio-force`), yielding 4-layer audiovisual cleaning (metadata + visible marks + video pixels + audio tracks). Silent videos skip `scipy` audio-extra requirements, and SynthID video runs auto-route `--audio-vendor auto` to 44.1 kHz Google DAC resynthesis. To select the Seedance recipe:
 
 ```bash
 remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible --profile seedance
@@ -441,7 +441,7 @@ remove-ai-watermarks video batch ./videos --invisible --profile seedance
 
 The complete pipeline runs supported visible-mark removal before this pixel
 stage. Unsupported visible overlays still require separate preparation.
-`--profile seedance-experimental` requires `--invisible` in all/batch mode.
+`--profile seedance` requires `--invisible` in all/batch mode.
 The batch keeps one VAE runtime across files and reports unsupported containers
 as per-file failures.
 
@@ -666,21 +666,13 @@ calibration certifies the shipped operating point; the paired check above is an
 optional runtime audit, not a separate result state.
 
 On completion the command reports that video pixels were regenerated with the
-calibrated profile, not that this file received a fresh negative verdict. It
-separately prints `Audio watermark: UNVERIFIED` because source audio is copied
-unchanged when present. `video all` uses the same wording unless
-`--audio-invisible` is enabled, in which case it prints `ABSENT` when the source
-has no audio stream, `NOT DETECTED` naming the public decoders run (while noting
-that proprietary audio marks such as SynthID are not checked locally), or
-`UNVERIFIED` when forced on a public-decoder-negative track (or when any track
-remains unverified).
+calibrated profile, not that this file received a fresh negative verdict. By default on SynthID video runs (`video invisible`, `video all --invisible`, `video batch --invisible`) when `[video,diffusion]` is installed, it also scrubs present audio tracks with 44.1 kHz DAC and prints the audio disposition (`ABSENT` when the source has no audio stream, `processed audio stream(s) ...` with `UNVERIFIED` for proprietary SynthID or `NOT_DETECTED` when public decoders verified removal, or `source audio copied unchanged if present` when `--no-audio-invisible` is passed or on clean non-Google Seedance tracks).
 
-For owned audiovisual clips carrying proprietary audio marks without a local
-public decoder (such as short Google Veo/Gemini clips with SynthID audio), opt in
-explicitly to both visual regeneration and the experimental 3-codebook DAC pass:
+For owned audiovisual clips carrying Google Veo/Gemini SynthID on both video frames and audio, `video invisible` and `video all --invisible` run both visual regeneration and the 44.1 kHz 3-codebook DAC audio pass automatically:
 
 ```bash
-remove-ai-watermarks video all veo.mp4 -o veo_clean.mp4 --invisible --profile auto --audio-invisible --audio-method dac --audio-allow-unverified
+remove-ai-watermarks video all veo.mp4 -o veo_clean.mp4 --invisible
+remove-ai-watermarks video invisible veo.mp4 -o veo_clean.mp4
 ```
 
 Prefer `--audio-allow-unverified` over `--audio-force` when processing a
@@ -707,10 +699,7 @@ across all 7 supported containers (`.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`,
 (`color_primaries`, `color_trc`, `colorspace`, `color_range`), geometry, frame
 timestamps, terminal video duration, and source audio. `--quality delivery`
 (default) writes H.264 High CRF18 for 8-bit or HEVC (`libx265`, `hvc1`) CRF18
-for 10-bit; `--quality master` retains lossless output. Legacy
-`--profile seedance-experimental`, `--profile wan21-synthid-experimental`, and
-`--profile wan21-seedance-experimental` remain accepted as aliases for
-`seedance`, `wan21-synthid`, and `wan21-seedance`. `--device` supports the same
+for 10-bit; `--quality master` retains lossless output. `--device` supports the same
 devices as SynthID. The SynthID tuning options
 (`--noise-std`, `--fps`, `--batch-size`, `--seed`) must retain
 their defaults when Seedance is selected. `--quality master` is rejected for
@@ -750,7 +739,7 @@ Both load pinned Apache-2.0 `Wan-AI/Wan2.1-T2V-1.3B-Diffusers` (`0fad780a534b646
 attribution in `licenses/wan/NOTICE.txt`) with an FP32 tiled/sliced 3D
 `AutoencoderKLWan`, BF16 `WanVideoToVideoPipeline`, and `UniPCMultistepScheduler`
 (`flow_shift=3.0`, 20 steps, `guidance_scale=1.0`), using `strength=0.38` for
-`wan21-synthid-experimental` and `strength=0.12` for `wan21-seedance-experimental`.
+`wan21-synthid` and `strength=0.12` for `wan21-seedance`.
 Both accept `--quality [delivery|master]`, `--seed`, and `--device [auto|cuda|mps]`
 (explicit `mps` runs the transformer in FP16 on Apple silicon; `auto` and
 `--profile auto` never select MPS), while rejecting 2D VAE SynthID tuning options. Neither performs per-file oracle
@@ -1098,7 +1087,7 @@ Scripts should check the process exit code and the output path. The detailed
 per-command contract is maintained in
 [module internals](module-internals.md#command-line-interface).
 
-## Public-model video messages (experimental)
+## Public-model video messages
 
 ```bash
 remove-ai-watermarks video message identify input.mp4 --scheme videoseal --reference "$ENCODER_MESSAGE_HEX" --json

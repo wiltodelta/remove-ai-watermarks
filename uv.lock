@@ -3890,7 +3890,7 @@ wheels = [
 
 [[package]]
 name = "remove-ai-watermarks"
-version = "0.77.0"
+version = "0.78.0"
 source = { editable = "." }
 dependencies = [
     { name = "c2pa-python" },
@@ -4025,6 +4025,8 @@ diffusion = [
     { name = "opencv-python-headless" },
     { name = "py3langid" },
     { name = "safetensors" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "sentencepiece" },
     { name = "tokenizers" },
     { name = "torch" },
@@ -4059,6 +4061,8 @@ qwen-zimage = [
     { name = "opencv-python-headless" },
     { name = "py3langid" },
     { name = "safetensors" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "sentencepiece" },
     { name = "tokenizers" },
     { name = "torch" },
@@ -4102,6 +4106,8 @@ text-restoration = [
     { name = "opencv-python-headless" },
     { name = "py3langid" },
     { name = "safetensors" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "sentencepiece" },
     { name = "tokenizers" },
     { name = "torch" },
@@ -4212,6 +4218,7 @@ requires-dist = [
     { name = "safetensors", marker = "extra == 'audio-codec'" },
     { name = "safetensors", marker = "extra == 'diffusion'" },
     { name = "scipy", marker = "extra == 'audio'", specifier = ">=1.13.0" },
+    { name = "scipy", marker = "extra == 'diffusion'", specifier = ">=1.13.0" },
     { name = "sentencepiece", marker = "extra == 'diffusion'", specifier = ">=0.2.2,<0.3" },
     { name = "sentencepiece", marker = "extra == 'qwen-zimage'", specifier = ">=0.2.2,<0.3" },
     { name = "soundfile", marker = "extra == 'audio-perth'", specifier = ">=0.12.1" },

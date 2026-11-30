@@ -866,7 +866,10 @@ def _audio_metadata_vendor(
     return None
 
 
+audio_metadata_vendor = _audio_metadata_vendor
+
 _CERTIFIED_AUTO_AUDIO_VENDORS: frozenset[str] = frozenset({"google_synthid", "elevenlabs"})
+CERTIFIED_AUTO_AUDIO_VENDORS = _CERTIFIED_AUTO_AUDIO_VENDORS
 
 
 def should_auto_scrub_audio(
@@ -1121,6 +1124,17 @@ def _is_tagged_surround(info: audio_io.AudioStreamInfo) -> bool:
     return (info.channels == 6 and info.channel_layout in _SURROUND_51_LAYOUTS) or (
         info.channels == 8 and info.channel_layout in _SURROUND_71_LAYOUTS
     )
+
+
+def can_dac_scrub_stream_layout(channels: int, channel_layout: str | None) -> bool:
+    """Return True when channel count/layout is supported by DAC mono/stereo/tagged-surround scrubbing."""
+    eff_layout = channel_layout or {1: "mono", 2: "stereo"}.get(channels)
+    supported = (
+        (channels in (1, 2) and eff_layout in {"mono", "stereo"})
+        or (channels == 6 and eff_layout in _SURROUND_51_LAYOUTS)
+        or (channels == 8 and eff_layout in _SURROUND_71_LAYOUTS)
+    )
+    return supported and audio_dac.is_available()
 
 
 def validate_audio_stream_for_profile(info: audio_io.AudioStreamInfo, method: AudioProfile) -> None:

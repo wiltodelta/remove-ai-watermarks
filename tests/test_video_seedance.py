@@ -314,7 +314,7 @@ def test_all_runs_visible_before_seedance_and_reports_selected_profile(tmp_path,
         invisible_quality="master",
         device="cpu",
     )
-    assert result.invisible_profile == "seedance-experimental"
+    assert result.invisible_profile == "seedance"
     assert result.invisible_removed
     assert result.visible_mark == "seedance"
     assert calls[0][1] == {"quality": "master", "device": "cpu", "runtime": None}
@@ -421,7 +421,7 @@ def test_cli_forwards_profile_quality_and_names_experiment(tmp_path, monkeypatch
     result = CliRunner().invoke(main, args)
     assert result.exit_code == (2 if command == "batch" else 0), result.output
     prefix = "" if command == "invisible" else "invisible_"
-    assert calls[0][prefix + "profile"] == "seedance-experimental"
+    assert calls[0][prefix + "profile"] == "seedance"
     assert calls[0][prefix + "quality"] == "master"
     assert calls[0]["device"] == "cpu"
     if command != "batch":

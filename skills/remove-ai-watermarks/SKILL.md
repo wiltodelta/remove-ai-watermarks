@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Python 3.11-3.14. Invisible image removal needs NVIDIA CUDA. Audio needs ffmpeg and ffprobe. The video extra bundles these tools on supported platforms. Installer may be uv, pipx, pip, or Homebrew.
 metadata:
   author: wiltodelta
-  version: "1.0.26"
+  version: "1.0.27"
   homepage: https://raiw.cc
   repository: https://github.com/wiltodelta/remove-ai-watermarks
 ---
@@ -137,7 +137,7 @@ Default: inspect first.
 | Known visible AI label on video | `video visible` or `video all` | `video_visible=needs_video_extra`, `needs_ffmpeg`, or `unverified` |
 | Invisible image / image SynthID | `invisible` | `invisible_images=unavailable_no_cuda` |
 | Owned Seedance video | `all <clip.mp4>` or `video all --invisible` (default `--profile auto` routes ByteDance/Seedance 8-bit SDR and 10-bit HEVC/HDR clips automatically to `wan21-seedance` on BF16 NVIDIA CUDA or `seedance` on CPU/MPS MP4) | `video,diffusion` required; `wan21-*` also requires CUDA |
-| Video SynthID | `all <clip.mp4>`, `video invisible`, or `video all --invisible` (default `--profile auto` selects `wan21-synthid` on BF16 NVIDIA CUDA for eligible `.mp4`/`.mov`/`.m4v`/`.mkv`/`.webm`/`.avi`/`.flv` clips, or 2D `synthid` fallback otherwise; Google SynthID audio tracks auto-route to `dac` when metadata identifies Google) | `video_invisible=needs_video_and_diffusion_extras`, `needs_ffmpeg`, or `unverified` |
+| Video SynthID | `all <clip.mp4>`, `video invisible`, or `video all --invisible` (default `--profile auto` selects `wan21-synthid` on BF16 NVIDIA CUDA for eligible `.mp4`/`.mov`/`.m4v`/`.mkv`/`.webm`/`.avi`/`.flv` clips, or 2D `synthid` fallback otherwise, and cleans SynthID audio tracks via 44.1 kHz `dac` automatically when `[video,diffusion]` is installed; pass `--no-audio-invisible` to keep audio copied unchanged) | `video_invisible=needs_video_and_diffusion_extras`, `needs_ffmpeg`, or `unverified` |
 | Public VideoSeal, PixelSeal, or ChunkySeal with an independent encoder message | `video message identify` then `video message remove` (`video message detect` for a blind public-model presence check) | requires `video-detect`, plus `diffusion` for VAE; no AI-origin verdict |
 | Inspect audio | `audio identify` | use `--no-invisible` for metadata-only inspection; ffmpeg and ffprobe are required |
 | Compatible public AudioSeal, WavMark, Perth v1, or experimental SilentCipher audio patterns | `audio invisible` or `audio all --invisible` (`--scheme auto`, `audioseal`, `wavmark`, `perth`, `silentcipher`, or `all`) | install `audio-detect`, `audio-wavmark`, `audio-perth`, or `audio-silentcipher` for verification; `audio_stack` only checks the CPU processor |
@@ -193,7 +193,7 @@ fallback fails without replacing output. Explicit `--method spectral`, `encodec`
 or `combined` fixes one profile. Neural processing can also fail and changes
 audio timbre. Keep the same verification gate. Use the result's actual method,
 bandwidth, and verification scope when describing what was done.
-Visual video commands copy audio unchanged by default, or clean all compatible watermarked audio tracks in one pass when `--audio-invisible` is passed to `video all` or `video batch` (multimodal `all` and `batch` enable auto audio inspection automatically when `scipy` is installed). Use `video audio` (omitting `--stream` to clean all watermarked tracks, or passing repeatable `--stream N` to restrict tracks) for audio-only track processing while stream-copying video, with MKV/MOV/AVI PCM, MP4/M4V/FLV AAC
+Visible/metadata-only video commands copy audio unchanged by default unless `--audio-invisible` is passed, whereas SynthID invisible video paths (`video invisible`, `video all --invisible`, `video batch --invisible`, and multimodal `all` / `batch`) automatically inspect and clean audio tracks (routing SynthID runs to 44.1 kHz `dac` when `[video,diffusion]` is installed; pass `--no-audio-invisible` to opt out). Use `video audio` (omitting `--stream` to clean all watermarked tracks, or passing repeatable `--stream N` to restrict tracks) for audio-only track processing while stream-copying video, with MKV/MOV/AVI PCM, MP4/M4V/FLV AAC
 output (target 192 kbps), or WebM Opus output (target 192 kbps), and the same verification policy. It copies other encoded streams and checks their
 packet payloads, timing, and audio priming/tail trimming. Final checks use the
 actual decoded mux; count or offset failures are rejected without padding or

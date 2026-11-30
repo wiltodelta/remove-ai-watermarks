@@ -724,7 +724,7 @@ with the default `invisible_profile="auto"` (routing to `wan21-synthid` / `wan21
 recipe, or `invisible_profile="wan21-synthid"` / `"wan21-seedance"`
 on NVIDIA CUDA GPUs (or explicit Apple Silicon `device="mps"`) for full native-resolution 3D `Wan 2.1` video diffusion, and
 `invisible_quality="delivery"` (default) or `"master"` for their output encode.
-Pass `include_audio_invisible=True` (or `"auto"`, which cleans compatible or Google/Veo-identified audio tracks when `scipy` is installed and falls back cleanly to stream-copy when it is absent; with `audio_scheme="auto"`, `audio_method="auto"`, `audio_allow_unverified=False`, `audio_allow_positive=False`, `audio_allow_quality_override=False`, `audio_streams=None`, or compatibility alias `audio_force=False`) to also inspect and clean compatible watermarked audio tracks in the same atomic pipeline, and pass `encoder="software"` (`"auto"`, `"videotoolbox"`, or `"nvenc"`) on `remove_video_visible`, `remove_video_invisible`, `remove_video_all`, or `remove_video_batch` to select hardware-accelerated video encoding when supported.
+When `include_invisible=True` or `"auto"` is passed, `include_audio_invisible` defaults to `"auto"` (cleaning SynthID audio via 44.1 kHz DAC and compatible public audio watermarks when `[video,diffusion]` / `scipy` is installed, and falling back cleanly to stream-copy when absent; pass `include_audio_invisible=False` to keep source audio copied unchanged, or pass `include_audio_invisible=True` on visible/metadata-only runs to clean audio without regenerating video pixels; with `audio_scheme="auto"`, `audio_method="auto"`, `audio_allow_unverified=False`, `audio_allow_positive=False`, `audio_allow_quality_override=False`, `audio_streams=None`, or compatibility alias `audio_force=False`), and pass `encoder="software"` (`"auto"`, `"videotoolbox"`, or `"nvenc"`) on `remove_video_visible`, `remove_video_invisible`, `remove_video_all`, or `remove_video_batch` to select hardware-accelerated video encoding when supported.
 These options also apply to `remove_video_batch(..., mode="all")`, where each `VideoBatchItem` also exposes `audio_verification_scope` and `audio_quality_passed`.
 `VideoAllResult.invisible_profile` records the selected stage, or `None` when
 it did not run.
@@ -805,15 +805,15 @@ if result.remaining_metadata:
 
 `remove_video_invisible` supports MP4, MOV, M4V, MKV, WebM, AVI, and FLV. It regenerates the complete
 video through a VAE in bounded batches, shares one seeded latent-noise field
-across all frames, applies default motion-compensated optical-flow blending (`temporal_stabilize=True`) to suppress VAE inter-frame flicker (`fps=None` preserves native source FPS, VFR presentation timestamps, non-zero start offsets, and ISOBMFF video end durations), streams pixels to ffmpeg (`encoder="software"`, `"auto"`, `"videotoolbox"`, or `"nvenc"`), copies complete audio, strips
+across all frames, applies default motion-compensated optical-flow blending (`temporal_stabilize=True`) to suppress VAE inter-frame flicker (`fps=None` preserves native source FPS, VFR presentation timestamps, non-zero start offsets, and ISOBMFF video end durations), streams pixels to ffmpeg (`encoder="software"`, `"auto"`, `"videotoolbox"`, or `"nvenc"`), cleans SynthID or compatible audio tracks by default (`include_audio_invisible="auto"`, pass `include_audio_invisible=False` to copy audio unchanged), strips
 source metadata, and publishes atomically. `scan_video_marks` also accepts `frame_stride >= 1` for strided post-verification scans. The default output is
 `input_clean.mp4`; a distinct same-container output is required.
 
 The returned `VideoInvisibleResult` includes output geometry, frame rate, frame
 count, paired PSNR, and the motion-compensated temporal-residual ratio. Those
 fields measure fidelity and flicker only. They are not a SynthID detector.
-`visual_invisible_action` is `regenerated`; the nested `audio` status says
-`copied_if_present` and `unverified`. These are action and evidence records, not
+`visual_invisible_action` is `regenerated`; the nested `audio` status reports
+`processed`, `absent`, or `copied_if_present` alongside `watermark_status`. These are action and evidence records, not
 an assertion that every modality is clean.
 The default `noise_std=0.15` is the current full-clip oracle floor; `0.10`
 remained detected on the public eight-second Veo calibration carrier.
@@ -824,27 +824,24 @@ A response inferred from a visible logo or metadata is not such a verdict, and
 an adversarial follow-up asking ordinary Gemini to reinterpret the verifier is
 not a second oracle run.
 
-## Experimental Seedance video reconstruction
+## Seedance and 3D Wan 2.1 video reconstruction
 
-Install `remove-ai-watermarks[video,diffusion]` and FFmpeg, then explicitly opt
-into the experimental Python API:
+Install `remove-ai-watermarks[video,diffusion]`, then call `remove_video_seedance` or select `profile="seedance"`:
 
 ```python
 import remove_ai_watermarks as raiw
 
-result = raiw.remove_video_seedance_experimental(
+result = raiw.remove_video_seedance(
     "owned-label-cleaned.mp4",
     "seedance-delivery.mp4",
     device="auto",
     quality="delivery",
 )
-assert result.experimental
-assert result.profile == "seedance-texture-v1"
+assert result.profile == "seedance"
 ```
 
-`quality="delivery"` writes a native-size H.264 High CRF18 MP4.
-`quality="master"` retains the lossless-coded YUV420p reconstruction before
-that final delivery encode; its H.264 profile and larger size may require
+`quality="delivery"` writes a native-size H.264 High CRF18 (or 10-bit HEVC) output.
+`quality="master"` retains lossless-coded output; its profile and larger size may require
 conversion in downstream editors. Both modes preserve the complete decoded
 frame sequence, presentation timestamps, terminal video duration, and original
 audio stream. They strip AI metadata and publish the output atomically after
@@ -852,15 +849,15 @@ clock and decoded-frame checks. Frame processing is streamed in bounded
 batches; encoded intermediate videos use temporary disk space and are cleaned
 after success or failure.
 
-This API accepts owned SDR 8-bit MP4 videos with even dimensions. `device`
+This API accepts owned SDR 8-bit and 10-bit HDR videos across all 7 supported containers with even dimensions. `device`
 accepts `auto`, `cuda`, `mps`, or `cpu`. The default output is
-`owned-label-cleaned_seedance_experimental.mp4`; input and output must be
-distinct MP4 paths. The fixed profile uses the pinned SD VAE at a 512-pixel
+`owned-label-cleaned_clean.mp4`; input and output must be
+distinct paths. The fixed profile uses the pinned SD VAE at a 512-pixel
 working grid, zero latent noise, and sigma-1 source-texture restoration. These
 settings are not exposed as tuning parameters.
 
-The returned `VideoSeedanceExperimentalResult` extends `VideoInvisibleResult`
-with `experimental`, `profile`, and `quality`. Its PSNR and temporal residual
+The returned `VideoSeedanceResult` extends `VideoInvisibleResult`
+with `profile` and `quality` (legacy `remove_video_seedance_experimental` and `VideoSeedanceExperimentalResult` remain available as compatibility aliases). Its PSNR and temporal residual
 measure the delivered native-size video. `visual_invisible_action` is
 `regenerated`; copied audio retains an `unverified` watermark status. There
 is no local CapCut detector or automatic external upload in this function.
@@ -874,12 +871,12 @@ The same recipe is integrated into the common pipeline:
 result = raiw.remove_video_all(
     "owned.mp4", "clean.mp4",
     include_invisible=True,
-    invisible_profile="seedance-experimental",
+    invisible_profile="seedance",
     invisible_quality="delivery",
 )
 ```
 
-`remove_video_invisible(..., profile="seedance-experimental", quality="delivery")`
+`remove_video_invisible(..., profile="seedance", quality="delivery")`
 selects the pixel stage directly and keeps the common `<source>_clean.mp4`
 output convention. Profile selection without `include_invisible=True` in
 all/batch mode is rejected. Nondefault SynthID tuning options are rejected for
@@ -891,15 +888,15 @@ official export, before calling the standalone pixel stage. The function does no
 or erase a visible `CapCut AI` label. Existing visible-removal APIs can precede
 it for their supported marks. `remove_video_all` runs the existing visible
 stage before the selected pixel stage. The CLI exposes the same choice through
-`--profile seedance-experimental`; all/batch mode also requires `--invisible`.
-SynthID remains the default.
+`--profile seedance`; all/batch mode also requires `--invisible`.
+`auto` remains the default.
 
 On hosts with a hardware BF16-capable NVIDIA CUDA GPU (Ampere or newer; ROCm and
 emulated BF16 are excluded), or with explicit `device="mps"` on Apple Silicon
 (FP16 transformer; `profile="auto"` never selects MPS), `remove_video_wan`
-(legacy alias `remove_video_wan_experimental`, and `profile="auto"`,
+(and `profile="auto"`,
 `"wan21-synthid"`, or `"wan21-seedance"` in `remove_video_invisible`,
-`remove_video_all`, and `remove_video_batch`) runs pinned Apache-2.0 3D `Wan 2.1`
+`remove_video_all`, and `remove_video_batch`; legacy `remove_video_wan_experimental` and `VideoWanExperimentalResult` remain compatibility aliases) runs pinned Apache-2.0 3D `Wan 2.1`
 (`Wan-AI/Wan2.1-T2V-1.3B-Diffusers` at `0fad780a534b6463e45facd96134c9f345acfa5b`)
 at native resolution and exact frame timestamps on SDR 8-bit and 10-bit HDR
 clips across all 7 supported containers (`.mp4`, `.mov`, `.m4v`, `.mkv`,
@@ -907,7 +904,7 @@ clips across all 7 supported containers (`.mp4`, `.mov`, `.m4v`, `.mkv`,
 `1920 * 1080` and streaming clips exceeding `chunk_frames=193` across
 `overlap_frames=17` raised-cosine 3D causal windows directly to the encoder
 (pre-encoding `prompt_embeds` once so the T5 text encoder is freed before 3D
-denoising), returning `VideoWanExperimentalResult` (which exposes `strength`
+denoising), returning `VideoWanResult` (which exposes `strength`
 alongside the compatible `noise_std` mirror). `profile="auto"` selects
 `wan21-seedance` on eligible BF16 CUDA sources (`>= 8 GiB` total VRAM, stepping
 down to 81-frame chunks on 1080p or `< 16 GiB` CUDA and skipping `UMT5-XXL` when
@@ -1169,7 +1166,7 @@ an existing output. Disabling checks requires force. A verified result requires
 both a source match and a complete saved-output negative.
 
 The processing geometry, supported timelines and containers, audio guarantees,
-and quality tradeoffs follow the [CLI contract](cli.md#public-model-video-messages-experimental).
+and quality tradeoffs follow the [CLI contract](cli.md#public-model-video-messages).
 Install `video-detect`, plus `diffusion` for VAE profiles. Imports remain lazy.
 
 ## Identify and clean text provenance and token watermarks

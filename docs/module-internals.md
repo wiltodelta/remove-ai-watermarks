@@ -369,7 +369,7 @@ compatible decoder on the actual mux. AAC priming and tail trimming must preserv
 the native decoded count and offset; there is no padding, truncation, or timing
 repair. Final fidelity also uses decoded mux audio, with the final source-SHA256
 immutability assertion evaluated after all staged reads complete.
-Its CLI route is `video audio` (by default inspecting all tracks and cleaning every watermarked track via `remove_video_audio_all_streams`, or targeting one track via `--stream N` / `remove_video_audio` or selected tracks via repeated `--stream N`), separate from visual processing unless `include_audio_invisible=True` or `"auto"` (`--audio-invisible`, or multimodal `all` / `batch`) is passed to `remove_video_all` or `remove_video_batch` (which inspects `stream_inventory` first so silent videos do not require `scipy`, gracefully falls back to `copied_if_present` under `"auto"` when `scipy` is absent, auto-routes Google/Veo/SynthID videos to `vendor="google"` DAC scrubbing when `audio_vendor="auto"`, probes canonical `audio_io.probe_audio` channel layouts with untagged 1/2-channel fallbacks, checks `adaptive_auto_profiles`, returns reusable source `AudioProvenanceReport` readings to avoid duplicate packet scans, wraps `remove_video_all` in an outer `atomic_video_output` transaction across final `get_ai_metadata` verification, and copies completely clean videos byte-for-byte). Post-processing verification across `audio.py` and `video_audio.py` delegates to `audio.verification_outcome`, requiring every source-positive `(scheme, channel, decoder_sample_rate)` check to return `not_detected` on the saved output while distinguishing short-clip window inapplicability from execution failures under `scheme="auto"`. Other stream
+Its CLI route is `video audio` (by default inspecting all tracks and cleaning every watermarked track via `remove_video_audio_all_streams`, or targeting one track via `--stream N` / `remove_video_audio` or selected tracks via repeated `--stream N`), separate from visible/metadata-only processing unless `--audio-invisible` (`include_audio_invisible=True` or `"auto"`) is passed, and enabled automatically (`include_audio_invisible="auto"`) on `remove_video_invisible` and whenever `include_invisible` is enabled on `remove_video_all` or `remove_video_batch` (which inspects `stream_inventory` first so silent videos do not require `scipy`, gracefully falls back to `copied_if_present` under `"auto"` when `scipy` is absent, auto-routes SynthID video runs to `vendor="google"` 44.1 kHz DAC scrubbing when `audio_vendor="auto"`, probes canonical `audio_io.probe_audio` channel layouts with untagged 1/2-channel fallbacks, checks `adaptive_auto_profiles`, returns reusable source `AudioProvenanceReport` readings to avoid duplicate packet scans, wraps `remove_video_all` and `remove_video_invisible` in an outer `atomic_video_output` transaction across final `get_ai_metadata` verification, and copies completely clean videos byte-for-byte). Post-processing verification across `audio.py` and `video_audio.py` delegates to `audio.verification_outcome`, requiring every source-positive `(scheme, channel, decoder_sample_rate)` check to return `not_detected` on the saved output while distinguishing short-clip window inapplicability from execution failures under `scheme="auto"`. Other stream
 marks and metadata remain outside standalone `video audio`'s verification scope. The packet format is
 FFmpeg's [per-packet hash muxer](https://ffmpeg.org/ffmpeg-formats.html#framemd5).
 
@@ -384,8 +384,9 @@ video entry point:
 - `remove_video_batch`
 - `remove_video_invisible`
 - `remove_video_metadata`
-- `remove_video_seedance_experimental`
+- `remove_video_seedance`
 - `remove_video_visible`
+- `remove_video_wan`
 
 `VideoProvenanceReport.invisible_watermark_hints` derives registered watermark
 labels from C2PA algorithm identifiers or the metadata byte-scan label fallback,
@@ -433,7 +434,7 @@ Cleanup results separate an action from a watermark verdict. The retained
 `invisible_removed` boolean means only that the visual regeneration stage ran;
 `visual_invisible_action` exposes `not_run` or `regenerated` without implying a
 fresh oracle result (`temporal_stabilize=True` and native resolution / native `fps=None` are enabled by default on SynthID VAE regeneration). `VideoAudioStatus` records `copied_if_present` and
-`unverified` for metadata, visible, invisible, and default all/batch outputs (no extra probe, decode, model, or network call runs), or `processed` with `not_detected`/`detected`/`unverified` when `include_audio_invisible=True` cleans detected audio tracks in `remove_video_all` / `remove_video_batch`. A
+`unverified` for metadata, visible, Seedance-only, and default visible+metadata `all`/`batch` outputs, `absent` when no audio stream exists, or `processed` with `not_detected`/`detected`/`unverified` when SynthID invisible paths (`remove_video_invisible`, `remove_video_all(..., include_invisible=True)`) or `include_audio_invisible=True` clean audio tracks. A
 visible no-op or failed batch item with no published output reports
 `stream_action=not_written` instead.
 
@@ -717,20 +718,20 @@ It does not introduce a certified Seedance profile. See
 [Seedance video study](seedance-video-study.md) for the experiment and evidence contracts.
 
 [`video_seedance.py`](../src/remove_ai_watermarks/video_seedance.py) packages
-the `remove_video_seedance_experimental` recipe, also dispatched by
-`remove_video_invisible(profile="seedance-experimental")` and the all/batch
+the `remove_video_seedance` recipe (legacy alias `remove_video_seedance_experimental`), also dispatched by
+`remove_video_invisible(profile="seedance")` and the all/batch
 pipeline's `invisible_profile` selector. All/batch requires explicit invisible
 opt-in, validates profile/tuning combinations before the visible stage, and
 runs visible removal before reconstruction. Batch mode reuses one matching VAE
 runtime. The CLI exposes `--profile`, `--encoder`, and Seedance `--quality` on the
-pixel-processing commands; SynthID stays the default. Its
-fixed `seedance-texture-v1` profile reconstructs a 512-grid guide with
+pixel-processing commands. Its
+fixed `seedance` profile reconstructs a 512-grid guide with
 the pinned SD VAE and zero noise, restores source high-frequency texture with
-a `float32` sigma-1 Gaussian split (`float64` retained when the caller supplies `float64` guides), and encodes directly to a single-pass H.264 High CRF18 output for `quality="delivery"` or a lossless CRF0 output for `quality="master"` (skipping `_measure` optical flow when `compute_metrics=False` and bounding `_measure` optical flow to `<= 512p` otherwise). The high-level result extends the
-ordinary video-pixel result with explicit experimental/profile/quality fields.
+a `float32` sigma-1 Gaussian split (`float64` retained when the caller supplies `float64` guides), and encodes directly to a single-pass H.264 High CRF18 output for `quality="delivery"` or a lossless CRF0 output for `quality="master"` (skipping `_measure` optical flow when `compute_metrics=False` and bounding `_measure` optical flow to `<= 512p` otherwise). The high-level `VideoSeedanceResult` extends the
+ordinary video-pixel result with `profile` and `quality` fields.
 No provider oracle runs in the installed pipeline.
 
-The experimental engine reuses the timestamped NUT writer and shared encoder
+The engine reuses the timestamped NUT writer and shared encoder
 and mux boundary. `video_encoding.video_end_repair` treats the final decode
 packet and final presentation frame separately, because B-frame reordering can
 put them at different packet indices. It derives both durations from the
@@ -745,12 +746,12 @@ The profile accepts SDR 8-bit and 10-bit HEVC/HDR video across all 7 containers
 (`.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, `.flv`) with even dimensions
 and handles visible labels as a separate input-preparation concern.
 
-[`video_wan.py`](../src/remove_ai_watermarks/video_wan.py) packages the optional
+[`video_wan.py`](../src/remove_ai_watermarks/video_wan.py) packages the
 3D causal video diffusion profiles (`wan21-synthid` at `strength=0.38` and
-`wan21-seedance` at `strength=0.12`, with legacy `*-experimental` aliases, on
+`wan21-seedance` at `strength=0.12`, with silent legacy `*-experimental` aliases, on
 BF16 NVIDIA CUDA and explicit Apple Silicon `mps`), exposed through
 `remove_video_wan` (alias `remove_video_wan_experimental`) and the shared
-`profile` / `invisible_profile` selectors (`VideoWanExperimentalResult`, which
+`profile` / `invisible_profile` selectors (`VideoWanResult`, alias `VideoWanExperimentalResult`, which
 carries explicit `strength` alongside the compatible `noise_std` mirror). It
 verifies hardware BF16 NVIDIA CUDA capability (`torch.version.hip` excluded,
 `torch.cuda.is_bf16_supported(including_emulation=False)`) or explicit `mps`
@@ -4483,7 +4484,7 @@ converts unverified evidence into verified removal.
 `min_frame_ssim`, 12-frame `worst_window_ssim`, and `temporal_residual_ratio`);
 `_internal/image_quality.py` shares its per-channel SSIM kernel. Measurements include
 resize, frame sampling, codec, and VAE effects. They are not watermark verdicts.
-The [CLI contract](cli.md#public-model-video-messages-experimental) defines the
+The [CLI contract](cli.md#public-model-video-messages) defines the
 public options and output restrictions.
 
 ## Integration operation catalog

@@ -1,4 +1,4 @@
-"""Experimental CUDA 3D Wan 2.1 video diffusion profiles for SynthID and Seedance.
+"""CUDA and MPS 3D Wan 2.1 video diffusion profiles for SynthID and Seedance.
 
 Uses pinned Apache-2.0 ``Wan-AI/Wan2.1-T2V-1.3B-Diffusers`` video-to-video
 regeneration with symmetric 16-pixel reflection padding, tail-frame causal 3D
@@ -19,7 +19,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from remove_ai_watermarks._internal.constants import WAN_SUPPORTED_EXTENSIONS
+from remove_ai_watermarks._internal.constants import VIDEO_PROFILE_ALIASES, WAN_SUPPORTED_EXTENSIONS
 from remove_ai_watermarks._internal.two_stage_pipeline import (
     _load_prompt_payload,
     _prompt_cache_path,
@@ -70,17 +70,15 @@ WAN21_DEFAULT_NEGATIVE_PROMPT = (
 )
 _WAN21_PROMPT_OUTPUT_PARAMS = ("wan21_v2v_prompt_embeds_v1",)
 
-_PROFILE_STRENGTHS: dict[WanExperimentalProfile, float] = {
+_PROFILE_STRENGTHS: dict[str, float] = {
     "wan21-synthid": WAN21_SYNTHID_STRENGTH,
     "wan21-seedance": WAN21_SEEDANCE_STRENGTH,
-    "wan21-synthid-experimental": WAN21_SYNTHID_STRENGTH,
-    "wan21-seedance-experimental": WAN21_SEEDANCE_STRENGTH,
 }
 
 
 def profile_strength(profile: WanExperimentalProfile) -> float:
     """Return the calibrated flow-matching denoising strength for a Wan 2.1 profile."""
-    return _PROFILE_STRENGTHS[profile]
+    return _PROFILE_STRENGTHS[VIDEO_PROFILE_ALIASES.get(profile, profile)]
 
 
 @dataclass(frozen=True)
@@ -544,11 +542,11 @@ def _finalize_wan_output(
     )
 
 
-def regenerate_wan_experimental(
+def regenerate_wan(
     source: Path,
     output: Path,
     *,
-    profile: WanExperimentalProfile = "wan21-synthid-experimental",
+    profile: WanExperimentalProfile = "wan21-synthid",
     device: str = "auto",
     quality: SeedanceQuality = "delivery",
     seed: int = 0,
@@ -561,8 +559,10 @@ def regenerate_wan_experimental(
     _frame_stream: Iterable[np.ndarray] | None = None,
 ) -> RegenerationMetrics:
     """Run pinned 3D Wan 2.1 video-to-video regeneration and validate timestamps."""
-    if profile not in _PROFILE_STRENGTHS:
-        raise ValueError("profile must be wan21-synthid-experimental or wan21-seedance-experimental")
+    norm_profile = VIDEO_PROFILE_ALIASES.get(profile, profile)
+    if norm_profile not in _PROFILE_STRENGTHS:
+        raise ValueError("profile must be wan21-synthid or wan21-seedance")
+    profile = norm_profile  # type: ignore[assignment]
     if quality not in {"delivery", "master"}:
         raise ValueError("quality must be delivery or master")
     if device not in {"auto", "cuda", "mps"}:
@@ -578,7 +578,7 @@ def regenerate_wan_experimental(
     high_depth = encode_profile.pixel_format in HIGH_BIT_DEPTH_PIXEL_FORMATS
     width, height, fps, timestamps = validate_experimental_mp4_source(
         source,
-        label="Experimental Wan 2.1 processing",
+        label="Wan 2.1 processing",
         encode_profile=encode_profile,
         allow_high_depth=True,
     )
@@ -588,8 +588,8 @@ def regenerate_wan_experimental(
         resolve_wan_device(device)
 
     strength = profile_strength(profile)
-    log.warning(
-        "Applying experimental %s (strength=%.2f, %s); no per-file oracle verification is performed",
+    log.info(
+        "Applying %s (strength=%.2f, %s); no per-file oracle verification is performed",
         profile,
         strength,
         quality,
@@ -654,4 +654,5 @@ def regenerate_wan_experimental(
                 empty_accelerator_cache(resolved_dev)
 
 
-DEFAULT_REGENERATE_WAN = regenerate_wan_experimental
+regenerate_wan_experimental = regenerate_wan
+DEFAULT_REGENERATE_WAN = regenerate_wan

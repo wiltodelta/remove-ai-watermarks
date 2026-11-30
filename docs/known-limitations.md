@@ -13,7 +13,7 @@ the remaining layers need their own check.
 | --- | --- | --- | --- |
 | `metadata --remove`, `video metadata --remove` | Supported AI metadata: C2PA manifests, TC260 labels, IPTC AI fields, app-export JSON, generation parameters, plus in-place H.264/HEVC AI SEI (`kling-ai`, C2PA, TC260 `AIGC`) and AV1 `OBU_METADATA` (`ai_obu`) scrubbing | Every pixel and audio watermark (SynthID, Meta Content Seal, InvisMark, TrustMark, DWT-DCT). A C2PA soft binding can still lead a resolver to a manifest stored remotely. Unrecognized proprietary bitstream payloads stay untouched | `identify` re-reads the metadata. Only the provider's verifier can confirm a pixel watermark. The pixels are not regenerated, so an AI-image classifier scores the output the same as the input |
 | `visible`, `erase`, `video visible`, `video erase` | The selected label region, refilled. AI metadata too, unless `--keep-metadata` is given | Any invisible watermark across the rest of the frame. The fill can leave a visible patch on structured backgrounds | Look at the output. Use `identify` for metadata and the provider's verifier for invisible marks |
-| `invisible`, `all`, `video invisible` | Regenerates pixels to disrupt invisible watermarks. `all` also removes visible marks and metadata | No local decoder confirms that SynthID is gone from a given file, and the outcome depends on content and seed. `video invisible` copies the audio track unchanged, so an audio watermark survives | The provider's verifier, such as Google's SynthID Detector or OpenAI's provenance check. A pass there says nothing about AI-image classifiers |
+| `invisible`, `all`, `video invisible` | Regenerates pixels to disrupt invisible watermarks, and on SynthID video paths (`video invisible`, `video all --invisible`, `video batch --invisible`, `all`) also cleans audio tracks via 44.1 kHz DAC by default when `[video,diffusion]` is installed. `all` also removes visible marks and metadata | No local decoder confirms that SynthID is gone from a given file, and the outcome depends on content and seed. Passing `--no-audio-invisible`, using Seedance-only profiles on clips with non-public third-party AI voice-over/music, or running without `transformers`/`scipy` copies unverified audio unchanged | The provider's verifier, such as Google's SynthID Detector or OpenAI's provenance check (Gemini scores visual and audio tracks independently). A pass there says nothing about AI-image classifiers |
 | `text metadata --remove`, `text all` | C2PA 2.3/2.4 text/HTML wrappers (`C2PATXT\0`, ASCII armor, HTML `<head>` C2PA), `VSRMark` (`VSR1`), Unicode Tags, and zero-width steganography | Token-level statistical LLM watermarks (Google `SynthID-Text`, Anthropic Claude Fable 5.1/5.2 and Mythos 5.1/5.2, OpenAI GPT-6 Astra `textGrain`, KGW, Unigram) live in token choices, not hidden characters | `text identify` re-reads character wrappers; `text invisible` or `text all --invisible` regenerates unlocked prose spans while locking code, math, and URLs |
 | `identify`, `video identify`, `text identify` | Nothing | Not applicable | `unknown` means no supported local signal was found (`video identify --audio` checks compatible public audio decoders only, not proprietary SynthID audio). A declared video watermark algorithm may remain in `invisible_watermark_hints`; this is not a clean verdict |
 
@@ -293,14 +293,13 @@ that never had a watermark embedded. Its response on music does not identify
 Suno's proprietary technology. Quiet sampled windows from AudioSeal, WavMark,
 or SilentCipher do not certify an entire song or an unsupported provider.
 
-### Standalone `video invisible` copies the audio track unchanged
+### Audio and video tracks across standalone and unified commands
 
 The `audio identify`, `audio metadata`, `audio invisible`, `audio all`, and `audio batch` commands provide named
 public AudioSeal/WavMark/Perth v1/SilentCipher-44k checks (`--scheme auto` scans installed decoders) and spectral, neural-codec (with Mid/Side stereo EnCodec, and 44.1 kHz DAC and SNAC both defaulting `preserve_hf_hz=14000.0` on `>= 44.1 kHz` tracks; `auto` selects DAC when pre-strip metadata identifies ElevenLabs or Google SynthID),
 or combined processing
-into `.wav`, `.flac`, `.mp3`, `.m4a`, `.ogg`, `.oga`, `.opus`, `.aac`, or `.mka`, while `video audio` (all watermarked tracks by default, or repeatable `--stream N`) and `video all --audio-invisible` clean compatible audio tracks inside video containers.
-They write standalone `.wav`, `.flac`, `.mp3`, `.m4a`, `.ogg`, `.oga`, `.opus`, `.aac`, or `.mka` outputs. They do not change standalone `video invisible`
-described below. The fixed spectral profile changes audible content and fails
+into `.wav`, `.flac`, `.mp3`, `.m4a`, `.ogg`, `.oga`, `.opus`, `.aac`, or `.mka`, while `video audio` (all watermarked tracks by default, or repeatable `--stream N`), `video invisible`, and `video all --invisible` clean audio tracks inside video containers.
+Standalone audio commands write `.wav`, `.flac`, `.mp3`, `.m4a`, `.ogg`, `.oga`, `.opus`, `.aac`, or `.mka` outputs. The fixed spectral profile changes audible content and fails
 on the calibrated tone-stack carrier. Verification is limited to the pinned
 compatible decoders, and bounded whole-clip checks can remain unverified.
 WavMark also checks the published OpenVoice default message at fixed native
@@ -311,7 +310,7 @@ Missing requested decoders cannot become negative results. A negative public
 model check does not certify a production provider or complete payload erasure.
 See [audio coverage](audio-video-removal.md) before interpreting a result.
 
-The `seedance` (alias `seedance-experimental`) video profile is available through the common invisible/all/batch pipeline and the standalone
+The `seedance` video profile is available through the common invisible/all/batch pipeline and the standalone
 `remove_video_seedance` API. It accepts SDR 8-bit and 10-bit HEVC/HDR (`yuv420p10le`, `BT.709`/`BT.2020`, `PQ`/`HLG`) in `.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, or `.flv` with even dimensions and preserves
 the native bit depth, color tags, frame clock, and geometry. Its two encoding modes reproduce the label-free `forest` and held-out `bottle`
 experiments in [the study](seedance-video-study.md), where CapCut detected
@@ -320,7 +319,7 @@ BytePlus enterprise API exports cleared after C2PA metadata stripping alone).
 This result is scene-dependent, and
 there is no runtime CapCut detector or external upload. Visible labels must
 be handled before this pixel stage. Temporary guide/master videos need disk
-space, although pixel processing uses bounded batches. Both `all` and `video all`/`video invisible` default to `--profile auto` (`profile="auto"`), routing ByteDance/Seedance clips automatically. The `wan21-synthid` and `wan21-seedance` (legacy aliases `wan21-synthid-experimental`, `wan21-seedance-experimental`) 3D diffusion
+space, although pixel processing uses bounded batches. Both `all` and `video all`/`video invisible` default to `--profile auto` (`profile="auto"`), routing ByteDance/Seedance clips automatically. The `wan21-synthid` and `wan21-seedance` 3D diffusion
 profiles (`remove_video_wan`) require an Ampere-or-newer BF16 NVIDIA
 CUDA GPU, or an explicit `device="mps"` on Apple Silicon that automatic profile
 selection never chooses, and accept SDR 8-bit or 10-bit HDR (`yuv420p10le`/`yuv422p10le`/`yuv444p10le`, `BT.2020`, `PQ`/`HLG`) across all 7 containers (`.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, `.flv`), using 1080p-guided high-frequency texture restoration above `1920x1080`. They stream clips longer than `193` frames across `4k+1`
@@ -329,33 +328,14 @@ temporal crossfades directly to the encoder, have oracle evidence from an NVIDIA
 H100 at `1280x720`, and likewise perform no runtime detector
 verification.
 
-`remove_video_invisible` regenerates the video stream and copies the source audio
-verbatim: the extracted audio bitstream of input and output has an identical
-sha256, measured on two carriers. It also strips every metadata marker, so the
-output can have no locally supported metadata or visible signal while carrying
-an untouched generated audio track. Google's verifier scores audio and visual
-tracks separately, and a track this path never modifies is a track it cannot have
-cleaned.
+Google's Gemini verifier scores audio and visual tracks separately on Veo and Gemini videos. By default (`include_audio_invisible="auto"`), SynthID video paths (`remove_video_invisible`, `remove_video_all(..., include_invisible=True)`, and `remove_video_batch(..., include_invisible=True)`, plus CLI `video invisible`, `video all --invisible`, `video batch --invisible`, and `all`) automatically clean audio tracks via the oracle-certified 44.1 kHz 3-codebook DAC profile (`preserve_hf_hz=14000.0` on `>= 44.1 kHz`) whenever `remove-ai-watermarks[video,diffusion]` (which includes `scipy` and `transformers`) is installed. Passing `--no-audio-invisible` (`include_audio_invisible=False`), running visible/metadata-only modes without `--audio-invisible`, or running Seedance profiles without `--audio-vendor` copies non-public audio bitstreams unchanged.
 
-A frozen check of an extracted Veo audio carrier received positive SynthID
-responses in all four configured Gemini slots. Its PCM16 control also remained
-positive. The fixed combined-processing candidate remained positive in both
-slots with complete, explicit control results. The other slots and SynthID
-Detector returned incomplete or service-error evidence, preserved separately.
-This establishes one native carrier, not a verdict for every generated track.
-Treat a clean local report on a clip with generated audio as unproven, and check
-the audio separately when it matters. The question is no
-longer Google-only: since 2026 OpenAI (ChatGPT and API audio) and ElevenLabs
-also embed SynthID in generated audio, and Microsoft lists provenance for its
-Azure speech and GPT audio models, so voice-over or music from those services
-muxed into any video survives this path unchanged. Suno announced audio
-watermarking and fingerprinting on 2026-08-06 without naming the technology, so
-Suno music belongs on the same list.
+Frozen oracle checks on extracted Veo and Gemini Omni Flash audio carriers (`higgsfield-veo-3-1-lite.mp4` and `google-gemini-omni-flash-api.mp4`) confirmed positive SynthID verdicts on the untouched audio tracks and explicit `not_detected` verdicts after 44.1 kHz 3-codebook DAC resynthesis (`data/evaluations/audio-synthid-oracle.csv`, `data/evaluations/video-wan-oracle.csv`). No local SynthID audio decoder exists, so local `watermark_status` remains `unverified` (`stream_action="processed"`) unless a public watermark was also detected. Since 2026 OpenAI (ChatGPT and API audio) and ElevenLabs also embed SynthID in generated audio, Microsoft lists provenance for Azure speech and GPT audio models, and Suno embeds audio watermarks/fingerprints; when metadata was stripped on non-SynthID video profiles (such as Seedance or visible-only runs) carrying third-party AI voice-over or music, pass `--audio-invisible --audio-vendor <vendor>` explicitly.
 
-The public video results make that boundary explicit without decoding audio:
+The public video results make the audio disposition explicit:
 `visual_invisible_action` records whether video pixels were regenerated, while
-the nested audio status reports `copied_if_present` and `unverified`. CLI output
-uses the same terms. These fields add no media pass or model inference.
+the nested `audio` status reports `processed`, `copied_if_present`, or `absent` alongside `watermark_status` (`unverified`, `not_detected`, or `detected`). CLI output
+uses the same terms.
 
 A local matched-oracle study has now measured the boundary concretely:
 [Audio provenance experiment](audio-provenance-experiment.md) embeds AudioSeal
@@ -652,8 +632,7 @@ Genjutsu clip's wood grain drifted a few pixels while a real overlay never
 moves).
 A label shown only on the opening frames, as China's labeling rules allow, is
 filled for at most `min_stable_frames` beyond its last detected frame. Google video
-SynthID has an oracle-certified VAE removal path. Seedance has the separate
-experimental Python pixel recipe described above, with limited CapCut evidence.
+SynthID has an oracle-certified VAE removal path (`synthid`) and 3D `Wan 2.1` path (`wan21-synthid`). Seedance has the `seedance` and `wan21-seedance` pixel recipes described above, with matched-control CapCut evidence.
 Other proprietary invisible video watermarks have no registered attack.
 
 Visible removal transcodes the video stream and copies the complete audio
@@ -806,9 +785,9 @@ Removing file-local signals does not remove:
 
 See [scope, safety, and legal notes](legal-and-safety.md).
 
-## Experimental public video messages
+## Public video messages
 
-`video message` requires the independently known encoder message. It does not
+`video message` requires the independently known encoder message (or uses `video message detect` for blind public-model presence). It does not
 detect arbitrary unknown watermarks or identify AI origin. A complete negative
 means that this target fell below the project receiver threshold under pinned
 public weights; it does not establish complete erasure or provider compatibility.
@@ -816,4 +795,4 @@ The processing route accepts one video stream (CFR, VFR, or non-zero start PTS)
 with optional audio and MP4/MOV/M4V/MKV/WebM output. It downsamples and can
 alter texture and motion visibly.
 Read delivered-file quality and before/after evidence. Audio marks remain outside
-its checks. See the [command contract](cli.md#public-model-video-messages-experimental).
+its checks. See the [command contract](cli.md#public-model-video-messages).

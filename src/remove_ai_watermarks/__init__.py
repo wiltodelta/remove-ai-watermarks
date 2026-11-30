@@ -46,7 +46,7 @@ _os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 _warnings.filterwarnings("ignore", message=r".*ImageProcessorFast.*")
 
 
-__version__ = "0.77.0"
+__version__ = "0.78.0"
 
 __all__ = [
     "AudioAllResult",
@@ -79,7 +79,10 @@ __all__ = [
     "VideoMessageRemovalResult",
     "VideoMessageReport",
     "VideoMessageVerificationIncomplete",
+    "VideoSeedanceExperimentalResult",
+    "VideoSeedanceResult",
     "VideoWanExperimentalResult",
+    "VideoWanResult",
     "VideoWatermarkPresenceReport",
     "VisibleRemovalResult",
     "__version__",
@@ -195,7 +198,10 @@ if TYPE_CHECKING:
     )
     from remove_ai_watermarks.video import (
         VideoEraseResult,
+        VideoSeedanceExperimentalResult,
+        VideoSeedanceResult,
         VideoWanExperimentalResult,
+        VideoWanResult,
         identify_video,
         inspect_video_metadata,
         release_models,
@@ -325,7 +331,10 @@ def __getattr__(name: str) -> object:
         return getattr(text, name)
     if name in (
         "VideoEraseResult",
+        "VideoSeedanceExperimentalResult",
+        "VideoSeedanceResult",
         "VideoWanExperimentalResult",
+        "VideoWanResult",
         "identify_video",
         "inspect_video_metadata",
         "release_models",

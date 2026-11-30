@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from remove_ai_watermarks import audio
 from remove_ai_watermarks._internal import audio_io
 from remove_ai_watermarks._internal.audio_quality import audio_quality_passed, measure_fidelity, sha256_file
+from remove_ai_watermarks._internal.constants import ISOBMFF_VIDEO_EXTENSIONS
 from remove_ai_watermarks._internal.utils import staged_sibling
 
 if TYPE_CHECKING:
@@ -70,6 +71,78 @@ class VideoAudioMultiStreamResult:
     quality_passed: bool | None = None
 
 
+class VideoStreamProbeError(ValueError):
+    """Raised when ffprobe cannot read video container streams."""
+
+
+def _repair_isobmff_aac_priming_elst(
+    path: Path,
+    *,
+    stream_index: int,
+    start: Fraction,
+    expected_count: int,
+    sample_rate: int,
+    priming_samples: int,
+) -> bool:
+    """Repair FFmpeg movenc 2-entry elst when positive -itsoffset omits AAC priming media_time."""
+    import struct
+
+    from remove_ai_watermarks._internal.isobmff import iter_file_boxes
+
+    file_size = path.stat().st_size
+    with path.open("r+b") as fh:
+        moov_box = next(
+            ((p, e) for _s, e, bt, p in iter_file_boxes(fh, 0, file_size) if bt == b"moov"),
+            None,
+        )
+        if moov_box is None:
+            return False
+        moov_pay, moov_end = moov_box
+        mvhd_ts = 0
+        traks: list[tuple[int, int]] = []
+        for _cs, c_end, c_type, c_pay in iter_file_boxes(fh, moov_pay, moov_end):
+            if c_type == b"mvhd" and c_end - c_pay >= 16:
+                fh.seek(c_pay)
+                hdr = fh.read(24)
+                mvhd_ts = struct.unpack(">I", hdr[20:24] if hdr[0] == 1 else hdr[12:16])[0]
+            elif c_type == b"trak":
+                traks.append((c_pay, c_end))
+        if mvhd_ts <= 0 or stream_index >= len(traks):
+            return False
+        t_pay, t_end = traks[stream_index]
+        edts_box = next(((p, e) for _s, e, bt, p in iter_file_boxes(fh, t_pay, t_end) if bt == b"edts"), None)
+        if edts_box is None:
+            return False
+        elst_box = next(
+            ((p, e) for _s, e, bt, p in iter_file_boxes(fh, *edts_box) if bt == b"elst"),
+            None,
+        )
+        if elst_box is None:
+            return False
+        elst_pay, elst_end = elst_box
+        if elst_end - elst_pay < 32:
+            return False
+        fh.seek(elst_pay)
+        elst_hdr = fh.read(8)
+        elst_ver = elst_hdr[0]
+        if elst_ver not in (0, 1) or struct.unpack(">I", elst_hdr[4:8])[0] != 2:
+            return False
+        fmt, entry_size = (">QqHH", 20) if elst_ver == 1 else (">IiHH", 12)
+        if elst_end - elst_pay < 8 + 2 * entry_size:
+            return False
+        raw = fh.read(2 * entry_size)
+        _d0, mt0, r0a, r0b = struct.unpack(fmt, raw[:entry_size])
+        _d1, mt1, r1a, r1b = struct.unpack(fmt, raw[entry_size : 2 * entry_size])
+        if mt0 != -1 or mt1 != 0:
+            return False
+        empty_dur = round(start * mvhd_ts)
+        media_dur = round(Fraction(expected_count, sample_rate) * mvhd_ts)
+        fh.seek(elst_pay + 8)
+        fh.write(struct.pack(fmt, empty_dur, -1, r0a, r0b))
+        fh.write(struct.pack(fmt, media_dur, priming_samples, r1a, r1b))
+        return True
+
+
 def _streams(source: Path) -> list[dict[str, Any]]:
     command = [
         audio_io.require_tool("ffprobe"),
@@ -91,10 +164,10 @@ def _streams(source: Path) -> list[dict[str, Any]]:
         result.stderr,
     )
     if result.returncode:
-        raise ValueError(f"Cannot inspect video streams: {result.stderr.strip()}")
+        raise VideoStreamProbeError(f"Cannot inspect video streams: {result.stderr.strip()}")
     streams: list[dict[str, Any]] = json.loads(result.stdout)["streams"]
     if not any(s.get("codec_type") == "video" for s in streams):
-        raise ValueError("Source has no video stream")
+        raise VideoStreamProbeError("Source has no video stream")
     return streams
 
 
@@ -435,6 +508,21 @@ def remove_video_audio(
                     output_tick = Fraction(delivered_streams[info.index]["time_base"])
                     delivered_rate = int(delivered_streams[info.index]["sample_rate"])
                     delivered_start, delivered_count = _timeline(staged, info.index, delivered_rate, output_tick)
+                    if (
+                        out_ext in ISOBMFF_VIDEO_EXTENSIONS
+                        and target_audio_codec == "aac"
+                        and start > 0
+                        and 0 < (delivered_count - count) <= 4096
+                        and _repair_isobmff_aac_priming_elst(
+                            staged,
+                            stream_index=info.index,
+                            start=start,
+                            expected_count=count,
+                            sample_rate=delivered_rate,
+                            priming_samples=delivered_count - count,
+                        )
+                    ):
+                        delivered_start, delivered_count = _timeline(staged, info.index, delivered_rate, output_tick)
                     start_tolerance = output_tick
                     if target_audio_codec == "libopus":
                         expected_count = round(count * delivered_rate / info.sample_rate)
@@ -530,6 +618,7 @@ def preflight_video_audio_workload(
     vendor: audio.AudioVendor | None = None,
     streams: Sequence[int] | None = None,
     _metadata_markers: dict[str, str] | None = None,
+    _container_streams: list[dict[str, Any]] | None = None,
 ) -> tuple[audio.AudioProvenanceReport, ...]:
     """Validate audio dependencies, layout, and bounded-track limits before visual processing."""
     _ = allow_quality_override
@@ -546,7 +635,7 @@ def preflight_video_audio_workload(
         allow_unverified=eff_allow_unverified,
         vendor=vendor,
     )
-    container_streams = stream_inventory(source_path)
+    container_streams = _container_streams if _container_streams is not None else stream_inventory(source_path)
     if [s["index"] for s in container_streams] != list(range(len(container_streams))):
         raise ValueError("Video stream indices must be contiguous")
     audio_streams = [s for s in container_streams if s.get("codec_type") == "audio"]
@@ -670,6 +759,7 @@ def remove_video_audio_all_streams(
     streams: Sequence[int] | None = None,
     _befores: Sequence[audio.AudioProvenanceReport] | None = None,
     _metadata_markers: dict[str, str] | None = None,
+    _container_streams: list[dict[str, Any]] | None = None,
 ) -> VideoAudioMultiStreamResult:
     """Inspect and clean every watermarked audio track while preserving video and clean tracks."""
     source_path, output_path = Path(source).expanduser().resolve(), Path(output).expanduser()
@@ -688,7 +778,7 @@ def remove_video_audio_all_streams(
         allow_unverified=eff_allow_unverified,
         vendor=vendor,
     )
-    container_streams = _streams(source_path)
+    container_streams = _container_streams if _container_streams is not None else _streams(source_path)
     if [s["index"] for s in container_streams] != list(range(len(container_streams))):
         raise ValueError("Video stream indices must be contiguous")
     audio_global_indices = [int(s["index"]) for s in container_streams if s.get("codec_type") == "audio"]

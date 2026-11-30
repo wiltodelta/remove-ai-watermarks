@@ -274,7 +274,7 @@ for _action in ("identify", "remove"):
         {
             "name": f"video_message_{_action}",
             "description": (
-                "Experimental known-message correlation under pinned public VideoSeal, "
+                "Known-message correlation under pinned public VideoSeal, "
                 "PixelSeal, or ChunkySeal models. "
                 "Requires an independently known encoder message. Does not identify AI origin or unknown marks. "
             )

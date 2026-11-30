@@ -85,8 +85,8 @@ An explicitly configured API rewriter is available through the
 locally served Ollama model. Review generated prose for factual fidelity.
 See the [text CLI](https://github.com/wiltodelta/remove-ai-watermarks/blob/main/docs/cli.md#identify-and-clean-text).
 
-Experimental public VideoSeal, PixelSeal, and ChunkySeal video checks and processing
-use [`video message`](https://github.com/wiltodelta/remove-ai-watermarks/blob/main/docs/cli.md#public-model-video-messages-experimental).
+Public VideoSeal, PixelSeal, and ChunkySeal video checks and processing
+use [`video message`](https://github.com/wiltodelta/remove-ai-watermarks/blob/main/docs/cli.md#public-model-video-messages).
 Known-message checks and processing require an independently known encoder
 message; `video message detect` is a blind presence check. Neither certifies
 arbitrary unknown marks or provider deployments.
@@ -524,16 +524,16 @@ synthid_cleaned = raiw.remove_video_invisible("input.mp4", "synthid_clean.mp4")
 auto_cleaned = raiw.remove_video_invisible(
     "input.mp4", "auto_clean.mp4", profile="auto"
 )  # routes ByteDance/Seedance vs SynthID and prefers CUDA Wan 2.1 when available
-seedance_experiment = raiw.remove_video_seedance_experimental(
+seedance_cleaned = raiw.remove_video_seedance(
     "owned-label-cleaned.mp4", "seedance_clean.mp4", quality="delivery"
-)  # experimental pixel reconstruction; handle visible labels first
+)  # Seedance pixel reconstruction; handle visible labels first
 seedance_complete = raiw.remove_video_all(
     "input.mp4", "seedance-clean.mp4",
-    include_invisible=True, invisible_profile="seedance-experimental",
-)  # supported visible removal, then experimental reconstruction
-wan_synthid = raiw.remove_video_wan_experimental(
-    "owned-veo.mp4", "veo_wan_clean.mp4", profile="wan21-synthid-experimental"
-)  # optional CUDA 3D Wan 2.1 video diffusion at native resolution (multi-window >193 frames)
+    include_invisible=True, invisible_profile="seedance",
+)  # supported visible removal, then Seedance pixel reconstruction
+wan_synthid = raiw.remove_video_wan(
+    "owned-veo.mp4", "veo_wan_clean.mp4", profile="wan21-synthid"
+)  # CUDA/MPS 3D Wan 2.1 video diffusion at native resolution (multi-window >193 frames)
 print(synthid_cleaned.visual_invisible_action, synthid_cleaned.audio.watermark_status)
 visible = raiw.remove_video_visible("input.mp4", "clean.mp4")
 print(visible.mark)

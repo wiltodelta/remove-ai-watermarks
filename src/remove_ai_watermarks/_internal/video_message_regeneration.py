@@ -1,4 +1,4 @@
-"""Pinned VAE graph for the experimental public-message video profiles."""
+"""Pinned VAE graph for the public-message video profiles."""
 
 from __future__ import annotations
 

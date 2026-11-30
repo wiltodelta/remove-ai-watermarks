@@ -173,4 +173,4 @@ def test_default_video_profile_is_auto_and_routes_seedance(tmp_path: Path, monke
         temporal_stabilize=True,
         visible_mark="jimeng",
     )
-    assert resolved == "seedance-experimental"
+    assert resolved == "seedance"

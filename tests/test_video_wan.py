@@ -228,7 +228,7 @@ def test_cli_routes_wan21_profiles_and_prints_experimental_label(tmp_path, monke
         ],
     )
     assert res.exit_code == 0, res.output
-    assert calls[0]["profile"] == profile
+    assert calls[0]["profile"] == profile.removesuffix("-experimental")
     assert calls[0]["quality"] == "master"
     assert calls[0]["seed"] == 9
     expected_label = (
@@ -284,7 +284,7 @@ def test_wan_batch_reuses_wan_runtime_across_supported_containers(tmp_path, monk
         used
         == [
             {
-                "profile": "wan21-seedance-experimental",
+                "profile": "wan21-seedance",
                 "device": "cuda",
                 "quality": "master",
                 "seed": 5,
@@ -365,7 +365,7 @@ def test_auto_video_profile_routes_bytedance_and_google_across_cuda_and_cpu(tmp_
             **defaults,
             detected_metadata={"issuer": "ByteDance", "ai_tool": "Dreamina"},
         )
-        == "seedance-experimental"
+        == "seedance"
     )
     assert (
         video._resolve_video_invisible_profile(
@@ -377,7 +377,7 @@ def test_auto_video_profile_routes_bytedance_and_google_across_cuda_and_cpu(tmp_
         == "synthid"
     )
 
-    # 2. On CUDA: ByteDance -> wan21-seedance-experimental; Google -> wan21-synthid-experimental
+    # 2. On CUDA: ByteDance -> wan21-seedance; Google -> wan21-synthid
     monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
     monkeypatch.setattr(torch.cuda, "is_bf16_supported", lambda including_emulation=True: True)
     monkeypatch.setattr(
@@ -392,7 +392,7 @@ def test_auto_video_profile_routes_bytedance_and_google_across_cuda_and_cpu(tmp_
             **defaults,
             detected_metadata={"issuer": "BytePlus (ByteDance)"},
         )
-        == "wan21-seedance-experimental"
+        == "wan21-seedance"
     )
     assert (
         video._resolve_video_invisible_profile(
@@ -401,7 +401,7 @@ def test_auto_video_profile_routes_bytedance_and_google_across_cuda_and_cpu(tmp_
             **defaults,
             detected_metadata={"issuer": "Google LLC"},
         )
-        == "wan21-synthid-experimental"
+        == "wan21-synthid"
     )
 
 
@@ -630,7 +630,7 @@ def test_wan_supports_mov_pcm_and_m4v_aac_containers_end_to_end(tmp_path, monkey
             detected_metadata={"issuer": "Google LLC"},
             runtime=runtime,
         )
-        == "wan21-synthid-experimental"
+        == "wan21-synthid"
     )
 
     out_direct = tmp_path / f"direct_out{suffix}"
@@ -655,7 +655,7 @@ def test_wan_supports_mov_pcm_and_m4v_aac_containers_end_to_end(tmp_path, monkey
         _invisible_runtime=runtime,
     )
     assert res_all.output == out_all
-    assert res_all.invisible_profile == "wan21-synthid-experimental"
+    assert res_all.invisible_profile == "wan21-synthid"
     assert out_all.is_file()
 
 

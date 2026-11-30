@@ -1210,17 +1210,27 @@ def cmd_audio() -> None:
     """Inspect audio watermarks and process supported research marks."""
 
 
-def _audio_method_options(func: Any) -> Any:
-    func = click.option(
-        "--vendor",
+def _audio_vendor_option(
+    func: Any = None,
+    *,
+    flag: str = "--vendor",
+    help_text: str = (
+        "Known source vendor when metadata was stripped; selects a wideband profile (e.g. DAC) "
+        "and authorizes scrubbing without --allow-unverified."
+    ),
+) -> Any:
+    opt = click.option(
+        flag,
         type=click.Choice(list(AUDIO_VENDORS)),
         default=AUDIO_VENDORS[0],
         show_default=True,
-        help=(
-            "Known source vendor when metadata was stripped; selects a wideband profile (e.g. DAC) "
-            "and authorizes scrubbing without --allow-unverified."
-        ),
-    )(func)
+        help=help_text,
+    )
+    return opt if func is None else opt(func)
+
+
+def _audio_method_options(func: Any) -> Any:
+    func = _audio_vendor_option(func)
     func = click.option(
         "--vocoder-device",
         type=click.Choice(list(AUDIO_VOCODER_DEVICES)),
@@ -1716,6 +1726,17 @@ def _video_visible_options(f: Any) -> Any:
     )(f)
 
 
+class _VideoProfileChoice(click.Choice[str]):
+    """Advertise canonical video profiles while silently normalizing legacy *-experimental aliases."""
+
+    def convert(self, value: Any, param: click.Parameter | None, ctx: click.Context | None) -> str:
+        from remove_ai_watermarks._internal.constants import VIDEO_PROFILE_ALIASES
+
+        if isinstance(value, str) and value in VIDEO_PROFILE_ALIASES:
+            value = VIDEO_PROFILE_ALIASES[value]
+        return str(super().convert(value, param, ctx))
+
+
 def _video_invisible_options(f: Any) -> Any:
     """Apply the shared invisible-video removal options."""
     f = click.option(
@@ -1725,7 +1746,7 @@ def _video_invisible_options(f: Any) -> Any:
     )(f)
     f = click.option(
         "--profile",
-        type=click.Choice(list(VIDEO_INVISIBLE_PROFILES)),
+        type=_VideoProfileChoice(list(VIDEO_INVISIBLE_PROFILES)),
         default="auto",
         show_default=True,
         help="Video-pixel profile. 'auto' routes ByteDance/Seedance and SynthID clips automatically.",
@@ -1769,13 +1790,11 @@ def _video_invisible_options(f: Any) -> Any:
 
 def _video_audio_invisible_options(f: Any) -> Any:
     """Apply optional multi-stream audio-watermark options to video all / video batch."""
-    f = click.option(
-        "--audio-vendor",
-        type=click.Choice(list(AUDIO_VENDORS)),
-        default=AUDIO_VENDORS[0],
-        show_default=True,
-        help="Known audio vendor when metadata was stripped; enables wideband audio scrubbing.",
-    )(f)
+    f = _audio_vendor_option(
+        f,
+        flag="--audio-vendor",
+        help_text="Known audio vendor when metadata was stripped; enables wideband audio scrubbing.",
+    )
     f = click.option(
         "--audio-stream",
         "audio_streams",
@@ -1805,8 +1824,8 @@ def _video_audio_invisible_options(f: Any) -> Any:
     f = _audio_scheme_option(f, flag="--audio-scheme")
     return click.option(
         "--audio-invisible/--no-audio-invisible",
-        default=False,
-        help="Inspect and clean compatible audio watermarks across all audio streams.",
+        default=None,
+        help="Inspect and clean audio watermarks across all audio streams (automatic when --invisible is enabled).",
     )(f)
 
 
@@ -2230,7 +2249,10 @@ def _print_video_audio_status(
     verification_scope: tuple[str, ...] = (),
     quality_passed: bool | None = None,
 ) -> None:
-    """Report the audio disposition and public-decoder scope on video all outputs."""
+    """Report the audio disposition and public-decoder scope on video outputs."""
+    if audio_status is None:
+        _print_video_audio_unverified()
+        return
     scope_suffix = (
         f" (public decoders: {', '.join(verification_scope)}; "
         "proprietary audio schemes such as SynthID are not checked locally)"
@@ -2260,6 +2282,14 @@ def _print_video_audio_status(
 @_video_output_option
 @_video_invisible_options
 @_video_encoder_option
+@click.option(
+    "--audio-invisible/--no-audio-invisible",
+    default=None,
+    help=(
+        "Clean SynthID or compatible audio watermarks on the output audio track(s) when present (automatic by default)."
+    ),
+)
+@_audio_vendor_option(flag="--audio-vendor", help_text="Known audio vendor when metadata was stripped.")
 @click.option("--json", "as_json", is_flag=True, help="Emit the regeneration result as JSON.")
 def cmd_video_invisible(
     source: Path,
@@ -2273,6 +2303,8 @@ def cmd_video_invisible(
     seed: int = 0,
     device: str = "auto",
     encoder: str = "software",
+    audio_invisible: bool | None = None,
+    audio_vendor: AudioVendor = "auto",
     as_json: bool = False,
 ) -> None:
     """Regenerate video pixels with an explicitly selected profile."""
@@ -2286,6 +2318,10 @@ def cmd_video_invisible(
         inv_extra: dict[str, Any] = {"low_memory": True} if low_memory else {}
         if encoder != "software":
             inv_extra["encoder"] = encoder
+        if audio_invisible is not None:
+            inv_extra["include_audio_invisible"] = audio_invisible
+        if audio_vendor != "auto":
+            inv_extra["audio_vendor"] = audio_vendor
         result = remove_video_invisible(
             source,
             output,
@@ -2298,7 +2334,7 @@ def cmd_video_invisible(
             device=device,
             **inv_extra,
         )
-    except (OSError, RuntimeError, ValueError) as e:
+    except (OSError, ImportError, RuntimeError, ValueError) as e:
         raise click.ClickException(str(e)) from e
 
     if as_json:
@@ -2310,7 +2346,12 @@ def cmd_video_invisible(
         f"(not a per-file verification): {result.width}x{result.height}, "
         f"{result.total_frames} frames at {result.fps:.4g} fps -> {result.output}"
     )
-    _print_video_audio_unverified()
+    _print_video_audio_status(
+        getattr(result, "audio", None),
+        getattr(result, "audio_processed_streams", ()),
+        getattr(result, "audio_verification_scope", ()),
+        getattr(result, "audio_quality_passed", None),
+    )
 
 
 @cmd_video.command("visible")
@@ -2482,7 +2523,7 @@ def cmd_video_all(
     batch_size: int = 4,
     seed: int = 0,
     device: str = "auto",
-    audio_invisible: bool | Literal["auto"] = False,
+    audio_invisible: bool | Literal["auto"] | None = None,
     audio_scheme: AudioScheme = "auto",
     audio_method: AudioMethod = "auto",
     audio_force: bool = False,
@@ -2497,12 +2538,13 @@ def cmd_video_all(
 
     from remove_ai_watermarks.video import remove_video_all
 
+    eff_audio_stage = (bool(invisible) if audio_invisible is None else bool(audio_invisible)) or audio_vendor != "auto"
     if not as_json:
         _banner()
         stage_parts = ["visible marks"]
         if invisible:
             stage_parts.append(profile)
-        if audio_invisible or audio_vendor != "auto":
+        if eff_audio_stage:
             stage_parts.append(f"audio ({audio_scheme})")
         stage_parts.append("verified AI metadata")
         stages = " + ".join(stage_parts)
@@ -2565,10 +2607,10 @@ def cmd_video_all(
             f"  Video pixels: regenerated with {_video_profile_label(resolved_profile)} (not a per-file verification)"
         )
     _print_video_audio_status(
-        result.audio,
-        result.audio_processed_streams,
-        result.audio_verification_scope,
-        result.audio_quality_passed,
+        getattr(result, "audio", None),
+        getattr(result, "audio_processed_streams", ()),
+        getattr(result, "audio_verification_scope", ()),
+        getattr(result, "audio_quality_passed", None),
     )
 
 
@@ -2614,7 +2656,7 @@ def cmd_video_batch(
     batch_size: int = 4,
     seed: int = 0,
     device: str = "auto",
-    audio_invisible: bool | Literal["auto"] = False,
+    audio_invisible: bool | Literal["auto"] | None = None,
     audio_scheme: AudioScheme = "auto",
     audio_method: AudioMethod = "auto",
     audio_force: bool = False,
@@ -2689,7 +2731,18 @@ def cmd_video_batch(
     )
     if result.invisible_removed:
         console.print(f"  Video pixel regeneration: applied to {result.invisible_removed} file(s)")
-    if result.processed and not audio_invisible:
+    audio_cleaned = sum(item.audio.stream_action == "processed" for item in result.items if item.error is None)
+    any_copied_unverified = any(
+        item.audio.stream_action == "copied_if_present" and item.audio.watermark_status == "unverified"
+        for item in result.items
+        if item.error is None
+    )
+    if audio_cleaned:
+        console.print(
+            f"  Audio watermark: UNVERIFIED; processed audio stream(s) on {audio_cleaned} file(s) "
+            "(proprietary audio schemes such as SynthID are not checked locally)"
+        )
+    elif any_copied_unverified and not audio_invisible:
         _print_video_audio_unverified()
     if result.failed:
         raise SystemExit(1)

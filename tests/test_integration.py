@@ -144,9 +144,9 @@ def test_api_draft_text_passes_validated_arguments(monkeypatch, capsys) -> None:
 def test_widget_defaults_do_not_override_the_selected_video_recipe():
     selected = operation("cli_video_invisible")
     raw = {p["name"]: p["schema"].get("default") for p in selected["parameters"]}
-    raw.update(source="source.mp4", profile="seedance-experimental")
+    raw.update(source="source.mp4", profile="seedance")
     values = integration.widget_arguments(selected, raw)
-    assert values == {"source": "source.mp4", "profile": "seedance-experimental"}
+    assert values == {"source": "source.mp4", "profile": "seedance"}
     args, _ = integration.plan_operation(selected, values)
     assert "--noise-std" not in args
     assert "--long-side" not in args

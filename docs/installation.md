@@ -184,7 +184,7 @@ pixel and PyAV dependencies installed separately. FFmpeg binaries have their
 own GPL and third-party notices; see the
 [distribution's licenses and corresponding source](https://github.com/mrkbac/portable-ffmpeg#licenses-and-corresponding-source).
 
-Video SynthID regeneration and the experimental Seedance profile also need the diffusion stack:
+Video SynthID, Seedance, and 3D Wan 2.1 regeneration (plus default 44.1 kHz DAC SynthID audio scrubbing) also need the diffusion stack:
 
 ```bash
 uv tool install --force "remove-ai-watermarks[video,diffusion]"
@@ -252,7 +252,7 @@ application actually uses:
 | `detect` | Open DWT-DCT detection for Stable Diffusion, SDXL, and FLUX | `pixels`, PyWavelets | No |
 | `trustmark` | Adobe TrustMark detection | trustmark | Yes |
 | `source-classify` | Abstaining 10-provider source-export, model-version, and synthetic-image classifier, not SynthID detection | `pixels`, Hugging Face Hub, ONNX Runtime | Model download, no Torch |
-| `diffusion` | Torch and Diffusers runtime; video regeneration | `pixels`, Torch, Diffusers | Image profiles only |
+| `diffusion` | Torch and Diffusers runtime; video pixel and SynthID audio regeneration | `pixels`, Torch, Diffusers, Transformers, SciPy | Image and 3D Wan profiles |
 | `migan` | MI-GAN ONNX fill backend | `visible`, ONNX Runtime | Model download, no Torch |
 | `lama` | big-LaMa ONNX fill backend | `visible`, ONNX Runtime | Model download, no Torch |
 | `qwen-zimage` | Invisible image-watermark removal, all CUDA-only profiles | `diffusion`, DiffSynth, SentencePiece | Yes |

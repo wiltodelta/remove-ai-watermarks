@@ -86,14 +86,16 @@ def test_clean_video_profile_aliases_and_labels() -> None:
     """Clean profile names (seedance, wan21-synthid, wan21-seedance) validate and normalize."""
     from remove_ai_watermarks.cli import _video_profile_label
 
-    for name, canonical in (
-        ("seedance", "seedance-experimental"),
-        ("wan21-synthid", "wan21-synthid-experimental"),
-        ("wan21-seedance", "wan21-seedance-experimental"),
+    for legacy, canonical in (
+        ("seedance-experimental", "seedance"),
+        ("wan21-synthid-experimental", "wan21-synthid"),
+        ("wan21-seedance-experimental", "wan21-seedance"),
     ):
-        video._validate_video_profile(name, "delivery", enabled=True)
-        assert video._normalize_video_profile(name) == canonical
-        assert "experimental" not in _video_profile_label(name).lower()
+        video._validate_video_profile(canonical, "delivery", enabled=True)
+        video._validate_video_profile(legacy, "delivery", enabled=True)
+        assert video._normalize_video_profile(canonical) == canonical
+        assert video._normalize_video_profile(legacy) == canonical
+        assert "experimental" not in _video_profile_label(canonical).lower()
 
 
 def test_video_provenance_auto_trigger_respects_clean_and_ai_clips(
