@@ -19,7 +19,7 @@ The `visible` command registers these mark keys:
 | `yuanbao` | `元宝` over `AI生成` | Bottom right | Separate strict and provenance-corroborated templates cover the measured two-line rasterizations; both lines and the 2D glyph detail must match. |
 | `dola` | `Dola AI` | Bottom right | Text detector and detector-aligned wordmark footprint. |
 | `workbuddy` | `AI生成` and `WORKBUDDY>_` | Bottom right | Separate templates cover the single-line and stacked two-line layouts; corroborated by the registered Tencent WorkBuddy TC260 producer code. |
-| `samsung` | Italian or Korean Galaxy AI disclosure | Bottom left | Independently gated text layouts cover `Contenuti generati dall'AI` and `AI로 생성한 콘텐츠`; the Italian layout's lower gate needs Samsung AI-edit metadata. |
+| `samsung` | Italian, Korean, or Russian Galaxy AI disclosure | Bottom left | Independently gated text layouts cover `Contenuti generati dall'AI`, `AI로 생성한 콘텐츠`, and `Содержимое, сгенерированное ИИ`; the Italian layout's lower gate needs Samsung AI-edit metadata. |
 | `runninghub` | `RunningHub AI生成` | Top left | Strict visual and position gates. |
 | `baidu` | `百度 AI生成` | Bottom right | Detector and extended removal footprint. |
 | `liblib` | `LiblibAI` | Bottom center | Historical wordmark variant; includes a minimum image size gate. |

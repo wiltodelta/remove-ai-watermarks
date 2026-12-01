@@ -28,8 +28,8 @@ def _stamp_variant(engine, variant_index: int, *, width: int = 1280, height: int
     loc = variant.locate(clean)
     x = loc.x if config.corner in {"bl", "tl"} else loc.x + loc.w - glyph_width
     y = loc.y if config.corner in {"tl", "tr"} else loc.y + loc.h - glyph_height
-    if config.asset_name == "samsung_ko_alpha.png":
-        x += round(1.3 * glyph_height)
+    if config.corner in {"bl", "tl"}:
+        x += round(getattr(variant, "_BOX_PAD_LEFT_HEIGHT", 0.0) * glyph_height)
     marked = clean.copy()
     if config.asset_name == "microsoft_text_alpha.png":
         pad_x, pad_y = int(width * 0.012), int(width * 0.014)
@@ -49,16 +49,17 @@ def _stamp_variant(engine, variant_index: int, *, width: int = 1280, height: int
 
 
 @pytest.mark.parametrize(
-    ("engine", "asset"),
+    ("engine", "variant_index", "asset"),
     [
-        (DoubaoEngine(), "doubao_outline_alpha.png"),
-        (YuanbaoEngine(), "yuanbao_compact_alpha.png"),
-        (SamsungEngine(), "samsung_ko_alpha.png"),
-        (MicrosoftEngine(), "microsoft_text_alpha.png"),
+        (DoubaoEngine(), 0, "doubao_outline_alpha.png"),
+        (YuanbaoEngine(), 0, "yuanbao_compact_alpha.png"),
+        (SamsungEngine(), 0, "samsung_ko_alpha.png"),
+        (SamsungEngine(), 1, "samsung_ru_alpha.png"),
+        (MicrosoftEngine(), 0, "microsoft_text_alpha.png"),
     ],
 )
-def test_variant_detection_retains_winning_asset(engine, asset: str) -> None:
-    _clean, marked, _box = _stamp_variant(engine, 0)
+def test_variant_detection_retains_winning_asset(engine, variant_index: int, asset: str) -> None:
+    _clean, marked, _box = _stamp_variant(engine, variant_index)
     detection = engine.detect(marked)
     assert detection.detected
     assert detection.template_asset == asset
@@ -73,14 +74,44 @@ def test_microsoft_text_variant_masks_the_enclosing_pill() -> None:
     assert np.count_nonzero(mask[changed]) / np.count_nonzero(changed) >= 0.98
 
 
-def test_samsung_korean_variant_masks_the_leading_sparkle_area() -> None:
-    _clean, marked, (x, y, _width, height) = _stamp_variant(SamsungEngine(), 0)
+@pytest.mark.parametrize("variant_index", [0, 1])
+def test_samsung_korean_and_russian_variants_mask_the_leading_sparkle_area(variant_index: int) -> None:
+    _clean, marked, (x, y, _width, height) = _stamp_variant(SamsungEngine(), variant_index)
     detection = SamsungEngine().detect(marked)
     mask = SamsungEngine().footprint_mask(marked, detection=detection)
     assert mask is not None
     sparkle_x = x - height // 2
     sparkle_y = y + height // 2
     assert mask[sparkle_y, sparkle_x] == 255
+
+
+def test_samsung_russian_variant_detects_outlined_mark_on_bright_background_and_rejects_white_paper() -> None:
+    engine = SamsungEngine()
+    variant = engine._variants[1]
+    alpha = _text_mark_engine.load_alpha_template(variant.config.asset_name)
+    assert alpha is not None
+    width, height = 1122, 1402
+    marked = np.full((height, width, 3), (185, 205, 222), np.uint8)
+    gw = int(variant.config.alpha_width_frac * width)
+    gh = int(variant.config.alpha_height_frac * width)
+    resized = cv2.resize(alpha, (gw, gh), interpolation=cv2.INTER_LINEAR)
+    outline = cv2.morphologyEx((resized > 0.2).astype(np.uint8), cv2.MORPH_GRADIENT, np.ones((3, 3), np.uint8))
+    loc = variant.locate(marked)
+    x = loc.x + round(0.85 * gh)
+    y = loc.y + loc.h - gh - round(0.2 * gh)
+    region = marked[y : y + gh, x : x + gw].astype(np.float32)
+    region = region * (1.0 - 0.30 * resized[:, :, None]) + 210.0 * (0.30 * resized[:, :, None])
+    region = region * (1.0 - 0.35 * outline[:, :, None]) + 95.0 * (0.35 * outline[:, :, None])
+    marked[y : y + gh, x : x + gw] = np.clip(region, 0, 255).astype(np.uint8)
+
+    det = engine.detect(marked)
+    assert det.detected
+    assert det.template_asset == "samsung_ru_alpha.png"
+
+    paper = np.full((height, width, 3), 252, np.uint8)
+    ink = resized[:, :, None]
+    paper[y : y + gh, x : x + gw] = np.clip(252.0 * (1.0 - ink) + 20.0 * ink, 0, 255).astype(np.uint8)
+    assert not engine.detect(paper).detected
 
 
 def test_low_confidence_cjk_layouts_require_matching_provenance() -> None:

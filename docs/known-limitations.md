@@ -79,18 +79,18 @@ an unsupported locale, a different position, or a crop may be missed.
 
 Known examples:
 
-- The Microsoft detector covers one calibrated top-right white pill. Microsoft's
+- The Microsoft detector covers the calibrated top-right white badge and beige
+  `Made with AI` pill. Microsoft's
   [documented feature](https://support.microsoft.com/en-us/topic/include-a-watermark-when-content-from-microsoft-365-is-ai-generated-b00a656e-ae61-4692-8086-67d004421030)
-  can instead use a Copilot icon, `AI-Generated` text, or another position. A
-  beige pill with dark `Made with AI` text is also not covered by the current
-  white-pill silhouette.
+  can instead use a Copilot icon, `AI-Generated` text, or another position.
 - The generic `AI生成` template misses some dark, boxed, and longer
   `内容由AI生成` labels. Metadata may still report AI provenance; these visible
   variants need independent calibration before automatic removal. Doubao's
   bottom-right template also remains specific to its measured glyph layout,
   although it now handles marks tinted by saturated backgrounds.
 - Samsung detection is calibrated for the Italian
-  `Contenuti generati dall'AI` and Korean `AI로 생성한 콘텐츠` text variants.
+  `Contenuti generati dall'AI`, Korean `AI로 생성한 콘텐츠`, and Russian
+  `Содержимое, сгенерированное ИИ` text variants.
 - The Jimeng top-left pill has a weak visual detector and is intentionally
   subject to additional product and background checks.
 - The compact LiblibAI top-left pill is generic on its own. Automatic removal

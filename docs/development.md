@@ -66,15 +66,15 @@ neighboring OCR package to satisfy the new graph.
 
 The published extras and Dependabot configuration carry matching bounds:
 
-- Transformers stays below 5.16 while tokenizers stays on the verified 0.22
-  line. [PyPI metadata for Transformers 5.16](https://pypi.org/pypi/transformers/5.16.0/json)
-  and [5.17](https://pypi.org/pypi/transformers/5.17.0/json) requires tokenizers
-  `>=0.23.1,<0.24`, so updating Transformers alone cannot resolve. Revalidate
-  tokenizer construction and the model-loading paths before lifting both bounds.
-- Hugging Face Hub stays below 2 in every extra that names it. Diffusers 0.40
-  [requires `huggingface-hub>=1.23,<2`](https://pypi.org/pypi/diffusers/0.40.0/json);
-  a Hub-only extra must remain composable with the diffusion extra. Recheck
-  Diffusers' declared requirements before lifting the Hub bound.
+- Transformers stays below 6 while tokenizers stays on the verified `<0.24`
+  line (`0.23.x` stable resolves cleanly with Transformers `5.16+`, whereas an
+  earlier `0.23.0rc0` release candidate broke CLIP tokenizer initialization).
+  Revalidate tokenizer construction and the model-loading paths before lifting
+  major/minor bounds.
+- Hugging Face Hub stays below 3 in every extra that names it, matching
+  Diffusers `0.43+` (`huggingface-hub>=1.32.0,<3.0`) so Hub-only extras remain
+  composable with `diffusion`. Recheck Diffusers' declared requirements before
+  lifting the Hub bound.
 - C2PA requires 0.38.0 or newer and uses an explicit per-reader certificate
   profile. Its Rust SDK 0.91.0 clears the bundled EKUs when loading empty trust
   settings, which otherwise rejects the OpenAI and Microsoft signing

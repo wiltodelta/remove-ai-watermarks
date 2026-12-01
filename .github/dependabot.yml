@@ -16,10 +16,8 @@ updates:
           - "patch"
     # The `all` extra must remain jointly resolvable. PaddleX 3.7 (the OCR
     # extra) requires NumPy <2.4, mirrored by `constraint-dependencies` in
-    # pyproject.toml, and this project keeps tokenizers below 0.23 for the stable
-    # Transformers path. Keep Dependabot on the compatible lines until those
-    # constraints move. Transformers 5.16+ requires tokenizers 0.23.1+,
-    # and Diffusers requires huggingface-hub <2. Mirror the manifest bounds.
+    # pyproject.toml, while tokenizers stays below 0.24, transformers below 6,
+    # and huggingface-hub below 3 across extras. Mirror the manifest bounds.
     # PaddleX pins the contrib build; headless must match its shared cv2 files.
     # Grouped updates force one C2PA version across every platform, and
     # C2PA 0.39 breaks signature and signer validation (manifest bound <0.39).
@@ -37,13 +35,13 @@ updates:
           - ">=2.4"
       - dependency-name: "transformers"
         versions:
-          - ">=5.16"
+          - ">=6"
       - dependency-name: "huggingface-hub"
         versions:
-          - ">=2"
+          - ">=3"
       - dependency-name: "tokenizers"
         versions:
-          - ">=0.23"
+          - ">=0.24"
 
   - package-ecosystem: "github-actions"
     directory: "/"

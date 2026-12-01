@@ -41,6 +41,11 @@ def centered_lines(
     return result
 
 
+def _trim_glyphs(sil: np.ndarray) -> np.ndarray:
+    ys, xs = np.where(sil > 0)
+    return sil[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1] if xs.size else sil
+
+
 def silhouettes() -> dict[str, np.ndarray]:
     return {
         "workbuddy_alpha.png": centered_lines("AI生成", "WORKBUDDY>_", top_scale=1.0, bottom_height=0.45),
@@ -49,6 +54,13 @@ def silhouettes() -> dict[str, np.ndarray]:
         "doubao_outline_alpha.png": render("豆包AI生成", opts=CJK),
         "samsung_ko_alpha.png": render(
             "AI로 생성한 콘텐츠", opts={"font": "/System/Library/Fonts/AppleSDGothicNeo.ttc"}
+        ),
+        "samsung_ru_alpha.png": _trim_glyphs(
+            render(
+                "Содержимое, сгенерированное ИИ",
+                width=800,
+                opts={"font": "/System/Library/Fonts/HelveticaNeue.ttc"},
+            )
         ),
         "microsoft_text_alpha.png": render(
             "Made with AI", opts={"font": "/System/Library/Fonts/Supplemental/Arial.ttf"}

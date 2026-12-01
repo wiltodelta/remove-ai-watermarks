@@ -3851,6 +3851,15 @@ class TestYouTubeReencodedSamples:
             ),
             ({"c2pa_manifest": "store", "issuer": "xAI Grok Imagine"}, True),
             ({"c2pa_manifest": "store", "claim_generator": "Grok Imagine"}, True),
+            ({"c2pa_manifest": "store", "claim_generator": "CapCut/8.4.0 c2pa-rs/0.36.0"}, False),
+            (
+                {
+                    "c2pa_manifest": "store",
+                    "claim_generator": "CapCut/8.4.0",
+                    "source_type": "trainedAlgorithmicMedia",
+                },
+                True,
+            ),
             ({"c2pa_manifest": "store", "aigc_label": "China AIGC label (TC260)"}, True),
         ],
     )
@@ -3858,6 +3867,15 @@ class TestYouTubeReencodedSamples:
         from remove_ai_watermarks.video import _video_markers_claim_ai
 
         assert _video_markers_claim_ai(markers) is expected
+
+    def test_capcut_non_ai_c2pa_signer_does_not_trigger_seedance_regeneration(self) -> None:
+        from remove_ai_watermarks.video import video_invisible_target_cohort
+
+        neutral_capcut = {"c2pa_manifest": "store", "claim_generator": "CapCut/8.4.0 c2pa-rs/0.36.0"}
+        ai_capcut = {**neutral_capcut, "source_type": "trainedAlgorithmicMedia"}
+
+        assert video_invisible_target_cohort(neutral_capcut) is None
+        assert video_invisible_target_cohort(ai_capcut) == "seedance"
 
 
 class TestSignalDiscovery20261027VideoGaps:

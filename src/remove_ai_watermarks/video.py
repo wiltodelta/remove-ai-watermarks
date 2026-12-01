@@ -20,6 +20,7 @@ from remove_ai_watermarks._internal.constants import (
     VIDEO_EXTENSIONS,
     VIDEO_INVISIBLE_PROFILES,
     VIDEO_PROFILE_ALIASES,
+    VIDEO_VISIBLE_MARKS,
     WAN_EXPERIMENTAL_PROFILES,
     WAN_PROFILES,
     VideoInvisibleProfile,
@@ -49,33 +50,9 @@ if TYPE_CHECKING:
     from remove_ai_watermarks.video_visible import VideoScan
     from remove_ai_watermarks.video_wan import VideoWanRuntime
 
-# Re-exported from _internal.constants for callers importing VIDEO_EXTENSIONS from video.
+# Re-exported from _internal.constants for callers importing VIDEO_EXTENSIONS or VIDEO_VISIBLE_MARKS from video.
 _VIDEO_EXTENSIONS_EXPORT: frozenset[str] = VIDEO_EXTENSIONS
-VIDEO_VISIBLE_MARKS = (
-    "sora",
-    "veo",
-    "dreamina",
-    "jimeng",
-    "jimeng_pill",
-    "seedance",
-    "doubao",
-    "dola",
-    "hailuo",
-    "vidu",
-    "wan",
-    "qwen",
-    "yuanbao",
-    "baidu",
-    "runninghub",
-    "microsoft",
-    "pixverse",
-    "luma",
-    "heygen",
-    "sync_labs",
-    "tiktok_ai",
-    "generic_ai_label",
-    "kling",
-)
+_VIDEO_VISIBLE_MARKS_EXPORT: tuple[str, ...] = VIDEO_VISIBLE_MARKS
 _EXPECTED_VIDEO_MARKS = f"{', '.join(('auto', *VIDEO_VISIBLE_MARKS[:-1]))}, or {VIDEO_VISIBLE_MARKS[-1]}"
 _NON_GOOGLE_GENERATOR_MARKS: frozenset[str] = frozenset(VIDEO_VISIBLE_MARKS) - {"veo", "generic_ai_label", "tiktok_ai"}
 _ISOBMFF_VIDEO_EXTENSIONS: frozenset[str] = ISOBMFF_VIDEO_EXTENSIONS

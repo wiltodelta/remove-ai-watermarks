@@ -68,8 +68,8 @@ dependencies = [
 [project.optional-dependencies]
 text = [
     "torch>=2.0.0",
-    "transformers>=5,<5.16",
-    "tokenizers>=0.22,<0.23",
+    "transformers>=5,<6",
+    "tokenizers>=0.22,<0.24",
     # Thresholds are evaluated against this packaged language model.
     "py3langid==0.4.0",
 ]
@@ -114,13 +114,13 @@ audio = [
 audio-detect = [
     "remove-ai-watermarks[audio]",
     "audioseal==0.2.1",
-    "huggingface-hub>=0.20.0,<2",
+    "huggingface-hub>=0.20.0,<3",
 ]
 # Compatible public WavMark decoding, separate from production provider claims.
 audio-wavmark = [
     "remove-ai-watermarks[audio]",
     "wavmark==0.0.3",
-    "huggingface-hub>=0.20.0,<2",
+    "huggingface-hub>=0.20.0,<3",
 ]
 # Public Perth v1; validated model modules load without the legacy package initializer.
 audio-perth = [
@@ -137,15 +137,15 @@ audio-silentcipher = [
     "remove-ai-watermarks[audio]",
     "torch>=2.6",
     "librosa>=0.10",
-    "huggingface-hub>=0.20.0,<2",
+    "huggingface-hub>=0.20.0,<3",
 ]
 # Optional neural codec resynthesis, separate from compatible watermark decoders.
 audio-codec = [
     "remove-ai-watermarks[audio]",
     "torch>=2.0.0",
-    "transformers>=5,<5.16",
+    "transformers>=5,<6",
     "safetensors",
-    "huggingface-hub>=0.20.0,<2",
+    "huggingface-hub>=0.20.0,<3",
 ]
 # Open DWT-DCT watermarks used by Stable Diffusion / SDXL / FLUX. The in-tree
 # decoder avoids the upstream invisible-watermark package's mandatory torch and
@@ -162,19 +162,14 @@ diffusion = [
     # CPU and MPS when the selected Torch stack supports the host platform.
     "torch>=2.0.0",
     "diffusers>=0.38.0",
-    # diffusers 0.38's auto-pipeline registry imports ``Qwen3VLForConditional
+    # diffusers 0.38+ auto-pipeline registry imports ``Qwen3VLForConditional
     # Generation`` (its ``nucleusmoe_image`` pipeline), which only exists in
     # transformers 5.x -- so ``from diffusers import AutoPipelineForImage2Image``
-    # fails on transformers 4.x. The real SDXL-loading break was NOT transformers
-    # 5.x but the tokenizers *release candidate* (0.23.0rc0) that the global
-    # ``prerelease = "allow"`` drags in: its CLIP tokenizer raises
-    # ``RobertaProcessing.__new__() got an unexpected keyword argument 'cls'``.
-    # Cap tokenizers to the verified stable 0.22 line so the rc is excluded
-    # while SDXL still loads.
-    # Transformers 5.16+ requires tokenizers 0.23.1+, outside the verified
-    # stable tokenizer line below. Keep the published extras jointly resolvable.
-    "transformers>=5,<5.16",
-    "tokenizers>=0.22,<0.23",
+    # fails on transformers 4.x. Earlier 0.23.0rc0 tokenizers broke CLIP
+    # loading, while stable tokenizers 0.23.x resolves cleanly with
+    # transformers 5.16+. Keep major/minor upper bounds explicit across extras.
+    "transformers>=5,<6",
+    "tokenizers>=0.22,<0.24",
     "accelerate>=0.25.0",
     "safetensors",
     # Wan 2.1 3D video diffusion uses UMT5 (SentencePiece) and ftfy normalization.
@@ -205,7 +200,7 @@ text-restoration = [
 # Draft-only OCR proposals for verified-text manifests. CPU, no torch:
 # PaddleOCR detection plus three script-chosen recognition engines. The models
 # download on first use and are cached by huggingface_hub; never bundled.
-# Keep every Hub extra below 2 so it remains composable with Diffusers (<2).
+# Keep every Hub extra below 3 so it remains composable with Diffusers (<3).
 # PaddleX, under PaddleOCR, pins opencv-contrib-python==4.10.0.84, which installs
 # into the same cv2 package as opencv-python-headless; mixed versions leave cv2
 # unimportable, so this extra holds headless at the same version.
@@ -213,7 +208,7 @@ text-draft = [
     "paddleocr>=3.3.3",
     "paddlepaddle>=3.0.0",
     "opencv-python-headless==4.10.0.84",
-    "huggingface-hub>=0.20.0,<2",
+    "huggingface-hub>=0.20.0,<3",
 ]
 # Adobe TrustMark decoder -- the open, keyless watermark behind Adobe Durable
 # Content Credentials (soft-binding alg ``com.adobe.trustmark.P``). Optional
@@ -229,7 +224,7 @@ trustmark = [
 # a SynthID detector. Weights download on first use.
 source-classify = [
     "remove-ai-watermarks[pixels]",
-    "huggingface-hub>=0.20.0,<2",
+    "huggingface-hub>=0.20.0,<3",
     "onnxruntime>=1.24.0",
 ]
 # Universal region eraser backend -- big-LaMa via onnxruntime (Carve/LaMa-ONNX,
@@ -239,7 +234,7 @@ source-classify = [
 lama = [
     "remove-ai-watermarks[visible]",
     "onnxruntime>=1.24.0",
-    "huggingface-hub>=0.20.0,<2",
+    "huggingface-hub>=0.20.0,<3",
 ]
 # Lightweight inpaint backend -- MI-GAN via onnxruntime (andraniksargsyan/migan,
 # MIT). CPU, no torch. Model (~28 MB) downloaded on first use and cached by
@@ -249,7 +244,7 @@ lama = [
 migan = [
     "remove-ai-watermarks[visible]",
     "onnxruntime>=1.24.0",
-    "huggingface-hub>=0.20.0,<2",
+    "huggingface-hub>=0.20.0,<3",
 ]
 dev = [
     "remove-ai-watermarks[video]",
@@ -262,7 +257,7 @@ dev = [
     # Runtime detector and controlled AudioSeal fixture generation share the
     # same pinned model seam. The generator remains a development helper.
     "remove-ai-watermarks[audio-detect]",
-    "huggingface-hub>=0.20.0,<2",
+    "huggingface-hub>=0.20.0,<3",
     # Direct Microsoft Content Provenance API transport. The adapter uses an
     # Azure CLI Entra token and ignores process proxy settings.
     "httpx>=0.28,<1",

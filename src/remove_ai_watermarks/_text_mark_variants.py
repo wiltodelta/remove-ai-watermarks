@@ -139,6 +139,8 @@ def _box_footprint(
     detection: TextMarkDetection | None,
     pad_left_height: float,
     pad_right_height: float,
+    pad_y: int = 0,
+    default_dilate: int = 2,
 ) -> NDArray[Any] | None:
     """Mask the full winning text rectangle for outlined or stacked layouts."""
     if image is None or image.size == 0 or force:
@@ -158,15 +160,15 @@ def _box_footprint(
     x0, y0, x1, y1 = det.match_box
     extra_left = round((y1 - y0 + 1) * pad_left_height)
     extra_right = round((y1 - y0 + 1) * pad_right_height)
-    pad = 2 if dilate is None else max(0, dilate)
+    pad = default_dilate if dilate is None else max(0, dilate)
     return region_eraser.boxes_to_mask(
         image.shape[:2],
         [
             (
-                loc.x + x0 - extra_left,
-                loc.y + y0,
-                x1 - x0 + 1 + extra_left + extra_right,
-                y1 - y0 + 1,
+                max(0, loc.x + x0 - extra_left),
+                max(0, loc.y + y0 - pad_y),
+                x1 - x0 + 1 + extra_left + extra_right + pad_y,
+                y1 - y0 + 1 + 2 * pad_y,
             )
         ],
         dilate=pad,
@@ -178,6 +180,8 @@ class BoxTextMarkEngine(GlyphTextMarkEngine):
 
     _BOX_PAD_LEFT_HEIGHT = 0.0
     _BOX_PAD_RIGHT_HEIGHT = 0.0
+    _BOX_PAD_Y = 0
+    _BOX_DEFAULT_DILATE = 2
 
     def footprint_mask(
         self,
@@ -195,6 +199,8 @@ class BoxTextMarkEngine(GlyphTextMarkEngine):
             detection=detection,
             pad_left_height=self._BOX_PAD_LEFT_HEIGHT,
             pad_right_height=self._BOX_PAD_RIGHT_HEIGHT,
+            pad_y=self._BOX_PAD_Y,
+            default_dilate=self._BOX_DEFAULT_DILATE,
         )
 
 

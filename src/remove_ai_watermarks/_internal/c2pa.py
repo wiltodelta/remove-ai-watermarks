@@ -21,6 +21,7 @@ from remove_ai_watermarks._internal.constants import (
     C2PA_CLAIM_GENERATOR_PLATFORMS,
     C2PA_IDENTITY_AI_ORGS,
     C2PA_ISSUERS,
+    C2PA_NON_AI_SIGNER_LABELS,
     C2PA_SIGNATURES,
     C2PA_SOFT_BINDING_REGISTRY,
     C2PA_SOFT_BINDINGS,
@@ -1175,11 +1176,19 @@ C2PA_STRUCTURAL_MARKERS: frozenset[str] = frozenset(
 )
 
 
+def _claim_generator_asserts_ai(value: str) -> bool:
+    if not value:
+        return False
+    platform = claim_generator_platform(value)
+    if platform is not None and platform not in C2PA_NON_AI_SIGNER_LABELS:
+        return True
+    return _first_word_match(value, C2PA_AI_TOOLS) is not None
+
+
 def markers_claim_ai(markers: dict[str, str]) -> bool:
     """Return whether container metadata asserts AI origin rather than neutral C2PA transport."""
     if not markers:
         return False
-    from remove_ai_watermarks._internal.constants import C2PA_AI_TOOLS, C2PA_IDENTITY_AI_ORGS
 
     source_type = markers.get("source_type", "")
     if any(key not in C2PA_STRUCTURAL_MARKERS and key != "source_type" for key in markers):
@@ -1193,7 +1202,6 @@ def markers_claim_ai(markers: dict[str, str]) -> bool:
         return True
     issuer = markers.get("issuer", "")
     return any(org in issuer for org in C2PA_IDENTITY_AI_ORGS) or any(
-        bool(value)
-        and (claim_generator_platform(value) is not None or bool(registry_word_matches(value, C2PA_AI_TOOLS)))
-        for value in (markers.get("claim_generator", ""), markers.get("ai_tool", ""))
+        _claim_generator_asserts_ai(value)
+        for value in dict.fromkeys((markers.get("claim_generator", ""), markers.get("ai_tool", "")))
     )

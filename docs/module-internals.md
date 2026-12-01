@@ -2255,7 +2255,9 @@ threshold separates sharp nominal-corner texture matches from genuine weak
 sparkles, so `identify` passes `_collect_visible_signals` the first non-Google
 AI vendor from the trusted vendor claims (C2PA only when verified) and drops a
 sparkle on such an image with `_SPARKLE_VETOED_CAVEAT`. Google provenance never
-vetoes. The removal arbitration does not see these claims.
+vetoes. File-backed visible removal (`visible`, `all`, `batch`) applies the same
+trusted non-Google AI vendor veto before removing a sparkle; bare array inputs
+have no container metadata and cannot apply it.
 
 When `trust_provenance=False` and fused confidence sits below `_SPARKLE_FP_CONF`
 (`0.65`), `_apply_false_positive_gate` also checks corner placement against the
@@ -2417,12 +2419,12 @@ with large triangular wedges. The aligned sparse mask keeps both frame edges
 untouched and still clears the detector. `force` cannot align a missing detection,
 so it retains the shared geometry-box fallback.
 
-The added outlined Doubao, stacked Yuanbao, Dola, WorkBuddy, Korean Samsung, and
-beige Microsoft layouts use solid detector-aligned footprints where a sparse
-synthetic glyph mask left visible outlines, sparkles, capsules, or shadows in
-rendered removal checks. Each layout keeps its own detection threshold and mask
-geometry; selecting one does not replace the calibrated behavior of the older
-layout under the same registry key.
+The added outlined Doubao, stacked Yuanbao, Dola, WorkBuddy, Korean and Russian
+Samsung, and beige Microsoft layouts use solid detector-aligned footprints where
+a sparse synthetic glyph mask left visible outlines, sparkles, capsules, or
+shadows in rendered removal checks. Each layout keeps its own detection threshold
+and mask geometry; selecting one does not replace the calibrated behavior of the
+older layout under the same registry key.
 
 Doubao keeps the original low-saturation scan for pale corners. When enough of
 its corner is strongly colored and that scan falls below the strict gate, a
@@ -2454,6 +2456,10 @@ retaining 305/421 nominal constructed marks; `PROVENANCE_NCC_FACTOR` is `0.40 / 
 (never relaxing to 0.28, which admitted 14/421 clean controls without recovering any
 real positive). The Korean `samsung_ko_alpha.png` variant explicitly pins
 `provenance_ncc_factor=1.0` so its 0.46 gate is not lowered by `replace(_CONFIG, ...)`.
+The Russian `samsung_ru_alpha.png` variant (`_RussianSamsungEngine`) correlates
+clamped horizontal Sobel `|dx|` within a bottom-left horizontal anchor at gate
+0.32 (`provenance_ncc_factor=1.0`), separating pale-background outlined exports
+from unmarked controls while rejecting dark-ink captions on white paper.
 The exact `(1.0,)` rung on the Italian wordmark matches the measured width at both
 1086 and 2958 pixels and avoids giving clean corners extra scale trials.
 On the original 421 clean backgrounds, nominal constructed detection rose from 81/421

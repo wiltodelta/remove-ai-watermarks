@@ -35,6 +35,7 @@ from remove_ai_watermarks._internal.constants import (
     VIDEO_MESSAGE_DEVICES,
     VIDEO_MESSAGE_METHODS,
     VIDEO_MESSAGE_SCHEMES,
+    VIDEO_VISIBLE_MARKS,
     AllPreset,
     AudioDevice,
     AudioMethod,
@@ -52,7 +53,6 @@ from remove_ai_watermarks._internal.watermark_profiles import (
     strength_default_help,
     vendor_for_strength,
 )
-from remove_ai_watermarks.video import VIDEO_VISIBLE_MARKS
 from remove_ai_watermarks.video_synthid import DEFAULT_VIDEO_SYNTHID_NOISE_STD
 
 if TYPE_CHECKING:

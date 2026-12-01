@@ -1,9 +1,10 @@
 """Samsung Galaxy AI visible watermark detector/localizer.
 
-Samsung's on-device Generative AI photo edits burn a visible "✦ Contenuti generati
-dall'AI" wordmark into the bottom-LEFT corner (the Italian locale variant calibrated
-here; the string is locale-specific -- DETECTION only matches this locale's silhouette,
-so other locales are not yet detected, though the fill mask itself is locale-agnostic).
+Samsung's on-device Generative AI photo edits burn a visible localized wordmark
+into the bottom-LEFT corner (calibrated here for Italian ``✦ Contenuti generati
+dall'AI``, Korean ``✦ AI로 생성한 콘텐츠``, and Russian ``✦ Содержимое,
+сгенерированное ИИ``; other locales are not yet detected, though the fill mask
+itself is locale-agnostic).
 It is a faint, near-white semi-transparent overlay, the same overlay class as the
 Doubao/Jimeng marks but bottom-left.
 
@@ -28,9 +29,12 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+import cv2
+import numpy as np
+
 from remove_ai_watermarks import _text_mark_engine, image_io
-from remove_ai_watermarks._text_mark_engine import TextMarkConfig, TextMarkDetection
-from remove_ai_watermarks._text_mark_variants import GlyphTextMarkEngine, TextMarkVariantsMixin
+from remove_ai_watermarks._text_mark_engine import TextMarkConfig, TextMarkDetection, TextMarkLocation
+from remove_ai_watermarks._text_mark_variants import BoxTextMarkEngine, TextMarkVariantsMixin
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -115,13 +119,110 @@ def _template_match_score(box_mask: NDArray[Any], scale_base: int) -> float:
     return _text_mark_engine.template_match_score(box_mask, scale_base, _CONFIG)
 
 
+_RU_DX_CACHE: dict[str, NDArray[Any]] = {}
+
+
+class _KoreanSamsungEngine(BoxTextMarkEngine):
+    _BOX_PAD_LEFT_HEIGHT = 1.3
+    _BOX_DEFAULT_DILATE = _FOOTPRINT_DILATE
+
+
+class _RussianSamsungEngine(BoxTextMarkEngine):
+    """Horizontal-stroke-gradient detector for Russian Samsung One UI exports.
+
+    On pale wood or cream backgrounds whose luminance matches Samsung's light-gray
+    glyph fill, local-luma residual loses the glyph interior and broad wood-grain
+    gradients swamp the thin dark border. Correlating horizontal Sobel ``|dx|``
+    isolates the 30-character Cyrillic vertical stem sequence regardless of whether
+    the glyph interior is brighter or equal to the background, while ignoring
+    horizontal card/UI borders. Opaque dark-ink captions on white paper are
+    rejected directly because Samsung's translucent overlay never reaches dark ink.
+    """
+
+    _ANCHOR_MIN_LEFT = 0.018
+    _ANCHOR_MAX_LEFT = 0.036
+    _BOX_PAD_LEFT_HEIGHT = 1.5
+    _BOX_PAD_Y = 2
+    _BOX_DEFAULT_DILATE = 2
+
+    def _dx_template(self) -> NDArray[Any] | None:
+        asset = self.config.asset_name
+        cached = _RU_DX_CACHE.get(asset)
+        if cached is not None:
+            return cached
+        alpha = _text_mark_engine.load_alpha_template(asset)
+        if alpha is None:
+            return None
+        dx = np.abs(cv2.Sobel(alpha * 255.0, cv2.CV_32F, 1, 0, ksize=3))
+        peak = float(dx.max())
+        if peak <= 1e-6:
+            return None
+        _RU_DX_CACHE[asset] = (dx / peak * 255.0).astype(np.uint8)
+        return _RU_DX_CACHE[asset]
+
+    def _detect_response(
+        self,
+        image: NDArray[Any],
+        loc: TextMarkLocation,
+        *,
+        _fields: tuple[NDArray[Any], NDArray[Any], NDArray[Any]] | None = None,
+    ) -> NDArray[Any] | None:
+        _x, _y, bw, bh = loc.bbox
+        if bh < 12 or bw < 32:
+            return None
+        luma, sat, _ = self._roi_fields(image, loc) if _fields is None else _fields
+        dx = np.abs(cv2.Sobel(luma, cv2.CV_32F, 1, 0, ksize=3)) * (sat < self.config.max_saturation)
+        cap = max(12.0, float(np.percentile(dx, 95)))
+        return (np.minimum(dx, cap) / cap * 255.0).astype(np.uint8)
+
+    def _ladder_best(
+        self,
+        image: NDArray[Any],
+        loc: TextMarkLocation,
+        *,
+        response: NDArray[Any] | None = None,
+    ) -> tuple[float, tuple[int, int, int, int] | None]:
+        resp = self._detect_response(image, loc) if response is None else response
+        tpl_base = self._dx_template()
+        if resp is None or tpl_base is None:
+            return 0.0, None
+        base = self.scale_base(image)
+        x_lo = max(0, round(self._ANCHOR_MIN_LEFT * base))
+        best_score = 0.0
+        best_box: tuple[int, int, int, int] | None = None
+        for scale in self.config.ladder:
+            gw = max(self.config.min_gw, int(self.config.alpha_width_frac * base * scale))
+            gh = max(8, int(self.config.alpha_height_frac * base * scale))
+            if gw >= resp.shape[1] or gh >= resp.shape[0]:
+                continue
+            tpl = cv2.resize(tpl_base, (gw, gh), interpolation=cv2.INTER_AREA)
+            scores = cv2.matchTemplate(resp, tpl, cv2.TM_CCOEFF_NORMED)
+            x_hi = min(scores.shape[1] - 1, round(self._ANCHOR_MAX_LEFT * base))
+            if x_lo > x_hi:
+                continue
+            _, val, _, pt = cv2.minMaxLoc(scores[:, x_lo : x_hi + 1])
+            if val > best_score:
+                mx, my = x_lo + int(pt[0]), int(pt[1])
+                patch_bgr = image_io.to_bgr(image[loc.y + my : loc.y + my + gh, loc.x + mx : loc.x + mx + gw])
+                patch_sum = np.sum(patch_bgr, axis=2, dtype=np.uint16)
+                if (
+                    patch_sum.size > 0
+                    and np.count_nonzero(patch_sum > 705) > 0.55 * patch_sum.size
+                    and int(np.sort(patch_sum, axis=None)[int(0.05 * patch_sum.size)]) < 330
+                ):
+                    continue
+                best_score = float(val)
+                best_box = (mx, my, mx + gw - 1, my + gh - 1)
+        return best_score, best_box
+
+
 class SamsungEngine(TextMarkVariantsMixin):
     """Detect/localize the visible Samsung Galaxy AI text mark (locate -> mask; mask feeds the fill)."""
 
     def __init__(self) -> None:
         super().__init__(_CONFIG)
         self._variants = (
-            GlyphTextMarkEngine(
+            _KoreanSamsungEngine(
                 replace(
                     _CONFIG,
                     asset_name="samsung_ko_alpha.png",
@@ -133,6 +234,23 @@ class SamsungEngine(TextMarkVariantsMixin):
                     max_saturation=255,
                     detect_frontend="contrast",
                     detect_ncc_threshold=0.46,
+                    provenance_ncc_factor=1.0,
+                )
+            ),
+            _RussianSamsungEngine(
+                replace(
+                    _CONFIG,
+                    asset_name="samsung_ru_alpha.png",
+                    margin_x_frac=0.018,
+                    margin_bottom_frac=0.008,
+                    width_frac=0.470,
+                    height_frac=0.042,
+                    alpha_width_frac=0.412,
+                    alpha_height_frac=0.024,
+                    ladder=(0.96, 1.0, 1.04),
+                    max_saturation=80,
+                    detect_frontend="contrast",
+                    detect_ncc_threshold=0.32,
                     provenance_ncc_factor=1.0,
                 )
             ),
@@ -160,25 +278,9 @@ class SamsungEngine(TextMarkVariantsMixin):
         image = image_io.to_bgr(image)
         det = detection if detection is not None else self.detect(image)
         engine = self.variant_engine(det)
+        if engine is not self:
+            return super().footprint_mask(image, force=False, dilate=dilate, detection=det)
         radius = _FOOTPRINT_DILATE if dilate is None else max(0, dilate)
-        if engine is not self and det.detected and det.match_box is not None:
-            from remove_ai_watermarks import region_eraser
-
-            x0, y0, x1, y1 = det.match_box
-            loc = engine.locate(image)
-            glyph_height = y1 - y0 + 1
-            return region_eraser.boxes_to_mask(
-                image.shape[:2],
-                [
-                    (
-                        max(0, loc.x + x0 - round(1.3 * glyph_height)),
-                        loc.y + y0,
-                        x1 - x0 + 1 + round(1.3 * glyph_height),
-                        glyph_height,
-                    )
-                ],
-                dilate=radius,
-            )
         alpha = _text_mark_engine.load_alpha_template(engine.config.asset_name)
         if alpha is not None:
             aligned = engine._aligned_alpha_mask(

@@ -71,6 +71,31 @@ VideoInvisibleProfile = Literal[
     "wan21-seedance-experimental",
 ]
 VIDEO_INVISIBLE_PROFILES: tuple[str, ...] = ("auto", "synthid", "seedance", *WAN_PROFILES)
+VIDEO_VISIBLE_MARKS: tuple[str, ...] = (
+    "sora",
+    "veo",
+    "dreamina",
+    "jimeng",
+    "jimeng_pill",
+    "seedance",
+    "doubao",
+    "dola",
+    "hailuo",
+    "vidu",
+    "wan",
+    "qwen",
+    "yuanbao",
+    "baidu",
+    "runninghub",
+    "microsoft",
+    "pixverse",
+    "luma",
+    "heygen",
+    "sync_labs",
+    "tiktok_ai",
+    "generic_ai_label",
+    "kling",
+)
 VIDEO_PROFILE_ALIASES: dict[str, str] = {
     "seedance-experimental": "seedance",
     "wan21-synthid-experimental": "wan21-synthid",
@@ -332,6 +357,9 @@ C2PA_CLAIM_GENERATOR_PLATFORMS: tuple[tuple[str, str], ...] = (
     ("ks-c2pa-service", "Kuaishou Kling AI"),
     ("pruna ai", "Pruna AI"),
     ("capcut", "CapCut (C2PA signer)"),
+)
+C2PA_NON_AI_SIGNER_LABELS: frozenset[str] = frozenset(
+    {*(label for _, label in C2PA_SIGNER_PLATFORMS), "CapCut (C2PA signer)"}
 )
 
 C2PA_AI_TOOLS = {

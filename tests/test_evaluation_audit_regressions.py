@@ -44,6 +44,98 @@ def test_smoke_rejects_unexpected_process_outcomes(monkeypatch, tmp_path, code):
     assert smoke.Runner(tmp_path).run("visible", ["visible", "input.png"], expect_exit=(0, 2)).status == "FAIL"
 
 
+def test_media_smoke_uses_resolved_ffmpeg_for_fixtures(monkeypatch, tmp_path):
+    import smoke_matrix as smoke
+
+    from remove_ai_watermarks import video_tools
+
+    ffmpeg = str(tmp_path / "bundled tools" / "ffmpeg")
+    synthesized = []
+
+    def fake_subprocess_run(command, **kwargs):
+        output = Path(command[-1])
+        if command[0] == ffmpeg:
+            synthesized.append(output.name)
+            output.write_bytes(b"media")
+        return subprocess.CompletedProcess(command, 0, stdout="{}", stderr="")
+
+    def fake_runner_run(self, name, args, *, expect_exit=0, timeout=180):
+        acceptable = (expect_exit,) if isinstance(expect_exit, int) else expect_exit
+        if "-o" in args and 0 in acceptable:
+            Path(args[args.index("-o") + 1]).write_bytes(b"cleaned")
+        res = smoke.Result(name, "pass")
+        self.results.append(res)
+        return res
+
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(video_tools, "find_video_tool", lambda name: ffmpeg if name == "ffmpeg" else None)
+    monkeypatch.setattr(smoke.subprocess, "run", fake_subprocess_run)
+    monkeypatch.setattr(smoke.Runner, "run", fake_runner_run)
+
+    runner = smoke.Runner(tmp_path)
+    smoke._media_rows(runner, tmp_path)
+
+    assert "media.mp4" in synthesized
+    assert "media.mp3" in synthesized
+    assert not [r for r in runner.results if r.status == "FAIL"]
+
+
+def test_media_smoke_skips_when_ffmpeg_is_unavailable(monkeypatch, tmp_path):
+    import smoke_matrix as smoke
+
+    from remove_ai_watermarks import video_tools
+
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(video_tools, "find_video_tool", lambda name: None)
+    runner = smoke.Runner(tmp_path)
+    smoke._ffmpeg_media_rows(runner, tmp_path)
+
+    (result,) = runner.results
+    assert result.status == "skip"
+    assert "remove-ai-watermarks[video]" in result.detail
+
+
+def test_media_smoke_reports_bundle_initialization_failure(monkeypatch, tmp_path):
+    import smoke_matrix as smoke
+
+    from remove_ai_watermarks import video_tools
+
+    def fail(name):
+        raise RuntimeError("could not initialize bundled FFmpeg")
+
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(video_tools, "find_video_tool", fail)
+    runner = smoke.Runner(tmp_path)
+    smoke._ffmpeg_media_rows(runner, tmp_path)
+
+    (result,) = runner.results
+    assert result.status == "FAIL"
+    assert "could not initialize bundled FFmpeg" in result.detail
+
+
+def test_media_smoke_fails_when_resolved_ffmpeg_cannot_generate_fixture(monkeypatch, tmp_path):
+    import smoke_matrix as smoke
+
+    from remove_ai_watermarks import video_tools
+
+    ffmpeg = str(tmp_path / "bundled" / "ffmpeg")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(video_tools, "find_video_tool", lambda name: ffmpeg if name == "ffmpeg" else None)
+    monkeypatch.setattr(
+        smoke.subprocess,
+        "run",
+        lambda command, **kwargs: subprocess.CompletedProcess(command, 1, stdout="", stderr="encoder missing"),
+    )
+    runner = smoke.Runner(tmp_path)
+    smoke._ffmpeg_media_rows(runner, tmp_path)
+
+    statuses = {r.name: (r.status, r.detail) for r in runner.results}
+    assert statuses["mp4 fixture synthesis"][0] == "FAIL"
+    assert "encoder missing" in statuses["mp4 fixture synthesis"][1]
+    assert statuses["mp3 fixture synthesis"][0] == "FAIL"
+    assert not [r for r in runner.results if r.status == "skip"]
+
+
 @pytest.mark.parametrize("code", [-11, 127, 137])
 def test_robustness_rejects_abnormal_exit_without_text(monkeypatch, code):
     import robustness_suite as robustness
