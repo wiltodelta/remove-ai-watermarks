@@ -47,6 +47,11 @@ class WavMarkReading:
     def detected(self) -> bool:
         return self.payload is not None
 
+    @property
+    def assessable(self) -> bool:
+        """Every reading of this receiver is evidence, positive or negative."""
+        return True
+
 
 @dataclass(frozen=True)
 class WavMarkSignatureReading:
@@ -63,6 +68,11 @@ class WavMarkSignatureReading:
     def detected(self) -> bool:
         """Apply the fixed, multiple-comparison-corrected signature criterion."""
         return self.adjusted_binomial_tail < SIGNATURE_TAIL_THRESHOLD
+
+    @property
+    def assessable(self) -> bool:
+        """Every reading of this receiver is evidence, positive or negative."""
+        return True
 
 
 def import_failure() -> Exception | None:

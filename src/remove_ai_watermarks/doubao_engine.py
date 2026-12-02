@@ -79,7 +79,9 @@ _ALPHA_WIDTH_FRAC = 0.1636  # asset width / image width -- sizes the detection s
 _ALPHA_HEIGHT_FRAC = 0.0405
 
 # The captured alpha is also the removal footprint after the detector aligns it.
-# Keep faint anti-aliased edges, then grow by one pixel so cv2 does not leave a halo.
+# Keep faint anti-aliased edges, then grow by at least one pixel, or by
+# ``ALIGNED_ALPHA_HALO_FRAC`` of the glyph height on large renders, so neither cv2
+# nor a learned inpainter is left a halo ring to redraw as glyph outlines.
 # A solid enclosing rectangle is unsafe here: the mark sits close to two frame edges,
 # and a textured branch in the canonical sample made the thresholded response reach
 # both edges before OpenCV inpainted the whole block into triangular wedges.
@@ -241,16 +243,30 @@ class DoubaoEngine(TextMarkVariantsMixin):
         if alpha is None:
             return super().footprint_mask(image, force=False, dilate=dilate, detection=det)
 
-        radius = _FOOTPRINT_DILATE if dilate is None else max(0, dilate)
         base_mask = engine._aligned_alpha_mask(
             image,
             det,
             alpha,
             alpha_floor=_FOOTPRINT_ALPHA_FLOOR,
-            dilate=radius,
+            dilate=_FOOTPRINT_DILATE if dilate is None else dilate,
         )
         if dilate is not None or base_mask is None:
             return base_mask
+        loc = engine.locate(image)
+        mx0, my0, mx1, my1 = det.match_box
+
+        def with_halo(compact: NDArray[Any]) -> NDArray[Any]:
+            # Square dilations compose, so growing the compact footprint by the
+            # difference inside the same corner box equals aligning it at the
+            # default halo radius.
+            glyph_h = min(loc.h - 1, my1) - max(0, my0) + 1
+            extra = _text_mark_engine.aligned_halo_radius(glyph_h, _FOOTPRINT_DILATE) - _FOOTPRINT_DILATE
+            if extra <= 0:
+                return compact
+            grown = compact.copy()
+            corner = grown[loc.y : loc.y + loc.h, loc.x : loc.x + loc.w]
+            corner[:] = cv2.dilate(corner, np.ones((2 * extra + 1, 2 * extra + 1), np.uint8))
+            return grown
 
         # Some single-line Doubao exports render a dark border stroke around the
         # standard ``豆包AI生成`` glyphs over light backgrounds. A 1-px dilation masks
@@ -258,9 +274,9 @@ class DoubaoEngine(TextMarkVariantsMixin):
         # bounded corner slice around the aligned match box: when the immediate 4-px
         # stroke ring dips substantially darker than the surrounding outer ring,
         # grow the aligned alpha mask across the dark stroke while leaving
-        # un-outlined white marks at their 1-px footprint.
-        loc = engine.locate(image)
-        mx0, my0, mx1, my1 = det.match_box
+        # un-outlined white marks at their size-relative halo footprint. The ring is
+        # measured around the compact 1-px footprint so the halo margin cannot
+        # swallow the stroke being tested for.
         h, w = image.shape[:2]
         pad = 16
         ry0 = max(0, loc.y + my0 - pad)
@@ -269,7 +285,7 @@ class DoubaoEngine(TextMarkVariantsMixin):
         rx1 = min(w, loc.x + mx1 + 1 + pad)
         m_roi = base_mask[ry0:ry1, rx0:rx1]
         if not m_roi.any():
-            return base_mask
+            return with_halo(base_mask)
         d_stroke = cv2.dilate(m_roi, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
         d_outer = cv2.dilate(m_roi, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25)))
         ring_stroke = (d_stroke > 0) & (m_roi == 0)
@@ -288,4 +304,4 @@ class DoubaoEngine(TextMarkVariantsMixin):
                     alpha_floor=_FOOTPRINT_ALPHA_FLOOR,
                     dilate=stroke_radius,
                 )
-        return base_mask
+        return with_halo(base_mask)

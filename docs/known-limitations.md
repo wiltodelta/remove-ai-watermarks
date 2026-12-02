@@ -291,8 +291,15 @@ a negative there does not certify watermark removal. Metadata-only cleaning
 can preserve every decoded audio sample while removing these declarations.
 
 The public Perth v1 model has cross-reacted with synthetic musical negatives
-that never had a watermark embedded. Its response on music does not identify
-Suno's proprietary technology. Quiet sampled windows from AudioSeal, WavMark,
+that never had a watermark embedded, and with plain, amplitude-modulated, and
+swept sine tones. Its response on music does not identify
+Suno's proprietary technology. The public AudioSeal detector cannot assess
+stationary tonal audio such as pure tones, square or sawtooth waves, or fixed
+chords: it reads some unmarked tones as marked. Those spans are excluded and
+reported unverified, so a file that is only a tone has no AudioSeal verdict, and
+a mark elsewhere in the file is still detected. After neural-codec resynthesis
+(`combined` or `encodec`) a tone is no longer recognized as stationary, and the
+detector can read it as a retained mark. Quiet sampled windows from AudioSeal, WavMark,
 or SilentCipher do not certify an entire song or an unsupported provider.
 
 ### Audio and video tracks across standalone and unified commands

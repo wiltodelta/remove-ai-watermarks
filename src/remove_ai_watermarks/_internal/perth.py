@@ -43,6 +43,11 @@ class PerthReading:
     def detected(self) -> bool:
         return self.confidence > 0.5
 
+    @property
+    def assessable(self) -> bool:
+        """Every reading of this receiver is evidence, positive or negative."""
+        return True
+
 
 def _validated_package() -> Path:
     spec = importlib.util.find_spec("perth")

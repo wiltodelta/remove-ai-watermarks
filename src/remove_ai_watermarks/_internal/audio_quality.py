@@ -318,7 +318,7 @@ def _mel_filterbank(sample_rate: int, n_fft: int, n_mels: int) -> NDArray[np.flo
     return fb
 
 
-def _stft_magnitudes(
+def stft_magnitudes(
     channel_wave: NDArray[np.float64], n_fft: int, hop: int, window: NDArray[np.float64]
 ) -> NDArray[np.float64]:
     import numpy as np
@@ -373,8 +373,8 @@ def compute_perceptual_metrics(
             ca = a_arr[:, ch]
             cb = b_arr[:, ch]
             for idx, (n_fft, hop) in enumerate(_MR_STFT_RESOLUTIONS):
-                mag_a = _stft_magnitudes(ca, n_fft, hop, windows[n_fft])
-                mag_b = _stft_magnitudes(cb, n_fft, hop, windows[n_fft])
+                mag_a = stft_magnitudes(ca, n_fft, hop, windows[n_fft])
+                mag_b = stft_magnitudes(cb, n_fft, hop, windows[n_fft])
                 delta_m = mag_b - mag_a
                 diff_sq[idx] += float(np.sum(delta_m * delta_m))
                 src_sq[idx] += float(np.sum(mag_a * mag_a))

@@ -55,6 +55,11 @@ class SilentCipherReading:
     def detected(self) -> bool:
         return self.payload is not None
 
+    @property
+    def assessable(self) -> bool:
+        """Every reading of this receiver is evidence, positive or negative."""
+        return True
+
 
 class ModelCheckError(RuntimeError):
     """Invalid model numerics or framing must remain unverified."""

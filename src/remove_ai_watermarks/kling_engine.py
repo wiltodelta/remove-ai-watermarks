@@ -226,7 +226,6 @@ class KlingEngine(TextMarkVariantsMixin, _KlingTextEngine):
             return None
         engine = self.variant_engine(det)
         legacy = TextMarkEngine.footprint_mask(engine, image, force=False, dilate=dilate, detection=det)
-        radius = _FOOTPRINT_DILATE if dilate is None else max(0, dilate)
         result = legacy
         alpha = _text_mark_engine.load_alpha_template(engine.config.asset_name)
         if alpha is not None:
@@ -235,7 +234,8 @@ class KlingEngine(TextMarkVariantsMixin, _KlingTextEngine):
                 det,
                 alpha,
                 alpha_floor=_FOOTPRINT_ALPHA_FLOOR,
-                dilate=radius,
+                dilate=dilate,
+                base_dilate=_FOOTPRINT_DILATE,
             )
             if core is not None:
                 result = core if result is None else cv2.bitwise_or(result, core)

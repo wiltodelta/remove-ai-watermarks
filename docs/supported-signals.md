@@ -227,6 +227,9 @@ and WavMark models, public Perth v1, and an experimental SilentCipher-44k receiv
 and native sample clocks for validated 24 and 48 kHz sources. Other native
 clocks are not added automatically; neither a quiet resampled receiver
 nor a matching public-model mark establishes production-provider attribution.
+AudioSeal excludes stationary tonal spans (pure tones, square or sawtooth
+waves), where its public detector reads unmarked audio as marked; checks
+covering them are unverified rather than negative.
 WavMark separately checks the published OpenVoice default raw framing at
 fixed native offsets, alongside its synchronized public-model scan. This
 signature does not cover custom messages or shifted/resampled framing, and its

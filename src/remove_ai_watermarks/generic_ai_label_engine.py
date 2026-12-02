@@ -219,11 +219,11 @@ class GenericAiLabelEngine(TextMarkEngine):
         if alpha is None:
             return super().footprint_mask(image, force=False, dilate=dilate, detection=det)
 
-        radius = _FOOTPRINT_DILATE if dilate is None else max(0, dilate)
         return self._aligned_alpha_mask(
             image,
             det,
             alpha,
             alpha_floor=_FOOTPRINT_ALPHA_FLOOR,
-            dilate=radius,
+            dilate=dilate,
+            base_dilate=_FOOTPRINT_DILATE,
         )

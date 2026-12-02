@@ -93,6 +93,9 @@ class AudioWindowReading:
     reading: AudioModelReading | None
     error: str | None = None
     inapplicable: bool = False
+    # The reading is kept but is not evidence of absence: AudioSeal excluded a
+    # stationary tonal span and the rest did not fire.
+    unverified: bool = False
 
 
 @dataclass(frozen=True)
@@ -301,6 +304,10 @@ def _source(source: str | Path, stream: int) -> tuple[Path, audio_io.AudioStream
     return path, info
 
 
+def _verified(window: AudioWindowReading) -> bool:
+    return window.reading is not None and not window.unverified
+
+
 def _status(
     whole: AudioModelReading | None,
     windows: tuple[AudioWindowReading, ...],
@@ -313,11 +320,9 @@ def _status(
     ):
         return "detected"
     whole_verified = (
-        bool(whole_segments) and all(s.reading is not None for s in whole_segments)
-        if whole_segments
-        else whole is not None
+        bool(whole_segments) and all(_verified(s) for s in whole_segments) if whole_segments else whole is not None
     )
-    if whole_verified and windows and all(w.reading is not None for w in windows):
+    if whole_verified and windows and all(_verified(w) for w in windows):
         return "not_detected"
     return "unverified"
 
@@ -340,6 +345,14 @@ def _model_samples(samples: NDArray[Any], sample_rate: int) -> NDArray[Any]:
     return np.asarray(
         signal.resample_poly(samples, audioseal.SAMPLE_RATE // factor, sample_rate // factor, axis=0), dtype=np.float32
     )
+
+
+def _window_reading(
+    start: int, end: int, reading: AudioModelReading | None, error: str | None = None, inapplicable: bool = False
+) -> AudioWindowReading:
+    """Build a decoder window, marking a kept reading that is not complete evidence."""
+    unverified = reading is not None and not reading.assessable
+    return AudioWindowReading(start, end, reading, error, inapplicable=inapplicable, unverified=unverified)
 
 
 class _EarlyDetectedStop(Exception):
@@ -481,6 +494,7 @@ def _finalize_scheme_detections(
     segments: dict[int | Literal["mix"], list[AudioWindowReading]],
 ) -> tuple[tuple[AudioDetection, ...], tuple[str, ...]]:
     multi_segment = False
+    tonal = False
     detections: list[AudioDetection] = []
     for channel in channels:
         seg_tuple = tuple(segments[channel])
@@ -512,6 +526,7 @@ def _finalize_scheme_detections(
                 and all(w.inapplicable for w in intervals),
             )
         )
+        tonal = tonal or any(w.unverified for w in (*seg_tuple, *intervals))
     caveats = [
         f"{scheme} checks cover its pinned public model. "
         "Production-provider compatibility and general AI origin remain unverified."
@@ -524,6 +539,11 @@ def _finalize_scheme_detections(
         )
     elif scheme == "silentcipher":
         caveats.append("SilentCipher checks use the pinned 44.1 kHz model, including for 16 kHz input audio.")
+    if tonal:
+        caveats.append(
+            "AudioSeal readings exclude stationary tonal spans (pure tones, square or sawtooth waves), where the "
+            "public detector fires on unmarked audio; checks covering those spans are unverified, not negative."
+        )
     if multi_segment:
         caveats.append("Long-clip decoding used bounded overlapping segments alongside all sample windows.")
     if any(
@@ -653,7 +673,8 @@ def _scan_audio_multi(
     sc_windows: dict[int | Literal["mix"], list[AudioWindowReading]] = {ch: [] for ch in channels}
     sc_segments: dict[int | Literal["mix"], list[AudioWindowReading]] = {ch: [] for ch in channels}
 
-    # Pending AudioSeal batch items: (target_dict, clock_key, target_channels, start_f, end_f, raw_len, samples_1d)
+    # Pending AudioSeal batch items:
+    # (target_dict, clock_key, target_channels, start_f, end_f, raw_len, samples_1d, tonal_mask_16k)
     as_pending: list[
         tuple[
             dict[tuple[str, bool], dict[int | Literal["mix"], list[AudioWindowReading]]],
@@ -662,6 +683,7 @@ def _scan_audio_multi(
             int,
             int,
             int,
+            NDArray[Any],
             NDArray[Any],
         ]
     ] = []
@@ -672,17 +694,19 @@ def _scan_audio_multi(
         batch_items = list(as_pending)
         as_pending.clear()
         try:
-            readings = audioseal.read_batch(models["audioseal"], [it[6] for it in batch_items], batch_size=8)
-            for (target_d, ck, ch_list, s_f, e_f, _r_len, _arr), r in zip(batch_items, readings, strict=True):
-                win_r = AudioWindowReading(s_f, e_f, r, None, inapplicable=False)
+            readings = audioseal.read_batch(
+                models["audioseal"], [it[6] for it in batch_items], batch_size=8, masks=[it[7] for it in batch_items]
+            )
+            for (target_d, ck, ch_list, s_f, e_f, _r_len, _arr, _mask), r in zip(batch_items, readings, strict=True):
+                win_r = _window_reading(s_f, e_f, r)
                 for ch in ch_list:
                     target_d[ck][ch].append(win_r)
                 if _stop_on_detected and r.detected:
                     raise _EarlyDetectedStop
         except RuntimeError:
-            for target_d, ck, ch_list, s_f, e_f, r_len, arr in batch_items:
+            for target_d, ck, ch_list, s_f, e_f, r_len, arr, _mask in batch_items:
                 r, err, inapp = _read_prepared_model(models["audioseal"], arr, r_len, info.sample_rate, "audioseal")
-                win_r = AudioWindowReading(s_f, e_f, r, err, inapplicable=inapp)
+                win_r = _window_reading(s_f, e_f, r, err, inapp)
                 for ch in ch_list:
                     target_d[ck][ch].append(win_r)
                 if _stop_on_detected and r is not None and r.detected:
@@ -717,25 +741,28 @@ def _scan_audio_multi(
             prep_16k = np.ascontiguousarray(prep_mat[:, pos], dtype=np.float32)
             for s in other_1s_schemes:
                 r, err, inapp = _read_prepared_model(models[s], prep_16k, raw_len, info.sample_rate, s)
-                win_r = AudioWindowReading(start_f, end_f, r, err, inapplicable=inapp)
+                win_r = _window_reading(start_f, end_f, r, err, inapp)
                 for ch in ch_list:
                     target[(s, False)][ch].append(win_r)
                 if _stop_on_detected and r is not None and r.detected:
                     raise _EarlyDetectedStop
             if has_audioseal:
-                as_pending.append((target, ("audioseal", False), ch_list, start_f, end_f, raw_len, prep_16k))
-            if has_native_audioseal:
-                as_pending.append(
-                    (
-                        target,
-                        ("audioseal", True),
-                        ch_list,
-                        start_f,
-                        end_f,
-                        raw_len,
-                        np.ascontiguousarray(mono, dtype=np.float32),
+                # One tonal mask per window, shared with the native-clock item of the same samples.
+                tonal = audioseal.tonal_mask(prep_16k)
+                as_pending.append((target, ("audioseal", False), ch_list, start_f, end_f, raw_len, prep_16k, tonal))
+                if has_native_audioseal:
+                    as_pending.append(
+                        (
+                            target,
+                            ("audioseal", True),
+                            ch_list,
+                            start_f,
+                            end_f,
+                            raw_len,
+                            np.ascontiguousarray(mono, dtype=np.float32),
+                            tonal,
+                        )
                     )
-                )
             if len(as_pending) >= (8 if not has_native_audioseal else 16):
                 _flush_as_pending()
         if target is segments_1s:
@@ -759,7 +786,7 @@ def _scan_audio_multi(
         for ch in channels:
             mono = block.mean(axis=1) if ch == "mix" else block[:, ch]
             r, err, inapp = _read_model(models["silentcipher"], mono, info.sample_rate, "silentcipher")
-            target[ch].append(AudioWindowReading(start_f, end_f, r, err, inapplicable=inapp))
+            target[ch].append(_window_reading(start_f, end_f, r, err, inapp))
             if _stop_on_detected and r is not None and r.detected:
                 raise _EarlyDetectedStop
 
@@ -1140,6 +1167,8 @@ def verification_failure_reason(report: AudioProvenanceReport) -> str | None:
         for d in report.detections
     ):
         return "One or more audio decoder checks failed during output verification."
+    if any(w.unverified for d in report.detections for w in (*d.whole_segments, *d.windows)):
+        return audioseal.TONAL_UNVERIFIED_REASON
     return None
 
 

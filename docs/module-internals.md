@@ -240,6 +240,51 @@ hashes the implementation module. Inference disables upstream lazy compilation
 locally without changing global Torch settings. `audio.py` vectorizes multi-channel `resample_poly(..., axis=0)`, deduplicates bit-identical dual-mono (`L == R`) channels during detector scans, accepts a pre-inspected `before` `AudioProvenanceReport` on `remove_audio_invisible` and `remove_audio_all` to avoid re-scanning the source, and aborts candidate post-verification on the first positive channel/window (`_stop_on_detected=True`) before running `measure_fidelity` so failed `spectral` attempts skip full-file fidelity decodes. NumPy, SciPy, and neural imports
 remain optional. See [coverage and evidence](audio-video-removal.md).
 
+The public AudioSeal detector reads some unmarked stationary periodic signals as
+marked: whole-clip fractions of 0.99 for a 3000 Hz sine, 0.70 for a 440 Hz sine,
+and 0.88 for a 440 Hz square wave, and 0.61 per second for a 220 Hz sawtooth,
+while its own marks on such tones read anywhere from 0.48 to 1.0. `_read_batch_raw`
+therefore drops detector probabilities inside stationary tonal spans
+(`tonal_mask`). Consecutive 1024-sample frames join a run while their
+Hann-windowed energy stays within `TONAL_MAX_ENERGY_SPREAD` and their normalized
+spectrum within cosine distance `TONAL_MAX_SHAPE_DISTANCE` of the previous frame.
+A run of `TONAL_MIN_RUN_FRAMES` (`TONAL_MIN_EDGE_RUN_FRAMES` when cut by either
+end of the input, so a tone crossing a window boundary is excluded on both
+sides) is masked, with one frame of margin, when its summed frame power holds at
+least `TONAL_MIN_CONCENTRATION` in the strongest 1% of frequency bins (6 of 513;
+sines measure at least 0.9999, square waves 0.90-0.94, a fixed triad 0.89, and
+sawtooth waves 0.78-0.80). Concentration alone does not separate the cases: held
+notes in real music reach 0.99-0.999 per second on a one-second spectrum
+(`spectral_concentration`), and there the detector is reliable (unmarked 0.00,
+marked 0.86-1.0). Their frame energy never stayed within 1% for more than five
+consecutive frames. The scan computes one mask per one-second window on the 16 kHz
+copy and reuses it, mapped by position, for the native-clock item of the same
+samples. `AudioSealReading.tonal_fraction` records the masked share;
+`degenerate` marks a reading with fewer than `TONAL_MIN_EVIDENCE_SAMPLES` (16 kHz
+samples) left, and such a reading is never `detected`. A reading is `assessable`
+when it is positive or `complete`; the other receivers' readings always are.
+`audio.py` keeps every reading, and `_window_reading` sets
+`AudioWindowReading.unverified` when it is not assessable. Such a window counts
+toward a positive but never toward a complete negative, so a pure tone reads
+`unverified`, neither `detected` nor `not_detected`, and a mark elsewhere in the
+same file still reads `detected`. These windows are not `inapplicable`, so
+`scheme="auto"` cannot drop AudioSeal and report a negative from the other
+decoders alone. The status caveat and `verification_failure_reason`
+(`TONAL_UNVERIFIED_REASON`) read the same field, so a removal candidate with such
+a window is unverified, not verified. On 16, 44.1, and 48 kHz inputs (both
+AudioSeal clocks) in WAV, MP3, and AAC, every pure-tone, square, sawtooth, and
+chord window was masked, and none of 1378 one-second windows of instrumental
+music, synthesized speech, alert sounds, and noise was.
+`tests/test_audioseal_tonal.py` guards both directions.
+Neural-codec resynthesis is outside this coverage: after the `combined` or
+`encodec` profile a sine's frame energy varies by 0.6-4%, the same range as the
+sustained synthesizer pads in that music corpus, so the span is not masked and
+the detector again read a 3000 Hz sine and a 220 Hz sawtooth as marked. Removing
+a mark from a file with a tone segment through those profiles can therefore
+report a retained mark; the spectral profile leaves the tone exact and reports
+it unverified. Widening the energy gate to cover codec output would have masked
+held pads, whose readings are correct.
+
 Audio probing retains the declared spatial channel layout. Raw sample encoding
 passes that layout to FFmpeg rather than guessing from the channel count;
 publication and delivered-file fidelity reject a changed known layout. Missing
@@ -2426,6 +2471,23 @@ with large triangular wedges. The aligned sparse mask keeps both frame edges
 untouched and still clears the detector. `force` cannot align a missing detection,
 so it retains the shared geometry-box fallback.
 
+An aligned alpha footprint grows by at least `ALIGNED_ALPHA_HALO_FRAC` of the
+aligned glyph height (`aligned_halo_radius`) when `_aligned_alpha_mask` receives
+`dilate=None`, the default path of every engine; an explicit caller `dilate`
+stays exact. A fixed one- or two-pixel dilation left
+the anti-aliased edge of large renders outside the mask. On that 2048-pixel
+fixture (an 81-pixel glyph box) the 1-pixel Doubao footprint passed the detector
+check after LaMa (confidence 0.17), yet LaMa and MI-GAN redrew every glyph
+outline and the `I` stroke from the remaining ring: the correlation of the
+output's edges with the glyph boundary was 0.19 against 0.89 for the marked
+input. Two pixels still left one stroke, and three left none (-0.03). The
+detector's solid template cannot see such outlines, so
+`tests/test_doubao_engine.py` measures them directly. Doubao tests for its dark
+border stroke around the compact 1-pixel footprint, then grows that footprint to
+the halo radius by dilation, so the margin cannot hide the stroke it looks for.
+Across the visible fixture gallery the halo changed only the Doubao, Kling, Samsung, and generic-label footprints; the
+Samsung example lost a faint ghost of its caption, and no output got worse.
+
 The added outlined Doubao, stacked Yuanbao, Dola, WorkBuddy, Korean and Russian
 Samsung, and beige Microsoft layouts use solid detector-aligned footprints where
 a sparse synthetic glyph mask left visible outlines, sparkles, capsules, or
@@ -2492,7 +2554,8 @@ textured content; it is not a production-recall estimate.
 
 The winning template location travels with the score. `SamsungEngine.footprint_mask`
 aligns the captured alpha to that same box and masks only pixels above the measured
-0.05 alpha floor, followed by one pixel of dilation. The asset already contains the
+0.05 alpha floor, followed by one pixel of dilation, or the size-relative
+`ALIGNED_ALPHA_HALO_FRAC` margin when that is larger. The asset already contains the
 solved opacity, whose peak is about 0.38; research renderers must composite it toward
 pure white exactly once. Multiplying it by 0.38 again produced an unrealistically
 faint synthetic mark and invalidated the first Samsung response curve.

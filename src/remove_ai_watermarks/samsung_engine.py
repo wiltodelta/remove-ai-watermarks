@@ -363,7 +363,6 @@ class SamsungEngine(TextMarkVariantsMixin):
         engine = self.variant_engine(det)
         if engine is not self:
             return super().footprint_mask(image, force=False, dilate=dilate, detection=det)
-        radius = _FOOTPRINT_DILATE if dilate is None else max(0, dilate)
         alpha = _text_mark_engine.load_alpha_template(engine.config.asset_name)
         if alpha is not None:
             aligned = engine._aligned_alpha_mask(
@@ -371,7 +370,8 @@ class SamsungEngine(TextMarkVariantsMixin):
                 det,
                 alpha,
                 alpha_floor=_FOOTPRINT_ALPHA_FLOOR,
-                dilate=radius,
+                dilate=dilate,
+                base_dilate=_FOOTPRINT_DILATE,
             )
             if aligned is not None:
                 return aligned

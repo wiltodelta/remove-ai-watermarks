@@ -243,7 +243,7 @@ published OpenVoice default raw framing at native samples 0 and 32000. JSON
 labels it `framing="openvoice-default"` with its native `decoder_sample_rate`.
 `silentcipher` reports `decoder_sample_rate=44100` regardless of input rate.
 For OpenVoice, custom messages and shifted/resampled framing remain outside
-the receiver; its binomial-tail diagnostic is not a calibrated false-positive probability. For validated 24 and 48 kHz sources, AudioSeal checks the resampled 16 kHz and native sample clocks independently; other native clocks are not added automatically. JSON `decoder_sample_rate` identifies each AudioSeal receiver; a verified negative requires both clocks to be negative. Removal requires a compatible source positive and a
+the receiver; its binomial-tail diagnostic is not a calibrated false-positive probability. For validated 24 and 48 kHz sources, AudioSeal checks the resampled 16 kHz and native sample clocks independently; other native clocks are not added automatically. JSON `decoder_sample_rate` identifies each AudioSeal receiver; a verified negative requires both clocks to be negative. AudioSeal windows over stationary tonal audio (pure tones, square or sawtooth waves) are unverified rather than detected or negative, so a tone-only file reports `unverified`. Removal requires a compatible source positive and a
 fully negative saved output. No positive source exits 2 without writing.
 Rejected verification exits 1 and preserves an existing output. `.wav`, `.flac`, `.mp3`, `.m4a`, `.ogg`, `.oga`, `.opus`, `.aac`, and `.mka`
 outputs preserve channels and sample clock (Opus codes internally at 48 kHz and resamples back during fidelity checks), with AI metadata

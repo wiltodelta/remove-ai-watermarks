@@ -85,7 +85,8 @@ class GlyphTextMarkEngine(TextMarkEngine):
             det,
             alpha,
             alpha_floor=0.05,
-            dilate=2 if dilate is None else max(0, dilate),
+            dilate=dilate,
+            base_dilate=2,
         )
 
     def _anchored_ladder_best(
