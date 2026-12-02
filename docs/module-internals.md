@@ -2304,6 +2304,7 @@ be represented by the shared base:
 - [`doubao_engine.py`](../src/remove_ai_watermarks/doubao_engine.py)
 - [`jimeng_engine.py`](../src/remove_ai_watermarks/jimeng_engine.py)
 - [`qwen_engine.py`](../src/remove_ai_watermarks/qwen_engine.py)
+- [`wan_engine.py`](../src/remove_ai_watermarks/wan_engine.py)
 - [`kling_engine.py`](../src/remove_ai_watermarks/kling_engine.py)
 - [`yuanbao_engine.py`](../src/remove_ai_watermarks/yuanbao_engine.py)
 - [`dola_engine.py`](../src/remove_ai_watermarks/dola_engine.py)
@@ -2314,6 +2315,12 @@ be represented by the shared base:
 - [`liblib_engine.py`](../src/remove_ai_watermarks/liblib_engine.py)
 - [`microsoft_engine.py`](../src/remove_ai_watermarks/microsoft_engine.py)
 - [`generic_ai_label_engine.py`](../src/remove_ai_watermarks/generic_ai_label_engine.py)
+- [`openart_engine.py`](../src/remove_ai_watermarks/openart_engine.py)
+- [`genspark_engine.py`](../src/remove_ai_watermarks/genspark_engine.py)
+- [`mindvideo_engine.py`](../src/remove_ai_watermarks/mindvideo_engine.py)
+- [`higgsfield_engine.py`](../src/remove_ai_watermarks/higgsfield_engine.py)
+- [`capcut_engine.py`](../src/remove_ai_watermarks/capcut_engine.py)
+- [`jianying_engine.py`](../src/remove_ai_watermarks/jianying_engine.py)
 
 Qwen is the one image registry row that currently covers two layout families.
 The shared text engine handles `千问AI生成`; `QwenEngine` also scans a square
@@ -2460,6 +2467,22 @@ The Russian `samsung_ru_alpha.png` variant (`_RussianSamsungEngine`) correlates
 clamped horizontal Sobel `|dx|` within a bottom-left horizontal anchor at gate
 0.32 (`provenance_ncc_factor=1.0`), separating pale-background outlined exports
 from unmarked controls while rejecting dark-ink captions on white paper.
+The English (`samsung_en_alpha.png`, `AI-generated content`), Spanish
+(`samsung_es_alpha.png`, `Contenido generado por IA`), and French
+(`samsung_fr_alpha.png`, `Contenu généré par l'IA`) locales share
+`_RussianSamsungEngine` with `scale_basis="short"`, matching Samsung One UI's
+short-side wordmark scaling across portrait, square, and landscape frames while
+avoiding the 0.541 false-positive band that continuous `tophat` reached on
+unmarked Samsung document uploads. Across 74 unmarked Samsung device controls,
+60 tracked fixtures, and 1,498 corpus controls, English controls reached at most
+0.331 (0.259 on unmarked Samsung uploads; strict gate 0.38, `samsung_genai`
+relaxed gate 0.325 vs real positives 0.329-0.550), Spanish controls reached at
+most 0.306 (0.274 on unmarked Samsung uploads; strict gate 0.35, `samsung_genai`
+relaxed gate 0.31 vs real positives 0.338-0.373), and French controls reached at
+most 0.280 (0.245 on unmarked Samsung uploads; strict gate 0.38,
+`provenance_ncc_factor=1.0` vs real positive 0.546). Custom system heart-font
+replacements (`AI-generated c♡ntent`) are non-standard user glyphs and are not
+targeted.
 The exact `(1.0,)` rung on the Italian wordmark matches the measured width at both
 1086 and 2958 pixels and avoids giving clean corners extra scale trials.
 On the original 421 clean backgrounds, nominal constructed detection rose from 81/421
@@ -2639,6 +2662,49 @@ and rendered synthetically via `draw_genspark` in
 `scripts/render_vendor_silhouettes.py` (`assets/genspark_alpha.png`). It scores
 0.836 NCC on the confirmed carrier and at most 0.550 across 98 non-Genspark
 evaluation and gallery images, with `DETECT_NCC_THRESHOLD = 0.65`.
+
+#### MindVideo AI, Higgsfield AI, CapCut AI, and Jianying (剪映AI)
+
+Registered 2026-12-01 on `CornerAnchoredBoxTextMarkEngine`
+(`_text_mark_variants.py`), which bounds template correlation to a short-side
+corner anchor window (`_ANCHOR_MAX_X`, `_ANCHOR_MAX_Y`) and enforces row/column
+mean-subtracted 2D glyph correlation (`_MIN_GLYPH_DETAIL_NCC = 0.40`) in
+`_post_gate` so horizontal ceiling tubes, letterbox bars, and separable corner
+grids cannot pass on 1D edge alignment alone, then produces a detector-aligned
+solid box footprint.
+All four were swept against 60 tracked repository fixtures and 1,498 corpus
+controls (0/1,558 false fires at every shipped gate):
+
+- `mindvideo_engine.py` (`tr`, `contrast`, `scale_basis="short"`, gate `0.52`):
+  horizontal-bars play-triangle emblem plus `MindVideo AI` (`draw_mindvideo` in
+  `scripts/render_vendor_silhouettes.py`; the earlier `MindVideo.AI` candidate
+  had inserted a spurious dot and omitted the icon). Confirmed carriers score
+  0.614-0.617 NCC (0.444-0.454 2D detail; post-cv2 removal <= 0.360) vs 0.387 on
+  tracked fixtures and 0.447 raw / 0.059 2D detail on the top ceiling-tube
+  control.
+- `higgsfield_engine.py` (`br`, `tophat`, `scale_basis="short"`,
+  `max_saturation=255`, gate `0.54`, `provenance_ncc_factor=1.0`): bold italic
+  `HIGGSFIELD` (`-0.17` shear) plus slanted neon-lime rounded badge with dark
+  `AI` cutout (`draw_higgsfield`). `max_saturation=255` preserves the bright
+  lime badge (`luma ~216`) that `max_saturation=55` had zeroed out. Paid
+  Higgsfield exports carry `hf-job-id` metadata without any visible mark, so
+  `hf_job` provenance never relaxes the gate. Confirmed carrier scores 0.706 NCC
+  (0.653 2D detail; post-cv2 0.114) vs 0.334 on tracked fixtures and 0.416 on
+  corpus controls.
+- `capcut_engine.py` (`tl`, `contrast`, `scale_basis="short"`, gate `0.52`):
+  plain semi-transparent `CapCut Ai` with a four-point sparkle dot above the `i`
+  stem (`draw_capcut`, not an enclosed pill). Confirmed carrier scores 0.694 NCC
+  (0.619 2D detail; post-cv2 0.144) vs 0.299 on tracked fixtures and 0.403 raw /
+  0.053 2D detail on the top letterbox control. Because international CapCut
+  exports do not carry the Chinese top-left `AI生成` pill, `capcut` joins
+  `{"capcut", "dola", "doubao"}` in `_pill_suppressors()`.
+- `jianying_engine.py` (`br`, `contrast`, `scale_basis="short"`, gate `0.46`):
+  ByteDance's China CapCut (`剪映AI`, `0.107 * short` across portrait and
+  landscape). Confirmed carriers score 0.581-0.583 NCC (0.510 2D detail;
+  post-cv2 0.087-0.104) vs 0.326 on tracked fixtures and 0.333 on corpus
+  controls. Because Jianying exports co-stamp the top-left `AI生成` pill,
+  `_PILL_COMPANION_PRODUCTS = frozenset({"jimeng", "jianying"})` allows a strict
+  `jianying` wordmark to corroborate `jimeng_pill` alongside `jimeng`.
 
 #### Bare-upload pill arm: measured impossible with the current detector (2026-08-28)
 

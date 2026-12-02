@@ -238,6 +238,7 @@ C2PA_AI_VENDORS: tuple[C2paAiVendor, ...] = (
     _vendor(b"Synchronicity Labs", "Sync Labs", "Sync Labs", "Sync Labs", asserts_ai=True),
     _vendor(b"PixVerse", "PixVerse", "PixVerse", "PixVerse", asserts_ai=True),
     _vendor(b"Suno Inc", "Suno", "Suno", "Suno", asserts_ai=True),
+    _vendor(b"Udio", "Udio", "Udio", "Udio", asserts_ai=True),
     _vendor(b"pixelbin.io", "PixelBin.io", "PixelBin.io", "PixelBin.io"),
     # This signature names only SPRING's legal entity, not a product. Preserve
     # that signer identity without guessing which product produced a file.

@@ -58,6 +58,13 @@ scheme. Discovery windows are not whole-song negatives, and the runtime's
 source-positive/saved-output-negative gate remains specific to that public
 model. Do not select a production-provider remover from this response alone.
 
+| Generator | Metadata / C2PA identification | Waveform watermark & verifier status | `remove_audio_all(..., include_invisible=True)` (`Auto`) | Explicit `vendor="..."` (including metadata-stripped audio) |
+| --- | --- | --- | --- | --- |
+| Google (Lyria, NotebookLM, Gemini audio) | Signed Google C2PA / `synthid_watermark` (`resolved_vendor="google"`) | Proprietary SynthID audio; no public local detector; 44.1 kHz 3-codebook DAC (`preserve_hf_hz=14000.0`) certified `not_detected` on remote Gemini/SynthID oracles | Strips metadata + auto-regenerates via DAC (`regenerated=True`, `verified_removed=None`, `removal_outcome="regenerated_unverified"`) | `vendor="google"` regenerates via DAC (`removal_outcome="regenerated_unverified"`) |
+| ElevenLabs | Signed `Eleven Labs` C2PA (`resolved_vendor="elevenlabs"`) | Proprietary waveform mark; no local public weights; DAC / EnCodec / combined certified `is_detected: false` via `elevenlabs-api` | Strips metadata + auto-regenerates via DAC (`regenerated=True`, `verified_removed=None`, `removal_outcome="regenerated_unverified"`) | `vendor="elevenlabs"` regenerates via DAC (`removal_outcome="regenerated_unverified"`) |
+| Suno | Signed `Suno Inc` C2PA + unsigned `audio_generator` creation comments (`resolved_vendor="suno"`) | `suno.com/suno-credentials` verifies C2PA only; no public or oracle waveform verifier | Strips C2PA/comments losslessly and preserves audio (`regenerated=False`, `waveform_action="preserved"`, `removal_outcome="preserved"`) unless a public decoder fires or `allow_unverified=True` | `vendor="suno"` regenerates via 44.1 kHz DAC (`removal_outcome="regenerated_unverified"`) |
+| Udio | Signed `Udio` C2PA / creator tags (`resolved_vendor="udio"`) | No public or oracle waveform verifier | Strips metadata losslessly and preserves audio (`regenerated=False`, `waveform_action="preserved"`, `removal_outcome="preserved"`) unless a public decoder fires or `allow_unverified=True` | `vendor="udio"` regenerates via 44.1 kHz DAC (`removal_outcome="regenerated_unverified"`) |
+
 ### Native-clock AudioSeal compatibility
 
 The published [LTX marking adapter](https://github.com/Lightricks/LTX-2/blob/main/packages/ltx-pipelines/docs/marking.md)

@@ -22,10 +22,15 @@ remove-ai-watermarks visible image.png --keep-metadata -o clean.png
 
 Image mark keys: `gemini`, `doubao`, `jimeng`, `qwen`, `wan`, `kling`, `yuanbao`,
 `dola`, `workbuddy`, `samsung`, `runninghub`, `baidu`, `liblib`, `liblib_pill`, `microsoft`,
-`generic_ai_label`, `openart`, `genspark`, `jimeng_pill`. `dola` and `workbuddy` are new (since CLI 0.45.0); `genspark` is new (since CLI 0.68.0). Default
+`generic_ai_label`, `openart`, `genspark`, `mindvideo`, `higgsfield`, `capcut`, `jianying`, `jimeng_pill`. `dola` and `workbuddy` are new (since CLI 0.45.0); `genspark` is new (since CLI 0.68.0); `mindvideo`, `higgsfield`, `capcut`, and `jianying` are new (since CLI 0.79.0). Default
 `--mark auto` removes every selected match. `microsoft` is the top-right AI
 badge, separate from the invisible InvisMark watermark on the same vendor's
-images. `jimeng_pill` is a weak detector and needs corroboration. The compact
+images. `samsung` covers Italian, Korean, Russian, English, Spanish, and French
+Galaxy AI bottom-left disclosures. `mindvideo` covers the top-right MindVideo AI
+emblem and wordmark; `higgsfield` covers the bottom-right `HIGGSFIELD AI`
+wordmark and badge; `capcut` covers the top-left `CapCut Ai` wordmark; `jianying`
+covers the bottom-right `剪映AI` wordmark and corroborates its companion top-left
+`jimeng_pill`. `jimeng_pill` is a weak detector and needs corroboration. The compact
 `liblib_pill` likewise requires LiblibAI metadata or the bottom-center wordmark
 (since CLI 0.39.0). `generic_ai_label` is a brand-less bare "AI生成" fallback for
 OS/gallery-level AI-edit stamps with no vendor wordmark; synthetic-only
@@ -275,7 +280,7 @@ surround stems on `--vocoder-device [auto|cpu|mps|cuda]`; `auto` excludes `snac`
 `--method spectral --allow-unverified --no-verify` only needs the `audio` extra. Other
 processing methods retain their own model extras. A still-positive written
 candidate exits 1. Unverified processing exits 0 with
-`verified_removed: null`, never a universal removal verdict. Default output:
+`verified_removed: null`, never a universal removal verdict (`--json` on `audio invisible` and `audio all` distinguishes `source_detected`, `regenerated`, `waveform_action`, `verified_removed`, `removal_outcome`, and `resolved_vendor`). Default output:
 `<source>_processed.wav`. Audio checks segment long tracks (`> 30 s`) into
 `<= 30 s` bounded passes alongside short sliding windows; they do not certify
 SynthID, Perth v2, or other production schemes. Visual video processing continues

@@ -68,18 +68,14 @@ MARKS = {
     # Measured Microsoft top-right white AI-badge variant. Sentinel: drawn by
     # draw_msbadge(), not font-rendered.
     "microsoft_alpha.png": "Made with AI",
-    # Samsung Galaxy AI label, English locale (the registered samsung_alpha.png is
-    # the Italian "Contenuti generati dall'AI" silhouette; EN is the literal
-    # translation with the same leading sparkle). Sentinel: draw_samsung_en().
-    "samsung_en_alpha.png": "AI-generated content",
     # Gemini text-form label (the registered gemini mark is the sparkle icon).
     "gemini_text_alpha.png": "Generated with Gemini",
-    # Candidate wordmarks measured on a local evaluation corpus (unregistered).
+    # Candidate and registered wordmarks measured on a local evaluation corpus.
     "notebooklm_alpha.png": "NotebookLM",
     "dola_alpha.png": "Dola AI",
-    "mindvideo_alpha.png": "MindVideo.AI",
+    "mindvideo_alpha.png": "MindVideo AI",
     "higgsfield_alpha.png": "HIGGSFIELD AI",
-    "capcut_alpha.png": "CapCut AI",
+    "capcut_alpha.png": "CapCut Ai",
     "zsky_alpha.png": "MADE WITH zsky.ai",
     "chromastudio_alpha.png": "ChromaStudio.ai",
     "digenai_alpha.png": "DIGENAI",
@@ -188,9 +184,7 @@ def render(text: str, width: int = 335, opts: dict[str, Any] | None = None) -> n
                 np.float32([[1, shear_k, offset], [0, 1, 0]]),
                 (ww + extra, hh),
             )
-            ys, xs = np.where(sil > 0)
-            if xs.size:
-                sil = sil[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+            sil = trim_glyphs(sil)
     return sil
 
 
@@ -289,26 +283,130 @@ def draw_msbadge(width: int = 335) -> np.ndarray:
     return np.array(im)
 
 
-def draw_samsung_en(width: int = 335) -> np.ndarray:
-    """Samsung Galaxy AI English label: "AI-generated content" with the leading
-    4-point sparkle, light-gray glyphs (same class as the registered Italian asset)."""
-    text = "AI-generated content"
-    font_path = "/System/Library/Fonts/Supplemental/Arial.ttf"
-    probe = Image.new("L", (10, 10))
-    d0 = ImageDraw.Draw(probe)
-    font = _fit_font(font_path, lambda f: d0.textbbox((0, 0), text, font=f)[2] >= width * 0.80)
-    bb = d0.textbbox((0, 0), text, font=font)
-    tw, th = bb[2] - bb[0], bb[3] - bb[1]
-    r = th * 0.55
-    gap = th * 0.45
-    im = Image.new("L", (int(tw + gap + 2 * r + 8), th + 8), 0)
-    d = ImageDraw.Draw(im)
-    # sparkle as bright glyph (this silhouette is light-glyph class, not a pill)
-    d.polygon(_star_pts(4 + r, 4 + th / 2, r, 0.22), fill=255)
-    d.text((4 + 2 * r + gap - bb[0], 4 - bb[1]), text, font=font, fill=255)
-    arr = np.array(im)
+def trim_glyphs(arr: np.ndarray) -> np.ndarray:
     ys, xs = np.where(arr > 0)
-    return arr[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+    return arr[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1] if xs.size else arr
+
+
+def draw_mindvideo(width: int = 360) -> np.ndarray:
+    """MindVideo AI top-right horizontal-bars play emblem plus 'MindVideo AI'."""
+    k = width / 338.0
+    h = round(58 * k)
+    im = Image.new("L", (width + 8, h + 8), 0)
+    d = ImageDraw.Draw(im)
+    ox, oy = 4, 4
+    bar_h = max(2, round(3.2 * k))
+    rows_spec = (
+        (0.06, 0.08, 0.22),
+        (0.06, 0.34, 0.48),
+        (0.18, 0.00, 0.62),
+        (0.30, 0.00, 0.78),
+        (0.42, 0.00, 0.94),
+        (0.54, 0.00, 1.00),
+        (0.66, 0.00, 0.88),
+        (0.78, 0.00, 0.72),
+        (0.90, 0.08, 0.24),
+        (0.90, 0.36, 0.52),
+    )
+    iw, ih = 58.0 * k, 54.0 * k
+    for ry, x0f, x1f in rows_spec:
+        y_mid = oy + ry * ih
+        d.rounded_rectangle(
+            [ox + x0f * iw, y_mid - bar_h / 2, ox + x1f * iw, y_mid + bar_h / 2],
+            radius=bar_h / 2,
+            fill=255,
+        )
+    d.polygon(
+        [(ox + 0.30 * iw, oy + 0.18 * ih), (ox + 0.72 * iw, oy + 0.50 * ih), (ox + 0.30 * iw, oy + 0.82 * ih)],
+        fill=255,
+    )
+    font = _fit_font(
+        "/System/Library/Fonts/Avenir Next.ttc",
+        lambda f: (b := d.textbbox((0, 0), "MindVideo AI", font=f))[2] - b[0] >= round(258 * k),
+        index=2,
+    )
+    bb = d.textbbox((0, 0), "MindVideo AI", font=font)
+    th = bb[3] - bb[1]
+    d.text((ox + round(80 * k) - bb[0], oy + round((ih - th) / 2) - bb[1]), "MindVideo AI", font=font, fill=255)
+    return trim_glyphs(np.array(im))
+
+
+def draw_higgsfield(width: int = 420) -> np.ndarray:
+    """Higgsfield AI bold italic wordmark plus slanted rounded badge with 'AI' cutout."""
+    import cv2
+
+    k = width / 601.0
+    h = round(87 * k)
+    up_w = round(588 * k)
+    im = Image.new("L", (up_w + 16, h + 8), 0)
+    d = ImageDraw.Draw(im)
+    ox, oy = 4, 4
+    font_w = _fit_font(
+        "/System/Library/Fonts/HelveticaNeue.ttc",
+        lambda f: (b := d.textbbox((0, 0), "HIGGSFIELD", font=f))[2] - b[0] >= round(452 * k),
+        index=1,
+    )
+    bb = d.textbbox((0, 0), "HIGGSFIELD", font=font_w)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    d.text((ox - bb[0], oy + round((h - th) / 2) - bb[1]), "HIGGSFIELD", font=font_w, fill=255)
+    bx0 = ox + tw + round(25 * k)
+    bw = round(102 * k)
+    d.rounded_rectangle([bx0, oy, bx0 + bw, oy + h], radius=round(18 * k), fill=255)
+    font_ai = _fit_font(
+        "/System/Library/Fonts/HelveticaNeue.ttc",
+        lambda f: (b := d.textbbox((0, 0), "AI", font=f))[3] - b[1] >= round(45 * k),
+        index=1,
+    )
+    abb = d.textbbox((0, 0), "AI", font=font_ai)
+    aw, ah = abb[2] - abb[0], abb[3] - abb[1]
+    d.text((bx0 + round((bw - aw) / 2) - abb[0], oy + round((h - ah) / 2) - abb[1]), "AI", font=font_ai, fill=0)
+    arr = np.array(im)
+    shear = -0.17
+    extra = round(abs(shear) * arr.shape[0])
+    sheared = cv2.warpAffine(
+        arr,
+        np.float32([[1, shear, extra], [0, 1, 0]]),
+        (arr.shape[1] + extra, arr.shape[0]),
+    )
+    return trim_glyphs(sheared)
+
+
+def draw_capcut(width: int = 335) -> np.ndarray:
+    """CapCut AI top-left wordmark with four-point sparkle dot above the 'i'."""
+    k = width / 213.0
+    h = round(58 * k)
+    im = Image.new("L", (width + 16, h + 16), 0)
+    d = ImageDraw.Draw(im)
+    ox, oy = 6, 12
+    font = _fit_font(
+        "/System/Library/Fonts/Avenir Next.ttc",
+        lambda f: (b := d.textbbox((0, 0), "CapCut A", font=f))[2] - b[0] >= round(196 * k),
+        index=2,
+    )
+    bb_main = d.textbbox((0, 0), "CapCut A", font=font)
+    bb_cap = d.textbbox((0, 0), "A", font=font)
+    mw = bb_main[2] - bb_main[0]
+    cap_h = bb_cap[3] - bb_cap[1]
+    d.text((ox - bb_main[0], oy - bb_cap[1]), "CapCut A", font=font, fill=255)
+    stem_w = max(3, round(7.5 * k))
+    stem_x = ox + mw + round(5 * k)
+    stem_top = oy + round(cap_h * 0.28)
+    stem_bot = oy + cap_h
+    d.rectangle([stem_x, stem_top, stem_x + stem_w, stem_bot], fill=255)
+    star_r = 8.5 * k
+    d.polygon(_star_pts(stem_x + stem_w / 2.0, oy + cap_h * 0.04, star_r, 0.24), fill=255)
+    return trim_glyphs(np.array(im))
+
+
+def draw_jianying(width: int = 335) -> np.ndarray:
+    """Jianying '剪映AI' heavy sans wordmark."""
+    return trim_glyphs(
+        render(
+            "剪映AI",
+            width=width,
+            opts={"font": "/System/Library/Fonts/Hiragino Sans GB.ttc", "font_index": 2, "dilate": 2},
+        )
+    )
 
 
 def draw_wan(width: int = 335) -> np.ndarray:
@@ -360,9 +458,7 @@ def draw_wan(width: int = 335) -> np.ndarray:
     )
     bb = probe.textbbox((0, 0), text, font=font)
     d.text((round((102 + 19) * k) - bb[0], round(h / 2 - (bb[3] - bb[1]) / 2) - bb[1]), text, font=font, fill=255)
-    arr = np.array(im)
-    ys, xs = np.where(arr > 0)
-    return arr[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+    return trim_glyphs(np.array(im))
 
 
 def draw_genspark(width: int = 360) -> np.ndarray:
@@ -396,15 +492,16 @@ def draw_genspark(width: int = 360) -> np.ndarray:
     gb = d.textbbox((0, 0), "G", font=font)
     tb = d.textbbox((0, 0), "Genspark", font=font)
     d.text((round((106 + 36) * k) - tb[0], round(31 * k) - gb[1]), "Genspark", font=font, fill=255)
-    arr = np.array(im)
-    ys, xs = np.where(arr > 0)
-    return arr[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+    return trim_glyphs(np.array(im))
 
 
 _CUSTOM_RENDERERS = {
     "catlogo_alpha.png": draw_catlogo,
     "microsoft_alpha.png": draw_msbadge,
-    "samsung_en_alpha.png": draw_samsung_en,
+    "mindvideo_alpha.png": draw_mindvideo,
+    "higgsfield_alpha.png": draw_higgsfield,
+    "capcut_alpha.png": draw_capcut,
+    "jianying_alpha.png": draw_jianying,
     "wan_alpha.png": draw_wan,
     "genspark_alpha.png": draw_genspark,
 }

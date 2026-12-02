@@ -450,11 +450,13 @@ remove-ai-watermarks batch ./images --mode all
 Visible mark support includes:
 
 - Google Gemini and Nano Banana visible sparkle watermark;
-- Doubao, the Jimeng wordmark and top-left `AI生成` layouts, Qwen, Kling AI,
+- Doubao, the Jimeng wordmark and top-left `AI生成` layouts, Qwen, Wan, Kling AI,
   Yuanbao, Dola, WorkBuddy, Baidu, LiblibAI's bottom-center wordmark and compact
-  top-left pill, and RunningHub labels;
+  top-left pill, RunningHub, MindVideo AI, Higgsfield AI, CapCut AI, and
+  Jianying AI (`剪映AI`) labels;
 - calibrated Microsoft top-right white and beige AI-badge layouts;
-- calibrated Italian, Korean, and Russian Samsung Galaxy AI disclosures;
+- calibrated Italian, Korean, Russian, English, Spanish, and French Samsung
+  Galaxy AI disclosures;
 - a generic brand-less bottom-right `AI生成` fallback for OS/gallery-level
   AI-edit stamps that carry no vendor wordmark of their own (vivo and Xiaomi
   Gallery confirmed); synthetic-only calibration, weaker evidence than the

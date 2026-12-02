@@ -33,6 +33,10 @@ class TestCatalog:
             "generic_ai_label",
             "openart",
             "genspark",
+            "mindvideo",
+            "higgsfield",
+            "capcut",
+            "jianying",
             "jimeng_pill",
         ]
 
@@ -57,6 +61,10 @@ class TestCatalog:
         assert by_key["jimeng_pill"].location == "top-left"
         assert by_key["openart"].location == "frame-center"
         assert by_key["genspark"].location == "frame-center"
+        assert by_key["mindvideo"].location == "top-right"
+        assert by_key["higgsfield"].location == "bottom-right"
+        assert by_key["capcut"].location == "top-left"
+        assert by_key["jianying"].location == "bottom-right"
 
     def test_get_mark_unknown_raises(self):
         with pytest.raises(KeyError):
@@ -132,6 +140,10 @@ class TestScan:
             "generic_ai_label",
             "openart",
             "genspark",
+            "mindvideo",
+            "higgsfield",
+            "capcut",
+            "jianying",
             "jimeng_pill",
         }
 
@@ -598,6 +610,20 @@ class TestArbiter:
         fired = {d.candidate.key for d in reg.decide(cands, reg.Context("auto", frozenset()))}
         assert fired == {"jimeng", "jimeng_pill"}
 
+    def test_jianying_wordmark_corroborates_pill_while_capcut_suppresses_it(self):
+        """Jianying co-stamps the top-left AI生成 pill; international CapCut does not."""
+        jianying_cands = [
+            self._c("jianying", strict=True, relaxed=True),
+            self._c("jimeng_pill", strict=False, relaxed=True, flat=False),
+        ]
+        assert self._keys(jianying_cands, reg.Context("auto", frozenset())) == {"jianying", "jimeng_pill"}
+
+        capcut_cands = [
+            self._c("capcut", strict=True, relaxed=True),
+            self._c("jimeng_pill", strict=True, relaxed=True, flat=True),
+        ]
+        assert self._keys(capcut_cands, reg.Context("auto", frozenset({"jimeng"}))) == {"capcut"}
+
 
 class TestSinglePassPerception:
     """``detect_both`` must equal two ``detect`` calls, for strictly less work.
@@ -727,10 +753,12 @@ class TestPillSuppressors:
     def test_other_bytedance_product_suppresses_the_pill(self):
         pill = reg.get_mark("jimeng_pill")
         expected = {
-            m.key for m in reg.known_marks() if m.manufacturer == pill.manufacturer and m.product != pill.product
+            m.key
+            for m in reg.known_marks()
+            if m.manufacturer == pill.manufacturer and m.product not in reg._PILL_COMPANION_PRODUCTS
         }
         assert reg._pill_suppressors() == expected
-        assert expected == {"dola", "doubao"}
+        assert expected == {"capcut", "dola", "doubao"}
 
     def test_other_manufacturers_do_not_suppress_the_pill(self):
         assert reg._keep_pill({"qwen"}, provenance=frozenset({"jimeng"}), footprint_flat=1.0)

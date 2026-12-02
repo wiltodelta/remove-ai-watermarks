@@ -41,7 +41,8 @@ logger = logging.getLogger(__name__)
 # genuine mark while killing the icon/thumbnail noise band (<=96 px). Detection is
 # skipped (verdict stays "unknown", the safe default) rather than risk a false
 # positive; removal is gated on detection, so it is suppressed too.
-_MIN_DETECT_SHORT_SIDE = 200
+MIN_DETECT_SHORT_SIDE = 200
+_MIN_DETECT_SHORT_SIDE = MIN_DETECT_SHORT_SIDE
 
 # Provenance-confirmed NCC relaxation. When external metadata already confirms the
 # vendor (so the mark is present with high prior), a faint or slightly re-rendered

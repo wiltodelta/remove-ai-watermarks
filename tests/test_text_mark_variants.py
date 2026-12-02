@@ -6,11 +6,25 @@ import cv2
 import numpy as np
 import pytest
 
-from remove_ai_watermarks import _text_mark_engine
+from remove_ai_watermarks import _text_mark_engine, watermark_registry
+from remove_ai_watermarks.capcut_engine import CapCutEngine
 from remove_ai_watermarks.doubao_engine import DoubaoEngine, _OutlinedDoubaoEngine
+from remove_ai_watermarks.higgsfield_engine import HiggsfieldEngine
+from remove_ai_watermarks.jianying_engine import JianyingEngine
 from remove_ai_watermarks.microsoft_engine import MicrosoftEngine
+from remove_ai_watermarks.mindvideo_engine import MindVideoEngine
 from remove_ai_watermarks.samsung_engine import SamsungEngine
 from remove_ai_watermarks.yuanbao_engine import YuanbaoEngine
+from scripts.render_visible_examples import stamp_image_mark
+
+
+def _dark_ink_paper(asset_name: str, *, width: int, height: int, x: int, y: int, gw: int, gh: int) -> np.ndarray:
+    alpha = _text_mark_engine.load_alpha_template(asset_name)
+    assert alpha is not None
+    ink = cv2.resize(alpha, (gw, gh), interpolation=cv2.INTER_LINEAR)[:, :, None]
+    paper = np.full((height, width, 3), 252, np.uint8)
+    paper[y : y + gh, x : x + gw] = np.clip(252.0 * (1.0 - ink) + 20.0 * ink, 0, 255).astype(np.uint8)
+    return paper
 
 
 def _stamp_variant(engine, variant_index: int, *, width: int = 1280, height: int = 960):
@@ -55,6 +69,9 @@ def _stamp_variant(engine, variant_index: int, *, width: int = 1280, height: int
         (YuanbaoEngine(), 0, "yuanbao_compact_alpha.png"),
         (SamsungEngine(), 0, "samsung_ko_alpha.png"),
         (SamsungEngine(), 1, "samsung_ru_alpha.png"),
+        (SamsungEngine(), 2, "samsung_en_alpha.png"),
+        (SamsungEngine(), 3, "samsung_es_alpha.png"),
+        (SamsungEngine(), 4, "samsung_fr_alpha.png"),
         (MicrosoftEngine(), 0, "microsoft_text_alpha.png"),
     ],
 )
@@ -74,7 +91,7 @@ def test_microsoft_text_variant_masks_the_enclosing_pill() -> None:
     assert np.count_nonzero(mask[changed]) / np.count_nonzero(changed) >= 0.98
 
 
-@pytest.mark.parametrize("variant_index", [0, 1])
+@pytest.mark.parametrize("variant_index", [0, 1, 2, 3, 4])
 def test_samsung_korean_and_russian_variants_mask_the_leading_sparkle_area(variant_index: int) -> None:
     _clean, marked, (x, y, _width, height) = _stamp_variant(SamsungEngine(), variant_index)
     detection = SamsungEngine().detect(marked)
@@ -108,9 +125,7 @@ def test_samsung_russian_variant_detects_outlined_mark_on_bright_background_and_
     assert det.detected
     assert det.template_asset == "samsung_ru_alpha.png"
 
-    paper = np.full((height, width, 3), 252, np.uint8)
-    ink = resized[:, :, None]
-    paper[y : y + gh, x : x + gw] = np.clip(252.0 * (1.0 - ink) + 20.0 * ink, 0, 255).astype(np.uint8)
+    paper = _dark_ink_paper(variant.config.asset_name, width=width, height=height, x=x, y=y, gw=gw, gh=gh)
     assert not engine.detect(paper).detected
 
 
@@ -144,3 +159,70 @@ def test_workbuddy_provenance_relaxes_threshold_for_tencent_tc260_code() -> None
     wb = WorkBuddyEngine().config
     assert producer_codes_for_mark("workbuddy") == ("911101085636549482",)
     assert (wb.detect_ncc_threshold, wb.provenance_ncc_factor) == (0.60, 0.90)
+
+
+def test_samsung_latin_locales_scale_with_short_side_and_reject_white_paper() -> None:
+    engine = SamsungEngine()
+    en, es, fr = (engine._variants[i].config for i in (2, 3, 4))
+    assert (en.scale_basis, en.detect_ncc_threshold, round(en.detect_ncc_threshold * en.provenance_ncc_factor, 3)) == (
+        "short",
+        0.38,
+        0.325,
+    )
+    assert (es.scale_basis, es.detect_ncc_threshold, round(es.detect_ncc_threshold * es.provenance_ncc_factor, 2)) == (
+        "short",
+        0.35,
+        0.31,
+    )
+    assert (fr.scale_basis, fr.detect_ncc_threshold, fr.provenance_ncc_factor) == ("short", 0.38, 1.0)
+
+    _clean, portrait, (x, y, gw, gh) = _stamp_variant(engine, 2, width=960, height=1280)
+    det = engine.detect(portrait)
+    assert det.detected
+    assert det.template_asset == "samsung_en_alpha.png"
+
+    paper = _dark_ink_paper("samsung_en_alpha.png", width=960, height=1280, x=x, y=y, gw=gw, gh=gh)
+    assert not engine.detect(paper, provenance=True).detected
+
+
+@pytest.mark.parametrize(
+    ("key", "engine_cls"),
+    [
+        ("mindvideo", MindVideoEngine),
+        ("higgsfield", HiggsfieldEngine),
+        ("capcut", CapCutEngine),
+        ("jianying", JianyingEngine),
+    ],
+)
+def test_corner_anchored_box_engines_detect_remove_and_reject_additive_grid_decoys(key: str, engine_cls: type) -> None:
+    engine = engine_cls()
+    cfg = engine.config
+    alpha = _text_mark_engine.load_alpha_template(cfg.asset_name)
+    assert alpha is not None
+
+    # Build an additive 1D row + 1D column grid decoy (panel/window intersections) whose
+    # separable profile matches the silhouette's row and column means (raw NCC > gate)
+    # while having zero 2D glyph interaction after row/column projection.
+    decoy = np.full((960, 1280, 3), 40, np.uint8)
+    base = engine.scale_base(decoy)
+    gw = int(cfg.alpha_width_frac * base)
+    gh = int(cfg.alpha_height_frac * base)
+    loc = engine.locate(decoy)
+    dx = loc.x if "l" in cfg.corner else loc.x + loc.w - gw
+    dy = loc.y if "t" in cfg.corner else loc.y + loc.h - gh
+    sil = (cv2.resize(alpha, (gw, gh), interpolation=cv2.INTER_AREA) > 0.2).astype(np.float32)
+    separable = sil.mean(axis=1, keepdims=True) + sil.mean(axis=0, keepdims=True) - float(sil.mean())
+    separable = (separable - float(separable.min())) / max(1e-6, float(np.ptp(separable)))
+    grid = np.clip(40.0 + 205.0 * separable, 0, 255).astype(np.uint8)
+    decoy[dy : dy + gh, dx : dx + gw] = np.repeat(grid[:, :, None], 3, axis=2)
+    assert not engine.detect(decoy, provenance=True).detected
+
+    stamped = stamp_image_mark(key, np.full((1280, 960, 3), 85, np.uint8))
+    assert stamped is not None
+    portrait, _box = stamped
+
+    det = watermark_registry.get_mark(key).detect(portrait)
+    assert det.detected
+    cleaned, region = watermark_registry.get_mark(key).remove(portrait, backend="cv2", detection=det)
+    assert region is not None
+    assert not watermark_registry.get_mark(key).detect(cleaned).detected

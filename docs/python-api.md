@@ -590,10 +590,38 @@ discarded. The source must stay unchanged during processing.
 
 `inspect_audio_metadata(source)` returns `AudioMetadataReport`, and `remove_audio_metadata(source, output=None, *, keep_standard=True)` strips AI creation tags and C2PA manifests without re-encoding audio frames (`AudioMetadataResult`). `remove_audio_all(source, output=None, *, include_invisible=False, scheme="auto", method="auto", low_memory=False, ...)` returns `AudioAllResult`, always writing a metadata-cleaned output (`<source>_clean<ext>` by default) and optionally cleaning compatible waveform watermarks when `include_invisible=True`. `remove_audio_batch(input_dir, output_dir=None, *, mode="all", include_invisible=False, low_memory=False, ...)` runs sequentially over a directory and returns `AudioBatchSummary` of `AudioBatchItem` rows. Pass `low_memory=True` on `remove_audio_invisible`, `remove_audio_all`, or `remove_audio_batch`, or call `raiw.release_audio_models()` / `raiw.release_models()` explicitly, to evict cached neural codec and detector weights from CPU/CUDA/MPS memory.
 
-`AudioRemovalResult` includes `before`, `after`, `frames_processed`,
-`verified_removed`, `skipped`, `removed_markers`, `method`, `verification_scope`,
+`AudioRemovalResult` and `AudioAllResult` report local detection, waveform
+regeneration, and verified removal as distinct fields (mirrored in CLI `--json`):
+`resolved_vendor` (`"google"`, `"elevenlabs"`, `"suno"`, `"udio"`, etc., or `None`),
+`source_detected` (`True` only when a compatible local public decoder matched the
+source), `regenerated` (`True` when the audio waveform was resynthesized or
+filtered), `waveform_action` (`"regenerated"` or `"skipped"` on
+`AudioRemovalResult`; `"regenerated"`, `"transcoded"`, or `"preserved"` on
+`AudioAllResult`), `verified_removed` (`True`, `False`, or `None`), and
+`removal_outcome` (`"verified_removed"`, `"regenerated_unverified"`, `"retained"`,
+or `"skipped"` on `AudioRemovalResult`; `"verified_removed"`,
+`"regenerated_unverified"`, `"retained"`, `"preserved"`, or `"metadata_only"` on
+`AudioAllResult`). `AudioRemovalResult` also includes `before`, `after`,
+`frames_processed`, `skipped`, `removed_markers`, `method`, `verification_scope`,
 delivered-file `fidelity`, and `quality_passed`. `verified_removed=None` means unverified, not
-success. Fidelity includes RMS and maximum error, SNR, peak amplitude, clipping
+success: Google SynthID and ElevenLabs metadata-identified tracks auto-route to
+oracle-certified 44.1 kHz DAC with `removal_outcome="regenerated_unverified"`,
+while Suno and Udio metadata-identified tracks preserve audio under `auto` unless
+an explicit `vendor` hint (or `allow_unverified=True`) requests regeneration:
+
+```python
+# Auto: inspects public decoders (AudioSeal, WavMark, Perth v1) and auto-routes
+# metadata-identified Google SynthID or ElevenLabs audio to 44.1 kHz DAC.
+auto_res = raiw.remove_audio_all("input.mp3", "clean.mp3", include_invisible=True)
+# auto_res.source_detected, auto_res.regenerated, auto_res.verified_removed, auto_res.removal_outcome
+
+# Stripped or unverified proprietary generators (Google, ElevenLabs, Suno, Udio):
+hint_res = raiw.remove_audio_all("stripped_track.mp3", "clean.mp3", vendor="suno")
+# hint_res.resolved_vendor == "suno", hint_res.regenerated is True,
+# hint_res.verified_removed is None, hint_res.removal_outcome == "regenerated_unverified"
+```
+
+Fidelity includes RMS and maximum error, SNR, peak amplitude, clipping
 count, and frame count against the decoded marked source. Native channels,
 sample rate, and decoded sample-frame count must survive processing. Long audio
 tracks (`> 30 s`) are verified across bounded `<= 30 s` `whole_segments` passes
@@ -918,6 +946,14 @@ latent regeneration runs at `long_side` (default 512) and upscales
 cleanly to native `(width, height)` at native frame rate (`fps=None`) with CIE Lab low-frequency color anchoring by default. Pass `low_memory=True` on `remove_video_invisible`, `remove_video_all`, or `remove_video_batch` (or call `raiw.release_video_models()` / `raiw.release_models()`) to release cached video/audio models and empty CUDA/MPS allocator caches immediately after processing (`remove_video_all` also releases owned video runtimes automatically before entering `include_audio_invisible=True`). `VideoAllResult` also
 records `audio_verification_scope` and `audio_quality_passed` when
 `include_audio_invisible=True`.
+
+| Video profile | Extras & compute | Containers & pixel formats | VFR, timestamps & metadata checks | Default audio retention (`include_audio_invisible="auto"`) |
+| --- | --- | --- | --- | --- |
+| `synthid` | `[video,diffusion]`; `cpu`, `mps`, or `cuda` (`auto` picks `cuda` -> `mps` -> `cpu`) | `.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, `.flv`; SDR 8-bit & 10-bit HDR | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Auto-scrubs mono/stereo/5.1/7.1 audio via 44.1 kHz 3-codebook DAC (`14 kHz` HF preservation; `audio.stream_action="processed"`, `watermark_status="unverified"`), including metadata-stripped clips when `invisible_profile="synthid"` |
+| `seedance` | `[video,diffusion]`; `cpu`, `mps`, or `cuda` | All 7 containers; SDR 8-bit & 10-bit HDR (even dimensions) | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Clean audio packets stream-copied byte-for-byte (`audio.stream_action="copied_if_present"`, ISOBMFF AAC priming `elst` preserved) |
+| `wan21-synthid` | `[video,diffusion]`; BF16 NVIDIA CUDA (`>= 8 GiB` VRAM) or explicit `device="mps"` | All 7 containers; SDR 8-bit & 10-bit HDR (`193`-frame causal chunks, `81`-frame on 1080p / `< 16 GiB`) | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Same 44.1 kHz DAC SynthID audio scrub as `synthid` |
+| `wan21-seedance` | `[video,diffusion]`; BF16 NVIDIA CUDA (`>= 8 GiB` VRAM) or explicit `device="mps"` | All 7 containers; SDR 8-bit & 10-bit HDR | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Clean audio packets stream-copied byte-for-byte |
+| `auto` (default) | `[video,diffusion]`; selects `wan21-*` on eligible BF16 CUDA, else 2D `synthid` / `seedance` | All 7 containers | Same container, VFR PTS, frame-count, and post-mux metadata checks | Routes ByteDance/Seedance cohorts to byte-identical audio copy and SynthID cohorts to 44.1 kHz DAC |
 
 ## Remove a supported visible video mark
 

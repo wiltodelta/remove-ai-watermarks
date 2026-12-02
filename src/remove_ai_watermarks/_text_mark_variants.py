@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import cv2
+import numpy as np
 
 from remove_ai_watermarks._text_mark_engine import (
     BottomRightAnchoredEngine,
@@ -12,7 +14,9 @@ from remove_ai_watermarks._text_mark_engine import (
     TextMarkDetection,
     TextMarkEngine,
     TextMarkLocation,
+    TextMarkScan,
     best_detection,
+    glyph_detail_ncc,
 )
 
 if TYPE_CHECKING:
@@ -84,6 +88,61 @@ class GlyphTextMarkEngine(TextMarkEngine):
             dilate=2 if dilate is None else max(0, dilate),
         )
 
+    def _anchored_ladder_best(
+        self,
+        image: NDArray[Any],
+        loc: TextMarkLocation,
+        *,
+        response: NDArray[Any] | None = None,
+        max_x_frac: float,
+        max_y_frac: float,
+    ) -> tuple[float, tuple[int, int, int, int] | None]:
+        """Find the strongest template match within the corner anchor window."""
+        resp = self._detect_response(image, loc) if response is None else response
+        silhouette = self._glyph_silhouette()
+        if resp is None or silhouette is None:
+            return 0.0, None
+        frame_h, frame_w = image.shape[:2]
+        anchor_base = min(frame_h, frame_w)
+        base = self.scale_base(image)
+        cfg = self.config
+        corner = cfg.corner
+        best_score = 0.0
+        best_box: tuple[int, int, int, int] | None = None
+        for scale in cfg.ladder:
+            glyph_w = max(cfg.min_gw, int(cfg.alpha_width_frac * base * scale))
+            glyph_h = max(4, int(cfg.alpha_height_frac * base * scale))
+            if glyph_w >= resp.shape[1] or glyph_h >= resp.shape[0]:
+                continue
+            scores_w = resp.shape[1] - glyph_w + 1
+            scores_h = resp.shape[0] - glyph_h + 1
+            if "r" in corner:
+                min_x = max(0, round(frame_w - loc.x - glyph_w - max_x_frac * anchor_base))
+                max_x = min(scores_w - 1, frame_w - loc.x - glyph_w)
+            else:
+                min_x = 0
+                max_x = min(scores_w - 1, max(0, round(max_x_frac * anchor_base - loc.x)))
+            if "b" in corner:
+                min_y = max(0, round(frame_h - loc.y - glyph_h - max_y_frac * anchor_base))
+                max_y = min(scores_h - 1, frame_h - loc.y - glyph_h)
+            else:
+                min_y = 0
+                max_y = min(scores_h - 1, max(0, round(max_y_frac * anchor_base - loc.y)))
+            if min_x > max_x or min_y > max_y:
+                continue
+            template = cv2.resize(silhouette, (glyph_w, glyph_h), interpolation=cv2.INTER_AREA)
+            if cfg.template_blur > 0 and cfg.detect_frontend != "binary":
+                k = max(3, round(cfg.template_blur * glyph_h) | 1)
+                template = cv2.GaussianBlur(template, (k, k), 0)
+            sub = np.ascontiguousarray(resp[min_y : max_y + glyph_h, min_x : max_x + glyph_w])
+            scores = cv2.matchTemplate(sub, template, cv2.TM_CCOEFF_NORMED)
+            _, score, _, point = cv2.minMaxLoc(scores)
+            if score > best_score:
+                x, y = min_x + int(point[0]), min_y + int(point[1])
+                best_score = float(score)
+                best_box = (x, y, x + glyph_w - 1, y + glyph_h - 1)
+        return best_score, best_box
+
 
 class BottomRightGlyphTextMarkEngine(GlyphTextMarkEngine, BottomRightAnchoredEngine):
     """Glyph-mask variant whose accepted match must hug the bottom-right corner."""
@@ -98,36 +157,13 @@ class BottomRightGlyphTextMarkEngine(GlyphTextMarkEngine, BottomRightAnchoredEng
         *,
         response: NDArray[Any] | None = None,
     ) -> tuple[float, tuple[int, int, int, int] | None]:
-        """Find the strongest match among placements that satisfy the anchor."""
-        resp = self._detect_response(image, loc) if response is None else response
-        silhouette = self._glyph_silhouette()
-        if resp is None or silhouette is None:
-            return 0.0, None
-        frame_h, frame_w = image.shape[:2]
-        anchor_base = min(frame_h, frame_w)
-        base = self.scale_base(image)
-        best_score = 0.0
-        best_box: tuple[int, int, int, int] | None = None
-        for scale in self.config.ladder:
-            glyph_w = max(self.config.min_gw, int(self.config.alpha_width_frac * base * scale))
-            glyph_h = max(4, int(self.config.alpha_height_frac * base * scale))
-            if glyph_w >= resp.shape[1] or glyph_h >= resp.shape[0]:
-                continue
-            template = cv2.resize(silhouette, (glyph_w, glyph_h), interpolation=cv2.INTER_AREA)
-            scores = cv2.matchTemplate(resp, template, cv2.TM_CCOEFF_NORMED)
-            min_x = max(0, round(frame_w - loc.x - glyph_w - self._ANCHOR_MAX_RIGHT * anchor_base))
-            max_x = min(scores.shape[1] - 1, frame_w - loc.x - glyph_w)
-            min_y = max(0, round(frame_h - loc.y - glyph_h - self._ANCHOR_MAX_BOTTOM * anchor_base))
-            max_y = min(scores.shape[0] - 1, frame_h - loc.y - glyph_h)
-            if min_x > max_x or min_y > max_y:
-                continue
-            anchored = scores[min_y : max_y + 1, min_x : max_x + 1]
-            _, score, _, point = cv2.minMaxLoc(anchored)
-            if score > best_score:
-                x, y = min_x + int(point[0]), min_y + int(point[1])
-                best_score = float(score)
-                best_box = (x, y, x + glyph_w - 1, y + glyph_h - 1)
-        return best_score, best_box
+        return self._anchored_ladder_best(
+            image,
+            loc,
+            response=response,
+            max_x_frac=self._ANCHOR_MAX_RIGHT,
+            max_y_frac=self._ANCHOR_MAX_BOTTOM,
+        )
 
 
 def _box_footprint(
@@ -227,3 +263,61 @@ class BottomRightBoxTextMarkEngine(BottomRightGlyphTextMarkEngine):
             pad_left_height=self._BOX_PAD_LEFT_HEIGHT,
             pad_right_height=self._BOX_PAD_RIGHT_HEIGHT,
         )
+
+
+@dataclass(frozen=True)
+class _CornerTextMarkScan(TextMarkScan):
+    detail_ok: bool = True
+
+
+class CornerAnchoredBoxTextMarkEngine(BoxTextMarkEngine):
+    """Box-footprint detector constrained to a corner anchor and 2D glyph detail."""
+
+    _ANCHOR_MAX_X = 0.045
+    _ANCHOR_MAX_Y = 0.050
+    _MIN_GLYPH_DETAIL_NCC = 0.40
+
+    def _ladder_best(
+        self,
+        image: NDArray[Any],
+        loc: TextMarkLocation,
+        *,
+        response: NDArray[Any] | None = None,
+    ) -> tuple[float, tuple[int, int, int, int] | None]:
+        return self._anchored_ladder_best(
+            image,
+            loc,
+            response=response,
+            max_x_frac=self._ANCHOR_MAX_X,
+            max_y_frac=self._ANCHOR_MAX_Y,
+        )
+
+    def _scan(self, image: NDArray[Any] | None) -> TextMarkScan:
+        scan = super()._scan(image)
+        if self._MIN_GLYPH_DETAIL_NCC <= 0.0 or scan.score is None:
+            return scan
+        min_gate = self.config.detect_ncc_threshold * self.config.provenance_ncc_factor
+        if scan.score < min_gate:
+            return scan
+        patch = scan.match_patch
+        silhouette = self._glyph_silhouette()
+        detail_ok = False
+        if patch is not None and silhouette is not None:
+            template = cv2.resize(silhouette, (patch.shape[1], patch.shape[0]), interpolation=cv2.INTER_AREA)
+            detail_ok = glyph_detail_ncc(patch, template) >= self._MIN_GLYPH_DETAIL_NCC
+        return _CornerTextMarkScan(
+            loc=scan.loc,
+            box=scan.box,
+            base=scan.base,
+            frame=scan.frame,
+            coverage=scan.coverage,
+            score=scan.score,
+            match_box=scan.match_box,
+            match_patch=scan.match_patch,
+            detail_ok=detail_ok,
+        )
+
+    def _post_gate(self, det: TextMarkDetection, scan: TextMarkScan) -> TextMarkDetection:
+        if det.detected and not getattr(scan, "detail_ok", True):
+            det.detected = False
+        return det

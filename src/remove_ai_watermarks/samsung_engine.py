@@ -2,9 +2,10 @@
 
 Samsung's on-device Generative AI photo edits burn a visible localized wordmark
 into the bottom-LEFT corner (calibrated here for Italian ``✦ Contenuti generati
-dall'AI``, Korean ``✦ AI로 생성한 콘텐츠``, and Russian ``✦ Содержимое,
-сгенерированное ИИ``; other locales are not yet detected, though the fill mask
-itself is locale-agnostic).
+dall'AI``, Korean ``✦ AI로 생성한 콘텐츠``, Russian ``✦ Содержимое,
+сгенерированное ИИ``, English ``✦ AI-generated content``, Spanish ``✦ Contenido
+generado por IA``, and French ``✦ Contenu généré par l'IA``; other locales are
+not yet detected, though the fill mask itself is locale-agnostic).
 It is a faint, near-white semi-transparent overlay, the same overlay class as the
 Doubao/Jimeng marks but bottom-left.
 
@@ -33,7 +34,13 @@ import cv2
 import numpy as np
 
 from remove_ai_watermarks import _text_mark_engine, image_io
-from remove_ai_watermarks._text_mark_engine import TextMarkConfig, TextMarkDetection, TextMarkLocation
+from remove_ai_watermarks._text_mark_engine import (
+    MIN_DETECT_SHORT_SIDE,
+    TextMarkConfig,
+    TextMarkDetection,
+    TextMarkLocation,
+    TextMarkScan,
+)
 from remove_ai_watermarks._text_mark_variants import BoxTextMarkEngine, TextMarkVariantsMixin
 
 if TYPE_CHECKING:
@@ -160,6 +167,37 @@ class _RussianSamsungEngine(BoxTextMarkEngine):
         _RU_DX_CACHE[asset] = (dx / peak * 255.0).astype(np.uint8)
         return _RU_DX_CACHE[asset]
 
+    def _scan(self, image: NDArray[Any] | None) -> TextMarkScan:
+        if image is None or image.size == 0 or min(image.shape[:2]) < MIN_DETECT_SHORT_SIDE:
+            return TextMarkScan(None, None, 0)
+        loc = self.locate(image)
+        x, y, bw, bh = loc.bbox
+        base = self.scale_base(image)
+        if bh < 12 or bw < 32:
+            empty = np.zeros((max(1, bh), max(1, bw)), np.uint8)
+            return TextMarkScan(loc, empty, base, frame=image.shape[:2], score=0.0)
+        roi = image_io.to_bgr(image[y : y + bh, x : x + bw]).astype(np.float32)
+        luma = roi.mean(axis=2)
+        sat = roi.max(axis=2) - roi.min(axis=2)
+        resp = self._detect_response(image, loc, _fields=(luma, sat, luma))
+        score, match_box = self._ladder_best(image, loc, response=resp)
+        match_patch: NDArray[Any] | None = None
+        if resp is not None and match_box is not None:
+            x0, y0, x1, y1 = match_box
+            match_patch = resp[y0 : y1 + 1, x0 : x1 + 1]
+        box = resp if resp is not None else np.zeros((bh, bw), np.uint8)
+        coverage = float(np.count_nonzero(box)) / float(max(1, bw * bh))
+        return TextMarkScan(
+            loc,
+            box,
+            base,
+            frame=image.shape[:2],
+            coverage=coverage,
+            score=score,
+            match_box=match_box,
+            match_patch=match_patch,
+        )
+
     def _detect_response(
         self,
         image: NDArray[Any],
@@ -216,6 +254,18 @@ class _RussianSamsungEngine(BoxTextMarkEngine):
         return best_score, best_box
 
 
+_LATIN_SHORT_CONFIG = replace(
+    _CONFIG,
+    scale_basis="short",
+    margin_x_frac=0.018,
+    margin_bottom_frac=0.010,
+    height_frac=0.048,
+    ladder=(0.95, 1.0, 1.05),
+    max_saturation=80,
+    detect_frontend="contrast",
+)
+
+
 class SamsungEngine(TextMarkVariantsMixin):
     """Detect/localize the visible Samsung Galaxy AI text mark (locate -> mask; mask feeds the fill)."""
 
@@ -251,6 +301,39 @@ class SamsungEngine(TextMarkVariantsMixin):
                     max_saturation=80,
                     detect_frontend="contrast",
                     detect_ncc_threshold=0.32,
+                    provenance_ncc_factor=1.0,
+                )
+            ),
+            _RussianSamsungEngine(
+                replace(
+                    _LATIN_SHORT_CONFIG,
+                    asset_name="samsung_en_alpha.png",
+                    width_frac=0.310,
+                    alpha_width_frac=0.2345,
+                    alpha_height_frac=0.2345 * 58 / 598,
+                    detect_ncc_threshold=0.38,
+                    provenance_ncc_factor=0.325 / 0.38,
+                )
+            ),
+            _RussianSamsungEngine(
+                replace(
+                    _LATIN_SHORT_CONFIG,
+                    asset_name="samsung_es_alpha.png",
+                    width_frac=0.380,
+                    alpha_width_frac=0.310,
+                    alpha_height_frac=0.310 * 46 / 591,
+                    detect_ncc_threshold=0.35,
+                    provenance_ncc_factor=0.31 / 0.35,
+                )
+            ),
+            _RussianSamsungEngine(
+                replace(
+                    _LATIN_SHORT_CONFIG,
+                    asset_name="samsung_fr_alpha.png",
+                    width_frac=0.340,
+                    alpha_width_frac=0.2687,
+                    alpha_height_frac=0.2687 * 55 / 593,
+                    detect_ncc_threshold=0.38,
                     provenance_ncc_factor=1.0,
                 )
             ),

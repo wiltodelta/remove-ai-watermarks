@@ -89,8 +89,10 @@ Known examples:
   bottom-right template also remains specific to its measured glyph layout,
   although it now handles marks tinted by saturated backgrounds.
 - Samsung detection is calibrated for the Italian
-  `Contenuti generati dall'AI`, Korean `AI로 생성한 콘텐츠`, and Russian
-  `Содержимое, сгенерированное ИИ` text variants.
+  `Contenuti generati dall'AI`, Korean `AI로 생성한 콘텐츠`, Russian
+  `Содержимое, сгенерированное ИИ`, English `AI-generated content`, Spanish
+  `Contenido generado por IA`, and French `Contenu généré par l'IA` text
+  variants.
 - The Jimeng top-left pill has a weak visual detector and is intentionally
   subject to additional product and background checks.
 - The compact LiblibAI top-left pill is generic on its own. Automatic removal

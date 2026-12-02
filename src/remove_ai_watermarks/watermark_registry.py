@@ -27,7 +27,7 @@ Entries:
   - ``yuanbao`` -- Tencent Yuanbao "元宝 / AI生成" two-line mark, bottom-right.
   - ``dola`` -- ByteDance Dola "Dola AI" image disclosure, bottom-right.
   - ``workbuddy`` -- Tencent WorkBuddy "AI生成 / WORKBUDDY" disclosure, bottom-right.
-  - ``samsung`` -- Samsung Galaxy AI Italian or Korean disclosure, bottom-left.
+  - ``samsung`` -- Samsung Galaxy AI localized disclosure (it/ko/ru/en/es/fr), bottom-left.
   - ``jimeng_pill`` -- Jimeng-basic "AI生成" pill or solid label, top-left.
   - ``runninghub`` -- RunningHub "RunningHub AI生成" text, top-left (gray front-end).
   - ``baidu`` -- Baidu "百度 AI生成" text + white tag, bottom-right.
@@ -41,6 +41,10 @@ Entries:
     ``openart_engine.py``.
   - ``genspark`` -- Genspark sparkle badge and "Genspark" wordmark, frame-center;
     provisional calibration (see ``genspark_engine.py``).
+  - ``mindvideo`` -- MindVideo AI emblem and "MindVideo AI" wordmark, top-right.
+  - ``higgsfield`` -- Higgsfield AI "HIGGSFIELD AI" wordmark and badge, bottom-right.
+  - ``capcut`` -- CapCut AI "CapCut Ai" wordmark, top-left.
+  - ``jianying`` -- ByteDance Jianying "剪映AI" wordmark, bottom-right.
 """
 
 from __future__ import annotations
@@ -310,6 +314,9 @@ class KnownMark:
     # False for a weak detector that may be acted on after corroboration but must not
     # itself grant a sibling the relaxed trust level.
     can_corroborate: bool = True
+    # Additional product families whose strict detection also corroborates this mark
+    # (for example Jianying's bottom-right wordmark co-occurring with Jimeng's top-left pill).
+    companion_products: tuple[str, ...] = ()
 
     def features(self, image: NDArray[Any]) -> dict[str, float]:
         """Physical features the mark reports for the arbiter's gate (empty if none)."""
@@ -467,6 +474,10 @@ _ENGINE_CLASS: dict[str, tuple[str, str]] = {
     "generic_ai_label": ("generic_ai_label_engine", "GenericAiLabelEngine"),
     "openart": ("openart_engine", "OpenArtEngine"),
     "genspark": ("genspark_engine", "GensparkEngine"),
+    "mindvideo": ("mindvideo_engine", "MindVideoEngine"),
+    "higgsfield": ("higgsfield_engine", "HiggsfieldEngine"),
+    "capcut": ("capcut_engine", "CapCutEngine"),
+    "jianying": ("jianying_engine", "JianyingEngine"),
     "wan": ("wan_engine", "WanEngine"),
 }
 
@@ -896,6 +907,42 @@ _REGISTRY: tuple[KnownMark, ...] = (
         label_regime=None,
         provenance_signals=(),
     ),
+    _text_mark(
+        "mindvideo",
+        "MindVideo AI badge and wordmark",
+        "top-right",
+        platform="MindVideo AI (visible MindVideo AI mark detected)",
+        manufacturer="mindvideo",
+        label_regime=None,
+        provenance_signals=(),
+    ),
+    _text_mark(
+        "higgsfield",
+        "Higgsfield AI wordmark and badge",
+        "bottom-right",
+        platform="Higgsfield AI (visible HIGGSFIELD AI mark detected)",
+        manufacturer="higgsfield",
+        label_regime=None,
+        provenance_signals=("hf_job",),
+    ),
+    _text_mark(
+        "capcut",
+        "CapCut AI wordmark",
+        "top-left",
+        platform="CapCut AI (visible CapCut AI mark detected)",
+        manufacturer="bytedance",
+        label_regime=None,
+        provenance_signals=(),
+    ),
+    _text_mark(
+        "jianying",
+        "Jianying 剪映AI wordmark",
+        "bottom-right",
+        platform="ByteDance Jianying (visible 剪映AI mark detected)",
+        manufacturer="bytedance",
+        label_regime=None,
+        provenance_signals=(),
+    ),
     # Same product as the Jimeng wordmark, so a strict wordmark relaxes it (LiblibAI's
     # wordmark and pill share a product the same way).
     KnownMark(
@@ -914,12 +961,16 @@ _REGISTRY: tuple[KnownMark, ...] = (
         _pill_features,
         _detect_both=_pill_detect_both,
         can_corroborate=False,
+        companion_products=("jianying",),
     ),
 )
 
 # Product family per mark, derived from the registry rows so registering a mark is one
 # edit. See KnownMark.product for why Doubao and Jimeng must not cross-relax.
 _PRODUCT_OF: dict[str, str] = {m.key: m.product for m in _REGISTRY}
+_COMPANION_PRODUCTS_OF: dict[str, frozenset[str]] = {
+    m.key: frozenset({m.product, *m.companion_products}) for m in _REGISTRY
+}
 
 # Weak pill detectors cannot vouch for sibling marks. Letting the Jimeng pill do so
 # produced a closed false-positive loop: a clean-image pill fire relaxed the wordmark,
@@ -971,6 +1022,12 @@ def detect_marks(
     ]
 
 
+_PILL_COMPANION_PRODUCTS: frozenset[str] = _COMPANION_PRODUCTS_OF["jimeng_pill"]
+_PILL_COMPANION_KEYS: frozenset[str] = frozenset(
+    m.key for m in _REGISTRY if m.product in _PILL_COMPANION_PRODUCTS and m.can_corroborate
+)
+
+
 def resolve_trust(
     key: str,
     *,
@@ -982,16 +1039,17 @@ def resolve_trust(
 
     The single place that turns the ``sensitivity`` policy + evidence into a per-mark
     level (which the engines consume as ``provenance = level != "strict"``). ``strict``
-    never relaxes. A mark is ``confirmed`` only on same-product evidence -- metadata
-    naming any mark of that product, or a confidently strict-detected sibling
-    (``_PRODUCT_OF``, minus the marks too weak to vouch,
-    :data:`_CANNOT_CORROBORATE`). Without that evidence a mark stays ``strict``: there is
-    no path that relaxes a gate on anything less than same-product evidence."""
+    never relaxes. A mark is ``confirmed`` only on same-product or declared companion
+    evidence -- metadata naming any mark of that product, or a confidently
+    strict-detected sibling (:data:`_COMPANION_PRODUCTS_OF`, minus the marks too weak
+    to vouch, :data:`_CANNOT_CORROBORATE`). Without that evidence a mark stays
+    ``strict``."""
     if sensitivity == "strict":
         return "strict"
     product = _PRODUCT_OF[key]
+    accepted = _COMPANION_PRODUCTS_OF.get(key) or frozenset({product})
     confirmed = _provenance_confirms_product(product, provenance) or any(
-        _PRODUCT_OF[k] == product for k in strict_keys if k != key and k not in _CANNOT_CORROBORATE
+        _PRODUCT_OF[k] in accepted for k in strict_keys if k != key and k not in _CANNOT_CORROBORATE
     )
     return "confirmed" if confirmed else "strict"
 
@@ -1005,7 +1063,9 @@ def tc260_producer_mark(code: str) -> KnownMark | None:
 def _pill_suppressors() -> set[str]:
     """Other products from the pill's manufacturer whose detection vetoes it."""
     pill = get_mark("jimeng_pill")
-    return {m.key for m in _REGISTRY if m.manufacturer == pill.manufacturer and m.product != pill.product}
+    return {
+        m.key for m in _REGISTRY if m.manufacturer == pill.manufacturer and m.product not in _PILL_COMPANION_PRODUCTS
+    }
 
 
 def _keep_pill(
@@ -1021,16 +1081,17 @@ def _keep_pill(
     in). The pill detector is weak and metadata/intent confirms the platform, not pill
     presence, so a naive confirmation-OR gate over-fires on textured ceilings and walls
     that the fill visibly smears. Arms:
-      * bottom-right "★ 即梦AI" wordmark fired -> ~94% precise, and it survives
-        metadata-STRIPPED images: remove the pill unrestricted;
+      * bottom-right "★ 即梦AI" or "剪映AI" wordmark fired -> high-precision companion
+        detection that survives metadata-STRIPPED images: remove the pill unrestricted;
       * TC260 metadata confirms Jimeng (``"jimeng" in provenance``, no wordmark) -> remove ONLY when the
         solid label template verifies the text, or when the weaker outline's top-left
         footprint is flat enough for an invisible fill (``footprint_flat``). Real
         flat-scene pills are cleaned while damaging textured false fires are left.
-    A Doubao image is TC260 too but is not Jimeng-basic, so its mark suppresses the
-    pill. The independently attributed LiblibAI pill also wins over the generic
-    ``AI生成`` label shape. Marks from other TC260 manufacturers are unrelated and do
-    not participate in this ByteDance-family decision.
+    Doubao, Dola, and international CapCut marks are ByteDance products that do not
+    co-stamp the Chinese top-left ``AI生成`` pill, so their detection suppresses it. The
+    independently attributed LiblibAI pill also wins over the generic ``AI生成`` label
+    shape. Marks from other TC260 manufacturers are unrelated and do not participate in
+    this ByteDance-family decision.
     No confirmation at all -> never remove (blocks false fires on non-Jimeng content).
 
     The suppressor set is derived from the manufacturer and product fields rather than
@@ -1038,7 +1099,7 @@ def _keep_pill(
     manufacturer cannot enable or veto this ByteDance-specific arm."""
     if "liblib_pill" in keys or _pill_suppressors() & keys:
         return False
-    if "jimeng" in keys:
+    if _PILL_COMPANION_KEYS & keys:
         return True
     if "jimeng" in provenance:
         return footprint_flat or verified_label

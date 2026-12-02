@@ -1673,7 +1673,15 @@ def remove_video_all(
 
         if pre_metadata is None:
             pre_metadata = get_ai_metadata(source_path)
-        if not inferred_audio_invisible:
+        skip_auto_synthid_preflight = (
+            auto_audio_invisible
+            and audio_scheme == "auto"
+            and (
+                invisible_profile in {"synthid", "wan21-synthid"}
+                or video_invisible_target_cohort(pre_metadata, None) == "synthid"
+            )
+        )
+        if not inferred_audio_invisible and not skip_auto_synthid_preflight:
             try:
                 preflight_befores = _video_audio_mod.preflight_video_audio_workload(
                     source_path,
@@ -2061,7 +2069,7 @@ def remove_video_all(
                 if not skip_inferred_non_synthid:
                     eff_verify = (
                         False
-                        if (inferred_audio_invisible and effective_audio_vendor == "google" and audio_scheme == "auto")
+                        if (auto_audio_invisible and effective_audio_vendor == "google" and audio_scheme == "auto")
                         else audio_verify
                     )
                     audio_call_kwargs: dict[str, Any] = {

@@ -60,6 +60,8 @@ from remove_ai_watermarks._internal.constants import (
 
 log = logging.getLogger(__name__)
 AudioWatermarkStatus = Literal["detected", "not_detected", "unverified"]
+AudioRemovalOutcome = Literal["verified_removed", "regenerated_unverified", "retained", "skipped"]
+AudioAllOutcome = Literal["verified_removed", "regenerated_unverified", "retained", "preserved", "metadata_only"]
 _NAMED_SCHEMES = ("audioseal", "wavmark", "perth", "silentcipher")
 _AUTO_SCHEMES = ("audioseal", "wavmark", "perth")
 _AUTO_PROFILES: dict[AudioScheme, tuple[AudioProfile, ...]] = {
@@ -141,6 +143,15 @@ class AudioMetadataResult:
     remaining: dict[str, str]
 
 
+def _canonical_audio_vendor(explicit_vendor: str | None, markers: dict[str, str]) -> str | None:
+    if explicit_vendor is not None:
+        return explicit_vendor
+    meta_vendor = _audio_metadata_vendor(markers)
+    if meta_vendor == "google_synthid":
+        return "google"
+    return meta_vendor
+
+
 @dataclass(frozen=True)
 class AudioRemovalResult:
     """A completed output or a no-target skip, with its verification scope."""
@@ -159,6 +170,30 @@ class AudioRemovalResult:
     bandwidth_kbps: float | None = None
     vocoder_device: str | None = None
     quality_passed: bool | None = None
+    resolved_vendor: str | None = None
+    source_detected: bool = False
+    regenerated: bool = False
+    waveform_action: Literal["regenerated", "skipped"] = "skipped"
+    removal_outcome: AudioRemovalOutcome = "skipped"
+
+    def __post_init__(self) -> None:
+        detected = self.before.watermark_status == "detected"
+        regenerated = not self.skipped and self.output is not None
+        action: Literal["regenerated", "skipped"] = "regenerated" if regenerated else "skipped"
+        if not regenerated:
+            outcome: AudioRemovalOutcome = "skipped"
+        elif self.verified_removed is True:
+            outcome = "verified_removed"
+        elif self.verified_removed is False:
+            outcome = "retained"
+        else:
+            outcome = "regenerated_unverified"
+        vendor = self.resolved_vendor or _canonical_audio_vendor(None, self.before.metadata_markers)
+        object.__setattr__(self, "resolved_vendor", vendor)
+        object.__setattr__(self, "source_detected", detected)
+        object.__setattr__(self, "regenerated", regenerated)
+        object.__setattr__(self, "waveform_action", action)
+        object.__setattr__(self, "removal_outcome", outcome)
 
 
 @dataclass(frozen=True)
@@ -171,6 +206,40 @@ class AudioAllResult:
     remaining_metadata: dict[str, str]
     invisible_applied: bool
     invisible_result: AudioRemovalResult | None = None
+    resolved_vendor: str | None = None
+    source_detected: bool = False
+    regenerated: bool = False
+    waveform_action: Literal["regenerated", "transcoded", "preserved"] = "preserved"
+    verified_removed: bool | None = None
+    removal_outcome: AudioAllOutcome = "metadata_only"
+
+    def __post_init__(self) -> None:
+        inv = self.invisible_result
+        regenerated = bool(self.invisible_applied and inv is not None and inv.regenerated)
+        if regenerated and inv is not None and inv.removal_outcome != "skipped":
+            action: Literal["regenerated", "transcoded", "preserved"] = "regenerated"
+            outcome: AudioAllOutcome = inv.removal_outcome
+            verified = inv.verified_removed
+        elif inv is None:
+            action = "preserved"
+            outcome = "metadata_only"
+            verified = None
+        else:
+            action = "transcoded" if self.source.suffix.lower() != self.output.suffix.lower() else "preserved"
+            outcome = "preserved"
+            verified = None
+        vendor = (
+            self.resolved_vendor
+            or (inv.resolved_vendor if inv is not None else None)
+            or _canonical_audio_vendor(None, self.detected_metadata)
+        )
+        detected = inv.source_detected if inv is not None else False
+        object.__setattr__(self, "resolved_vendor", vendor)
+        object.__setattr__(self, "source_detected", detected)
+        object.__setattr__(self, "regenerated", regenerated)
+        object.__setattr__(self, "waveform_action", action)
+        object.__setattr__(self, "verified_removed", verified)
+        object.__setattr__(self, "removal_outcome", outcome)
 
 
 @dataclass(frozen=True)
@@ -831,7 +900,7 @@ def _scan_audio_multi(
 
 def _audio_metadata_vendor(
     markers: dict[str, str],
-) -> Literal["elevenlabs", "google_synthid", "cartesia", "openai", "suno"] | None:
+) -> Literal["elevenlabs", "google_synthid", "cartesia", "openai", "suno", "udio"] | None:
     """Identify proprietary AI-audio waveform vendors from pre-strip metadata."""
     if not markers:
         return None
@@ -852,6 +921,8 @@ def _audio_metadata_vendor(
         return "cartesia"
     if "suno" in identity_text:
         return "suno"
+    if "udio" in identity_text:
+        return "udio"
     if "openai" in identity_text and markers_claim_ai(markers):
         return "openai"
     synthid_marker = markers.get("synthid_watermark", "").casefold()
@@ -1331,6 +1402,7 @@ def remove_audio_invisible(
             raise ValueError(f"Audio duration {dur_s:.2f}s exceeds max_duration_seconds={max_duration_seconds:.2f}s")
         if method == "auto":
             profiles = adaptive_auto_profiles(scheme, before, vendor=explicit_vendor)
+        resolved_vendor = _canonical_audio_vendor(explicit_vendor, before.metadata_markers)
         if should_auto_scrub_audio(before, method=method, explicit_vendor=explicit_vendor):
             eff_allow_unverified = True
         eff_unverified = force or eff_allow_unverified
@@ -1350,6 +1422,7 @@ def remove_audio_invisible(
                 method=profile,
                 bandwidth_kbps=bandwidth_kbps if profile in {"encodec", "combined"} else None,
                 vocoder_device=vocoder_device if profile != "spectral" else None,
+                resolved_vendor=resolved_vendor,
             )
         if (
             not verify
@@ -1379,6 +1452,8 @@ def remove_audio_invisible(
                     allow_quality_override=allow_quality_override and is_last,
                     preserve_hf_hz=preserve_hf_hz,
                 )
+                if resolved_vendor is not None and result.resolved_vendor != resolved_vendor:
+                    result = replace(result, resolved_vendor=resolved_vendor)
                 if progress_callback is not None:
                     progress_callback("complete", 1.0)
                 return result

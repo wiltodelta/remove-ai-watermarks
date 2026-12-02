@@ -35,6 +35,10 @@ _ALTERNATE_SIZE = {
     "generic_ai_label": (1280, 960),
     "openart": (1280, 960),
     "genspark": (1280, 960),
+    "mindvideo": (960, 1280),
+    "higgsfield": (960, 1280),
+    "capcut": (960, 1280),
+    "jianying": (960, 1280),
     "jimeng_pill": (960, 1280),
 }
 
