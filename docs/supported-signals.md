@@ -78,12 +78,13 @@ pill detector; the generic pill shape does not attribute LiblibAI on its own.
 | `heygen` | Two-line `Hey [diamond] / Gen` corner badge | Fixed bottom-right corner | Targets only the corner AI badge (`anchor_iou=0.85`); diagonal tiled preview watermarks are out of scope and rejected. |
 | `sync_labs` | Lens-circle icon + `sync.so` | Fixed top-left corner | Anchored temporal recurrence at `>= 0.44` (`>= 0.50` strong), corroborated by Synchronicity Labs C2PA provenance. |
 | `tiktok_ai` | Dark translucent `AI-generated` rounded pill | Fixed bottom-left corner | Requires both top-hat glyph match and pill text-over-background contrast, corroborated by TikTok AI C2PA provenance. |
+| `runway` | Lowercase `runway` wordmark (free tier) | Fixed bottom-right corner | Short-side scaled (`~1/8` short-side width at `~1/24` short-side margins); anchored temporal recurrence at `>= 0.50` (`>= 0.56` strong), corroborated by Runway C2PA provenance while leaving paid C2PA-only Runway clips untouched. |
 | `generic_ai_label` | Bare `AI生成` TC260 label | Fixed bottom-right corner | Calibrated at `0/71` corpus FPs; fallback for brand-less TC260 video exports. |
 
 `video identify`, `video visible`, and `video all` share this registry and the
 same temporal arbiter. It is separate from the image registry because selection
 is made over a sequence rather than one raster. The default `auto` mode scans
-all twenty-three entries in one decode pass, co-selecting spatially disjoint marks
+all registered `VIDEO_VISIBLE_MARKS` entries in one decode pass, co-selecting spatially disjoint marks
 (for example a top-left pill and a bottom-right wordmark) for single-pass removal
 subject to the Veo/Sora overlap exception above; an explicit mark restricts the
 scan to that row.

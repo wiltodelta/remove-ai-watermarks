@@ -406,6 +406,14 @@ def _video_mark_frame(key: str, w: int, h: int) -> np.ndarray:
         out[by : by + bh, bx : bx + bw] = np.clip(roi * 0.45 + 32.0 * 0.55, 0, 255).astype(np.uint8)
         txt_alpha = cv2.resize(tmpl, (tw, th)).astype(np.float32) / 255.0
         return _composite_light(out, txt_alpha, bx + pad_x, by + pad_y, 248)
+    elif key == "runway":
+        tmpl = templates["runway"]
+        th = max(10, round(short * 0.0285))
+        tw = max(36, round(tmpl.shape[1] * th / tmpl.shape[0]))
+        margin = round(short * 0.0417)
+        x, y = w - tw - margin, h - th - margin
+        alpha = (cv2.resize(tmpl, (tw, th)).astype(np.float32) / 255.0) * 0.85
+        return _composite_light(base, alpha, x, y, 248)
     elif key == "generic_ai_label":
         tmpl = templates["generic_ai_label"]
         tw = max(24, round(w * 0.172))

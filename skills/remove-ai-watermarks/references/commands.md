@@ -165,8 +165,8 @@ remove-ai-watermarks video batch ./videos --mode all
 
 Video mark keys: `sora`, `veo`, `dreamina`, `jimeng`, `jimeng_pill`, `seedance`, `doubao`,
 `dola`, `hailuo`, `vidu`, `wan`, `qwen`, `yuanbao`, `baidu`, `runninghub`, `microsoft`,
-`pixverse`, `luma`, `heygen`, `sync_labs`, `tiktok_ai`,
-`generic_ai_label`, `kling` (since CLI 0.74.0). Default `--mark auto` selects the first temporally stable match in
+`pixverse`, `luma`, `heygen`, `sync_labs`, `tiktok_ai`, `runway`,
+`generic_ai_label`, `kling`. `pixverse`, `luma`, `heygen`, `sync_labs`, and `tiktok_ai` are new (since CLI 0.74.0); `runway` is new (since CLI 0.80.0). Default `--mark auto` selects the first temporally stable match in
 that order and co-selects spatially disjoint vendor-compatible marks (such as `jimeng` +
 `jimeng_pill`) in a single pass. Pass `--trim-bumper` on `video visible` or `video all` to trim
 a trailing static AI outro card, and `--track` on `erase` or `video erase` to track moving

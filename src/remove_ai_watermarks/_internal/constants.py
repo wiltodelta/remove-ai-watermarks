@@ -93,6 +93,7 @@ VIDEO_VISIBLE_MARKS: tuple[str, ...] = (
     "heygen",
     "sync_labs",
     "tiktok_ai",
+    "runway",
     "generic_ai_label",
     "kling",
 )

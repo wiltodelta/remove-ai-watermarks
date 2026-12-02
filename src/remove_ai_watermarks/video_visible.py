@@ -145,6 +145,15 @@ _SYNC_LABS_WEAK_CONFIDENCE = 0.44
 _SYNC_LABS_STRONG_CONFIDENCE = 0.50
 _TIKTOK_AI_WEAK_CONFIDENCE = 0.42
 _TIKTOK_AI_STRONG_CONFIDENCE = 0.48
+# Runway lowercase "runway" wordmark, bottom-right at 1/24 short-side margins and
+# 1/8 short-side width (~2.85% short-side height). Calibrated on three free-tier
+# Runway Gen-2 and Gen-4 Turbo exports across 16:9 (1280x720) and near-square
+# (960x834): all 394 frames score 0.73-0.79 (medians 0.76-0.78), while four paid
+# Runway C2PA exports and 88 non-Runway corpus/fixture videos stay <= 0.46 (0.00
+# on every paid Runway C2PA export and <= 0.35 on non-overlay scenes).
+_RUNWAY_WEAK_CONFIDENCE = 0.50
+_RUNWAY_STRONG_CONFIDENCE = 0.56
+_RUNWAY_MIN_WHITE_FRACTION = 0.02
 _GENERIC_AI_LABEL_WEAK_CONFIDENCE = 0.48
 _GENERIC_AI_LABEL_STRONG_CONFIDENCE = 0.55
 _MIN_STABLE_FRAMES = 5
@@ -544,6 +553,24 @@ def _tiktok_ai_template() -> NDArray[Any]:
 
 
 @lru_cache(maxsize=1)
+def _runway_template() -> NDArray[Any]:
+    """Return a synthetic lowercase 'runway' wordmark silhouette."""
+    font = _scalable_default_font(60)
+    canvas = Image.new("L", (480, 140), 0)
+    draw = ImageDraw.Draw(canvas)
+    if isinstance(font, ImageFont.FreeTypeFont):
+        cx = 16.0
+        for ch in "runway":
+            draw.text((round(cx), 16), ch, font=font, fill=255, stroke_width=2, stroke_fill=255)
+            cx += draw.textlength(ch, font=font) + 1.0
+    else:
+        draw.text((16, 16), "runway", font=font, fill=255)
+    cropped = _crop_nonzero(np.asarray(canvas, dtype=np.uint8))
+    target_width = max(1, round(cropped.shape[0] * 4.35))
+    return cv2.resize(cropped, (target_width, cropped.shape[0]), interpolation=cv2.INTER_AREA)
+
+
+@lru_cache(maxsize=1)
 def _qwen_en_template() -> NDArray[Any]:
     """Return a synthetic 3-lobe triangular pinwheel + 'Qwen' silhouette."""
     w, h = 340, 92
@@ -598,6 +625,7 @@ def _template_sources() -> dict[str, NDArray[Any]]:
         "heygen": _heygen_template(),
         "sync_labs": _sync_labs_template(),
         "tiktok_ai": _tiktok_ai_template(),
+        "runway": _runway_template(),
         "generic_ai_label": _asset_template("generic_ai_label_alpha.png"),
         "kling-logo": _kling_logo_template(),
         # The Doubao video mark is the same "豆包AI生成" run the image engine
@@ -614,6 +642,8 @@ def _resized_template_feature(
     width: int,
     height: int,
     kernel_size: int,
+    *,
+    zero_border: bool = False,
 ) -> tuple[NDArray[Any], NDArray[Any]]:
     """Resize one template and cache its invariant top-hat representation."""
     template = cv2.resize(
@@ -621,7 +651,16 @@ def _resized_template_feature(
         (width, height),
         interpolation=cv2.INTER_AREA,
     )
-    feature = cv2.morphologyEx(template, cv2.MORPH_TOPHAT, _morph_kernel(kernel_size))
+    if zero_border:
+        feature = cv2.morphologyEx(
+            template,
+            cv2.MORPH_TOPHAT,
+            _morph_kernel(kernel_size),
+            borderType=cv2.BORDER_CONSTANT,
+            borderValue=0,
+        )
+    else:
+        feature = cv2.morphologyEx(template, cv2.MORPH_TOPHAT, _morph_kernel(kernel_size))
     return template, feature
 
 
@@ -1498,6 +1537,110 @@ def detect_tiktok_ai_frame(
     return FrameLocalization(frame_index, best_conf, best_region)
 
 
+@lru_cache(maxsize=256)
+def _template_contrast_masks(
+    template_key: str,
+    width: int,
+    height: int,
+) -> tuple[NDArray[np.bool_], NDArray[np.bool_]]:
+    """Cache foreground (> 140) and surround (< 30) masks for raw-patch contrast checks."""
+    template = _resized_raw_template(template_key, width, height)
+    return template > 140, template < 30
+
+
+def detect_runway_frame(
+    image_bgr: NDArray[Any],
+    *,
+    frame_index: int = 0,
+    prepared: _PreparedFrame | None = None,
+) -> FrameLocalization:
+    """Locate Runway's bottom-right lowercase 'runway' wordmark."""
+    if image_bgr.size == 0:
+        return FrameLocalization(frame_index, 0.0, None)
+    frame_height, frame_width = image_bgr.shape[:2]
+    prep = prepared or _prepare_frame(image_bgr)
+    gray, scale = prep.normalized_gray, prep.normalized_scale
+    nh, nw = gray.shape[:2]
+    nshort = min(nh, nw)
+    roi_w = min(nw, max(48, round(nshort * 0.24)))
+    roi_h = min(nh, max(24, round(nshort * 0.12)))
+    sx, sy = nw - roi_w, nh - roi_h
+    roi = gray[sy:, sx:]
+    tmpl_base = _template_sources()["runway"]
+    min_margin = round(nshort * 0.024)
+    max_margin = round(nshort * 0.062)
+    best_conf = 0.0
+    best_region: Region | None = None
+    for th in dict.fromkeys(max(10, round(nshort * rel)) for rel in (0.025, 0.027, 0.029, 0.031, 0.033)):
+        tw = max(36, round(tmpl_base.shape[1] * th / tmpl_base.shape[0]))
+        if th >= roi.shape[0] or tw >= roi.shape[1]:
+            continue
+        kernel_size = max(3, round(th * 0.28) | 1)
+        cache_key = ("runway_tophat", sx, sy, kernel_size)
+        feat = prep.feature_cache.get(cache_key)
+        if feat is None:
+            feat = cv2.morphologyEx(roi, cv2.MORPH_TOPHAT, _morph_kernel(kernel_size))
+            prep.feature_cache[cache_key] = feat
+        _, t_feat = _resized_template_feature("runway", tw, th, kernel_size, zero_border=True)
+        _, conf, _, loc = cv2.minMaxLoc(cv2.matchTemplate(feat, t_feat, cv2.TM_CCOEFF_NORMED))
+        if conf <= best_conf:
+            continue
+        lx, ly = loc
+        x, y = sx + lx, sy + ly
+        rm = nw - (x + tw)
+        bm = nh - (y + th)
+        if not (min_margin <= rm <= max_margin and min_margin <= bm <= max_margin):
+            continue
+        patch_feat = feat[ly : ly + th, lx : lx + tw]
+        if patch_feat.size == 0 or int(patch_feat.max()) < 10:
+            continue
+        raw_patch = roi[ly : ly + th, lx : lx + tw]
+        fg_mask, bg_mask = _template_contrast_masks("runway", tw, th)
+        fg = raw_patch[fg_mask]
+        bg = raw_patch[bg_mask]
+        if fg.size == 0 or bg.size == 0:
+            continue
+        fg_mean = float(fg.mean())
+        if fg_mean < 110.0 or (fg_mean - float(bg.mean())) < 6.0:
+            continue
+        if conf >= 0.36 and any(
+            float(
+                cv2.matchTemplate(
+                    patch_feat,
+                    _resized_template_feature(r_key, tw, th, kernel_size)[1],
+                    cv2.TM_CCOEFF_NORMED,
+                )[0, 0]
+            )
+            >= conf - 0.02
+            for r_key in ("hailuo", "vidu")
+        ):
+            continue
+        best_conf = float(conf)
+        pad_left = max(2, round(th * 0.24))
+        pad_right = max(1, round(th * 0.14))
+        pad_y = max(1, round(th * 0.08))
+        padded_box = _bounded_region(
+            x - pad_left,
+            y - pad_y,
+            tw + pad_left + pad_right,
+            th + 2 * pad_y,
+            frame_width=nw,
+            frame_height=nh,
+        )
+        best_region = _restore_region(
+            padded_box,
+            scale=scale,
+            frame_width=frame_width,
+            frame_height=frame_height,
+        )
+    if best_region is None:
+        return FrameLocalization(frame_index, 0.0, None)
+    rx, ry, rw, rh = best_region
+    if _white_fraction(image_bgr[ry : ry + rh, rx : rx + rw]) < _RUNWAY_MIN_WHITE_FRACTION:
+        return FrameLocalization(frame_index, 0.0, None)
+    return FrameLocalization(frame_index, best_conf, best_region)
+
+
 def detect_baidu_frame(
     image_bgr: NDArray[Any],
     *,
@@ -2234,6 +2377,16 @@ VISIBLE_MARK_POLICIES: dict[str, VisibleMarkPolicy] = {
         padding_fraction=0.16,
         mask_style="box",
     ),
+    "runway": VisibleMarkPolicy(
+        weak_floor=_RUNWAY_WEAK_CONFIDENCE,
+        strong_floor=_RUNWAY_STRONG_CONFIDENCE,
+        transition_floor=0.38,
+        min_stable_frames=_MIN_FIXED_MARK_STABLE_FRAMES,
+        cover_after_confirmation=True,
+        anchor_iou=0.88,
+        padding_fraction=0.22,
+        mask_style="box",
+    ),
     "generic_ai_label": VisibleMarkPolicy(
         weak_floor=_GENERIC_AI_LABEL_WEAK_CONFIDENCE,
         strong_floor=_GENERIC_AI_LABEL_STRONG_CONFIDENCE,
@@ -2600,6 +2753,7 @@ def scan_video_marks(
         "heygen": detect_heygen_frame,
         "sync_labs": detect_sync_labs_frame,
         "tiktok_ai": detect_tiktok_ai_frame,
+        "runway": detect_runway_frame,
         "generic_ai_label": detect_generic_ai_label_frame,
         "kling": detect_kling_frame,
     }
@@ -3722,6 +3876,11 @@ def has_tiktok_ai_video_provenance(markers: dict[str, str]) -> bool:
     )
 
 
+def has_runway_video_provenance(markers: dict[str, str]) -> bool:
+    """Whether C2PA provenance names Runway."""
+    return _has_valid_c2pa_video_provenance(markers, issuer_tokens=("runway",))
+
+
 # Tokens of the C2PA issuer each mark's own vendor signs with, compared casefolded.
 _VIDEO_MARK_ISSUER_TOKENS: dict[str, tuple[str, ...]] = {
     "sora": ("openai",),
@@ -3745,6 +3904,7 @@ _VIDEO_MARK_ISSUER_TOKENS: dict[str, tuple[str, ...]] = {
     "heygen": ("heygen",),
     "sync_labs": ("sync labs", "synchronicity"),
     "tiktok_ai": ("tiktok", "bytedance"),
+    "runway": ("runway",),
     "generic_ai_label": (),
     "kling": ("kling", "kuaishou"),
 }
@@ -3772,6 +3932,7 @@ def confirms_video_provenance(mark: str, markers: dict[str, str]) -> bool:
         "pixverse": has_pixverse_video_provenance,
         "sync_labs": has_sync_labs_video_provenance,
         "tiktok_ai": has_tiktok_ai_video_provenance,
+        "runway": has_runway_video_provenance,
     }.get(mark)
     return bool(confirms and confirms(markers))
 

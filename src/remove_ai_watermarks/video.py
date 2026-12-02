@@ -330,6 +330,7 @@ _VISIBLE_PLATFORM = {
     "heygen": "HeyGen",
     "sync_labs": "Sync Labs",
     "tiktok_ai": "TikTok",
+    "runway": "Runway",
     "generic_ai_label": "AI-generated content (GB 45438-2025 label)",
     **{
         row.video_mark: row.video_platform
@@ -360,6 +361,7 @@ _VIDEO_MARK_VENDOR_GROUP: dict[str, str] = {
     "heygen": "heygen",
     "sync_labs": "sync_labs",
     "tiktok_ai": "bytedance",
+    "runway": "runway",
     "generic_ai_label": "generic_tc260",
     "kling": "kuaishou",
 }
