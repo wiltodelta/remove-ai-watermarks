@@ -49,9 +49,10 @@ _GPU_MARKERS = ("GPU ", "gpu:")
 # 0.79.0 adds `mindvideo`, `higgsfield`, `capcut`, `jianying`, and Samsung `en`/`es`/`fr`
 # visible image marks, Udio C2PA recognition, and distinct audio removal outcome fields.
 # 0.80.0 adds the `runway` visible video mark detector.
+# 0.82.0 adds the `mirelo` audio vendor.
 # tests/test_agent_skill.py pins it against the package version and against every
 # "(since CLI X.Y.Z)" annotation.
-MIN_CLI_VERSION = (0, 80, 0)
+MIN_CLI_VERSION = (0, 82, 0)
 # Markers a build without the pixel stack prints. The first is the current CLI's own
 # install hint; the rest are what older builds emit before the guard existed, and the
 # legacy Homebrew installs can still contain such a build.

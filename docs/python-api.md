@@ -664,7 +664,7 @@ overlap-window streaming while remaining excluded from `auto`.
 `remove_audio_invisible`, `remove_audio_all`, `remove_audio_batch`,
 `remove_video_audio`, and `remove_video_audio_all_streams` accept `vendor`
 (`"auto"`, `"google"`, `"elevenlabs"`, `"suno"`, `"udio"`, `"openai"`,
-`"cartesia"`, `"meta"`, `"resemble"`, or `"microsoft"`); `remove_video_all` and
+`"cartesia"`, `"meta"`, `"resemble"`, `"microsoft"`, or `"mirelo"`); `remove_video_all` and
 `remove_video_batch` take it as `audio_vendor`. A named vendor (not `"auto"`)
 selects that cohort's `method="auto"` candidate order and, because naming it
 asserts the proprietary mark is present, implies `allow_unverified=True`.

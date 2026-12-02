@@ -309,7 +309,7 @@ _all_vendor_option = click.option(
     help=(
         "Known AI generator cohort (image: openai, google, microsoft, meta; "
         "audio/video: google, elevenlabs, suno, udio, openai, cartesia, meta, "
-        "resemble, microsoft). Naming the cohort asserts the invisible mark is "
+        "resemble, microsoft, mirelo). Naming the cohort asserts the invisible mark is "
         "present and runs the certified scrub even when provenance metadata was "
         "already stripped."
     ),

@@ -227,6 +227,11 @@ and WavMark models, public Perth v1, and an experimental SilentCipher-44k receiv
 and native sample clocks for validated 24 and 48 kHz sources. Other native
 clocks are not added automatically; neither a quiet resampled receiver
 nor a matching public-model mark establishes production-provider attribution.
+Mirelo SFX files carry a C2PA manifest signed `Mirelo AI GmbH` whose
+`ai.mirelo.watermark` assertion names AudioSeal. The public detector read the mark
+on 4 of 4 SFX 1.6 files served by Higgsfield (November 2026), and the `spectral`
+profile left it undetected on all four with the quality gate passed. Stripped files
+keep the mark, but nothing in them names Mirelo.
 AudioSeal excludes stationary tonal spans (pure tones, square or sawtooth
 waves), where its public detector reads unmarked audio as marked; checks
 covering them are unverified rather than negative.

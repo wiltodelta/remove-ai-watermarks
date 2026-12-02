@@ -396,8 +396,8 @@ explicit `vendor` (`AUDIO_VENDORS`, validated by `normalize_audio_vendor`) or el
 the pre-strip metadata vendor: Google uses only `dac`/`combined` (just `dac`,
 failing closed rather than falling back to `encodec`, when DAC is absent or the
 layout is neither mono/stereo nor a tagged surround layout); ElevenLabs, Suno,
-Udio, OpenAI, Cartesia and Microsoft use `dac`/`encodec`/`combined`; Meta starts
-with `spectral` and Resemble with `dac` then `spectral`. An explicit vendor also
+Udio, OpenAI, Cartesia and Microsoft use `dac`/`encodec`/`combined`; Mirelo, whose
+mark is public AudioSeal, uses `spectral`/`combined`; Meta starts with `spectral` and Resemble with `dac` then `spectral`. An explicit vendor also
 asserts the mark is present, so it implies `allow_unverified`, the invisible stage
 of `remove_audio_all` / `remove_audio_batch`, and the audio-invisible stage of
 `remove_video_all` / `remove_video_batch`. It preserves pre-strip vendor

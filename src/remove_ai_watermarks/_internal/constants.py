@@ -21,6 +21,7 @@ AudioVendor = Literal[
     "meta",
     "resemble",
     "microsoft",
+    "mirelo",
 ]
 AUDIO_VENDORS: tuple[AudioVendor, ...] = get_args(AudioVendor)
 AUDIO_SCHEMES: tuple[AudioScheme, ...] = (

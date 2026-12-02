@@ -82,7 +82,7 @@ certifies a production provider, other framing, or complete payload erasure.
 
 `audio invisible` defaults to `--method auto`, an adaptive minimal-distortion profile sequence for the
 requested scheme and pre-strip vendor metadata. AudioSeal and Perth v1 try spectral then combined processing; WavMark and SilentCipher-44k
-try neural then combined; when pre-strip C2PA/container metadata identifies ElevenLabs (`("dac", "encodec", "combined")` on mono, stereo, or tagged 5.1/7.1 when `dac` is installed, else `("encodec", "combined")`) or Google SynthID (`("dac", "combined")` on the same layouts when `dac` is installed, else `dac` alone, which fails closed), `--method auto` skips `spectral` and routes directly to neural codec resynthesis; an explicit `--vendor` cohort (`google`, `elevenlabs`, `suno`, `udio`, `openai`, `cartesia`, `meta`, `resemble`, `microsoft`) selects the same kind of vendor-matched sequence when metadata was already stripped and authorizes processing without `--allow-unverified`; when `--scheme auto` or `--scheme all` detects a specific subset of public schemes on the source, `--method auto` adapts to the lightest profile sequence covering only the positively detected schemes before falling back to `combined`. Publication requires
+try neural then combined; when pre-strip C2PA/container metadata identifies ElevenLabs (`("dac", "encodec", "combined")` on mono, stereo, or tagged 5.1/7.1 when `dac` is installed, else `("encodec", "combined")`) or Google SynthID (`("dac", "combined")` on the same layouts when `dac` is installed, else `dac` alone, which fails closed), `--method auto` skips `spectral` and routes directly to neural codec resynthesis; an explicit `--vendor` cohort (`google`, `elevenlabs`, `suno`, `udio`, `openai`, `cartesia`, `meta`, `resemble`, `microsoft`, `mirelo`) selects the same kind of vendor-matched sequence when metadata was already stripped and authorizes processing without `--allow-unverified`; when `--scheme auto` or `--scheme all` detects a specific subset of public schemes on the source, `--method auto` adapts to the lightest profile sequence covering only the positively detected schemes before falling back to `combined`. Publication requires
 a positive compatible source check and proceeds only after the
 saved output is negative in whole-clip and window checks. A resistant or
 incompletely checked candidate raises an error and preserves an existing output.
@@ -680,9 +680,9 @@ public-decoder-negative track: `--audio-allow-unverified` keeps the saved-file
 SNR, RMS, and 1-second active-window integrity gate active, whereas
 `--audio-force` also overrides final decoder and quality checks. When provenance metadata was already stripped
 and you know the AI generator cohort (`google`, `elevenlabs`, `suno`, `udio`,
-`openai`, `cartesia`, `meta`, `resemble`, `microsoft`), pass `--audio-vendor` on
+`openai`, `cartesia`, `meta`, `resemble`, `microsoft`, `mirelo`), pass `--audio-vendor` on
 `video all` or `video batch` (or `--vendor` on `audio invisible`, `audio all`,
-`audio batch`, `video audio`, and multimodal `all`) to select `dac` and run the
+`audio batch`, `video audio`, and multimodal `all`) to select that cohort's profile (`dac` for most, `spectral` for `meta` and `mirelo`) and run the
 audio scrub without needing `--audio-allow-unverified`. Current `dac`
 provider-oracle evidence covers short single-pass clips (`<= 10 s`);
 `focalcodec` failed on a held-out 10 s native Gemini audio output.
@@ -1012,7 +1012,7 @@ cleaning, and `deep-clean` activates `--force` pixel/waveform regeneration) are 
 explicit `--vendor`), an audio file runs `audio all --invisible --scheme auto`,
 and a text file runs `text all` (regeneration only with `--force` or `--preset deep-clean`). On these
 inputs `--vendor` also accepts the audio cohorts (`elevenlabs`, `suno`, `udio`,
-`cartesia`, `resemble`); an audio-only cohort on an image is a usage error. Use
+`cartesia`, `resemble`, `mirelo`); an audio-only cohort on an image is a usage error. Use
 the media-specific commands for any other option.
 After the visible stage, `all` reports whether the once-filled result was
 validated as cleaned, still produced an overlapping residual (`Partial`), or

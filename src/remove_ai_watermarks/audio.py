@@ -927,8 +927,8 @@ def _scan_audio_multi(
 
 def _audio_metadata_vendor(
     markers: dict[str, str],
-) -> Literal["elevenlabs", "google_synthid", "cartesia", "openai", "suno", "udio"] | None:
-    """Identify proprietary AI-audio waveform vendors from pre-strip metadata."""
+) -> Literal["elevenlabs", "google_synthid", "cartesia", "mirelo", "openai", "suno", "udio"] | None:
+    """Identify AI-audio waveform vendors from pre-strip metadata."""
     if not markers:
         return None
     from remove_ai_watermarks._internal.c2pa import markers_claim_ai
@@ -946,6 +946,8 @@ def _audio_metadata_vendor(
         return "elevenlabs"
     if "cartesia" in identity_text:
         return "cartesia"
+    if "mirelo" in identity_text:
+        return "mirelo"
     if "suno" in identity_text:
         return "suno"
     if "udio" in identity_text:
@@ -1276,6 +1278,9 @@ def adaptive_auto_profiles(
             return ("dac", "encodec", "combined") if can_use_dac else ("encodec", "combined")
         if resolved_vendor == "meta":
             return ("spectral", "dac", "combined") if can_use_dac else ("spectral", "combined")
+        # Mirelo's mark is public AudioSeal.
+        if resolved_vendor == "mirelo":
+            return _AUTO_PROFILES["audioseal"]
         if resolved_vendor == "resemble":
             return ("dac", "spectral", "combined") if can_use_dac else ("spectral", "combined")
     if scheme not in {"all", "auto"} or before.watermark_status != "detected":

@@ -113,3 +113,19 @@ def test_blend_hf_crossover_matches_low_band_rms() -> None:
     orig_rms = float(np.sqrt(np.mean(orig**2)))
     blended_rms = float(np.sqrt(np.mean(blended**2)))
     assert abs(blended_rms - orig_rms) / orig_rms < 0.05
+
+
+def test_mirelo_audio_routes_to_the_lightest_audioseal_profile(tmp_path: Path) -> None:
+    """Mirelo's mark is public AudioSeal: metadata or a hint names it, and a negative reading stays a negative."""
+    stream = audio_io.AudioStreamInfo(
+        index=0, sample_rate=44100, channels=1, codec="mp3", start_time=Fraction(0), duration=Fraction(2)
+    )
+
+    def report(markers: dict[str, str]) -> audio.AudioProvenanceReport:
+        return audio.AudioProvenanceReport(tmp_path / "m.mp3", "mp3", stream, markers, "not_detected", (), ())
+
+    signed = report({"claim_generator": "Mirelo"})
+    assert audio.audio_metadata_vendor(signed.metadata_markers) == "mirelo"
+    assert audio.adaptive_auto_profiles("auto", signed) == ("spectral", "combined")
+    assert audio.adaptive_auto_profiles("auto", report({}), vendor="mirelo") == ("spectral", "combined")
+    assert audio.should_auto_scrub_audio(signed, method="auto", explicit_vendor=None) is False

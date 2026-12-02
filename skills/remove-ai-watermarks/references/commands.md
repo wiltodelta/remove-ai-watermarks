@@ -99,7 +99,7 @@ file came from. Image cohorts apply to `invisible`; multimodal `all` and `batch`
 accept the full audio/video superset below.
 
 Audio vendor cohorts: `auto`, `google`, `elevenlabs`, `suno`, `udio`, `openai`,
-`cartesia`, `meta`, `resemble`, `microsoft`. Naming an audio cohort on `all`,
+`cartesia`, `meta`, `resemble`, `microsoft`, `mirelo` (since CLI 0.82.0). Naming an audio cohort on `all`,
 `batch`, `audio invisible`, `audio all`, `audio batch`, `video audio` (`--vendor`), or
 `video all` / `video batch` (`--audio-vendor`) asserts the waveform mark is
 present, selects a vendor-matched profile sequence (`dac` first for most cohorts,
