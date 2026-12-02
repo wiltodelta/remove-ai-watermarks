@@ -15,7 +15,7 @@ import pytest
 from click.testing import CliRunner
 
 import remove_ai_watermarks as raiw
-from remove_ai_watermarks import audio, cli, metadata, video_audio, video_invisible, video_wan
+from remove_ai_watermarks import audio, cli, metadata, video_audio, video_invisible, video_seedance, video_wan
 from remove_ai_watermarks._internal import audio_dac, audio_io, audioseal, perth, wavmark
 from remove_ai_watermarks.video_encoding import probe_video_timestamps
 
@@ -227,9 +227,13 @@ def test_veo_cleared_original_and_metadata_stripped_separate_frame_and_audio_val
     assert len(after_ts) == len(before_ts)
 
 
-def test_seedance_regeneration_keeps_clean_audio_packets_byte_identical(tmp_path: Path) -> None:
+def test_seedance_regeneration_keeps_clean_audio_packets_byte_identical(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     _require_video_tools()
     pytest.importorskip("av")
+    monkeypatch.setattr(video_seedance, "is_available", lambda: True)
 
     # SEEDANCE_ORIGINAL has audio on stream 0 (44.1 kHz stereo AAC) and video on stream 1.
     seedance_short = _trim_subclip(SEEDANCE_ORIGINAL, tmp_path / "seedance_short.mp4", duration_s=0.35)
