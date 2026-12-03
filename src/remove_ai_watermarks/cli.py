@@ -287,7 +287,7 @@ _strength_option = click.option(
 # (no C2PA; the IPTC tag is a standard code), and an unknown or stripped manifest
 # also leaves the resolution-adaptive curve in charge -- this flag is the way to
 # name the cohort when the user knows what the file does not say.
-_IMAGE_VENDOR_CHOICES = ("auto", "openai", "google", "microsoft", "meta")
+_IMAGE_VENDOR_CHOICES = ("auto", "openai", "google", "microsoft", "meta", "amazon", "bfl")
 _ALL_VENDOR_CHOICES = (*_IMAGE_VENDOR_CHOICES, *(v for v in AUDIO_VENDORS if v not in _IMAGE_VENDOR_CHOICES))
 
 _vendor_option = click.option(
@@ -307,11 +307,10 @@ _all_vendor_option = click.option(
     type=click.Choice(list(_ALL_VENDOR_CHOICES)),
     default="auto",
     help=(
-        "Known AI generator cohort (image: openai, google, microsoft, meta; "
-        "audio/video: google, elevenlabs, suno, udio, openai, cartesia, meta, "
-        "resemble, microsoft, mirelo). Naming the cohort asserts the invisible mark is "
-        "present and runs the certified scrub even when provenance metadata was "
-        "already stripped."
+        f"Known AI generator cohort (image: {', '.join(_IMAGE_VENDOR_CHOICES[1:])}; "
+        f"audio/video: {', '.join((*AUDIO_VENDORS[1:], 'bfl'))}). "
+        "Naming the cohort asserts the invisible mark is present and runs the certified scrub "
+        "even when provenance metadata was already stripped."
     ),
 )
 
@@ -1330,6 +1329,10 @@ def cmd_audio_identify(
         return
     _banner()
     console.print(f"  Audio: {report.stream.sample_rate} Hz, {report.stream.channels} channel(s)")
+    if report.platform is not None:
+        console.print(f"  Platform: {report.platform}")
+    if report.resolved_vendor is not None:
+        console.print(f"  Resolved vendor: {report.resolved_vendor}")
     console.print(f"  Compatible watermark checks: {report.watermark_status.upper()}")
     console.print(f"  Metadata markers: {', '.join(report.metadata_markers) or 'none found'}")
     if report.recommended_recipe is not None:
@@ -2130,15 +2133,29 @@ def cmd_video_audio(
 @click.option("--no-visible", is_flag=True, help="Skip visible-mark detection; inspect metadata only.")
 @click.option("--audio/--no-audio", default=False, help="Inspect audio streams with compatible public decoders.")
 @_audio_scheme_option(flag="--audio-scheme")
+@click.option(
+    "--invisible/--no-invisible",
+    default=False,
+    help="Inspect video frames for blind VideoSeal, PixelSeal, or ChunkySeal watermarks.",
+)
+@click.option(
+    "--invisible-scheme",
+    type=click.Choice(["auto", *VIDEO_MESSAGE_SCHEMES]),
+    default="auto",
+    show_default=True,
+    help="Public video watermark decoder(s) to check when --invisible is set.",
+)
 @click.option("--json", "as_json", is_flag=True, help="Emit the report as JSON.")
 def cmd_video_identify(
     source: Path,
     no_visible: bool,
     audio: bool,
     audio_scheme: AudioScheme,
+    invisible: bool,
+    invisible_scheme: Literal["auto", "videoseal", "pixelseal", "chunkyseal"],
     as_json: bool,
 ) -> None:
-    """Identify supported provenance and visible AI marks in video."""
+    """Identify supported provenance, visible AI marks, and optional public invisible marks in video."""
     from dataclasses import asdict
 
     from remove_ai_watermarks.video import identify_video
@@ -2149,6 +2166,8 @@ def cmd_video_identify(
             check_visible=not no_visible,
             check_audio=audio,
             audio_scheme=audio_scheme,
+            check_invisible=invisible,
+            invisible_scheme=invisible_scheme,
         )
     except (OSError, ImportError, RuntimeError, ValueError) as e:
         raise click.ClickException(str(e)) from e
@@ -2180,6 +2199,12 @@ def cmd_video_identify(
             console.print(f"  Audio streams: {statuses}")
         else:
             console.print("  Audio streams: none found")
+    if invisible:
+        inv_details = (
+            ", ".join(f"{d.scheme}={d.status}" for d in report.invisible_detections)
+            or report.invisible_watermark_status
+        )
+        console.print(f"  Invisible frame watermarks: {inv_details}")
     if report.recommended_recipe is not None:
         console.print(f"  Recommended recipe: {report.recommended_recipe}")
     if report.invisible_watermark_hints:

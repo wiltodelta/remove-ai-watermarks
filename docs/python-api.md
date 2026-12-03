@@ -547,7 +547,7 @@ batch = raiw.remove_audio_batch("tracks", "tracks_clean", mode="all", include_in
 Install `audio-detect` for compatible open AudioSeal checks, or `audio` for
 explicit processing without verification. Both need ffmpeg and ffprobe.
 `identify_audio(source, check_invisible=True, stream=0, scheme="audioseal")` selects a zero-based
-audio-track ordinal. `AudioProvenanceReport` includes `sha256`, stream geometry,
+audio-track ordinal. `AudioProvenanceReport` includes `is_ai_generated` (`True` or `None`, never `False`, keeping neutral non-AI C2PA transport manifests at `None`), `confidence` (`"high"` or `"unknown"`), `platform`, `has_ai_metadata`, `resolved_vendor`, `invisible_watermark_hints`, `sha256`, stream geometry,
 `metadata_markers`, per-channel `detections`, `watermark_status`, `caveats`, and
 optional `recommended_recipe`.
 Each `AudioDetection` holds whole-clip and native-frame-bounded window readings;
@@ -564,7 +564,7 @@ and clock to be negative. Short trailing windows reuse preceding context,
 including AudioSeal windows. Status is `detected`,
 `not_detected`, or `unverified`, scoped to the pinned open model. Missing
 explicitly requested decoders, failed checks, and bounded whole-clip checks never become negatives.
-Pass `scheme="auto"` to scan every *installed* non-experimental compatible public decoder (`audioseal`, `wavmark`, `perth`) without failing when an optional decoder extra is absent or a clip is shorter than WavMark's 1-second minimum window, `scheme="wavmark"` for the pinned public WavMark model, `scheme="perth"` for public Perth v1, `scheme="silentcipher"` for the experimental
+Pass `scheme="auto"` to scan every *installed* non-experimental compatible public decoder (`audioseal`, `wavmark`, `perth`, plus `silentcipher` when declared in a C2PA `soft-binding`) without failing when an optional decoder extra is absent or a clip is shorter than WavMark's 1-second minimum window, `scheme="wavmark"` for the pinned public WavMark model, `scheme="perth"` for public Perth v1, `scheme="silentcipher"` for the experimental
 SilentCipher-44k receiver, or `scheme="all"`
 for all named packaged decoders (including the experimental SilentCipher-44k receiver). The default on `identify_audio` and `remove_audio_invisible` is `"audioseal"`; `remove_audio_all` and `remove_audio_batch` default to `scheme="auto"`. WavMark also
 checks the published OpenVoice default message at fixed native offsets. Those
@@ -594,7 +594,7 @@ discarded. The source must stay unchanged during processing.
 
 `AudioRemovalResult` and `AudioAllResult` report local detection, waveform
 regeneration, and verified removal as distinct fields (mirrored in CLI `--json`):
-`resolved_vendor` (`"google"`, `"elevenlabs"`, `"suno"`, `"udio"`, etc., or `None`),
+`resolved_vendor` (`"google"`, `"producer"`, `"elevenlabs"`, `"suno"`, `"udio"`, etc., or `None`),
 `source_detected` (`True` only when a compatible local public decoder matched the
 source), `regenerated` (`True` when the audio waveform was resynthesized or
 filtered), `waveform_action` (`"regenerated"` or `"skipped"` on
@@ -606,18 +606,18 @@ or `"skipped"` on `AudioRemovalResult`; `"verified_removed"`,
 `AudioAllResult`). `AudioRemovalResult` also includes `before`, `after`,
 `frames_processed`, `skipped`, `removed_markers`, `method`, `verification_scope`,
 delivered-file `fidelity`, and `quality_passed`. `verified_removed=None` means unverified, not
-success: Google SynthID and ElevenLabs metadata-identified tracks auto-route to
+success: Google SynthID, Producer.ai, and ElevenLabs metadata-identified tracks auto-route to
 oracle-certified 44.1 kHz DAC with `removal_outcome="regenerated_unverified"`,
 while Suno and Udio metadata-identified tracks preserve audio under `auto` unless
 an explicit `vendor` hint (or `allow_unverified=True`) requests regeneration:
 
 ```python
 # Auto: inspects public decoders (AudioSeal, WavMark, Perth v1) and auto-routes
-# metadata-identified Google SynthID or ElevenLabs audio to 44.1 kHz DAC.
+# metadata-identified Google SynthID, Producer.ai, or ElevenLabs audio to 44.1 kHz DAC.
 auto_res = raiw.remove_audio_all("input.mp3", "clean.mp3", include_invisible=True)
 # auto_res.source_detected, auto_res.regenerated, auto_res.verified_removed, auto_res.removal_outcome
 
-# Stripped or unverified proprietary generators (Google, ElevenLabs, Suno, Udio):
+# Stripped or unverified proprietary generators (Google, Producer.ai, ElevenLabs, Suno, Udio):
 hint_res = raiw.remove_audio_all("stripped_track.mp3", "clean.mp3", vendor="suno")
 # hint_res.resolved_vendor == "suno", hint_res.regenerated is True,
 # hint_res.verified_removed is None, hint_res.removal_outcome == "regenerated_unverified"
@@ -640,7 +640,7 @@ bandwidths are defined in `_internal/audio_codec.py`. Install `audio-codec`
 for this optional CPU backend. Result `method` and `bandwidth_kbps` identify
 the applied profile. Neural resynthesis can alter speech timbre and music;
 it retains the same strict saved-file verification policy, and 2-channel EnCodec passes operate in Mid/Side (`M/S`) space to preserve stereo phantom-center coherence. Auto tries spectral
-then combined for AudioSeal and Perth v1, neural then combined for WavMark and both experimental SilentCipher receivers, routes ElevenLabs and Google SynthID metadata-identified mono, stereo, or tagged 5.1/7.1 audio to `dac` (falling back to `encodec`/`combined` when `dac` is absent) instead of `spectral`, and adapts to positively detected schemes under `scheme="auto"` or `"all"` before falling back to `combined`. A missing required neural fallback raises without publishing output.
+then combined for AudioSeal and Perth v1, neural then combined for WavMark and both experimental SilentCipher receivers, routes ElevenLabs, Producer.ai, and Google SynthID metadata-identified mono, stereo, or tagged 5.1/7.1 audio to `dac` (falling back to `encodec`/`combined` for ElevenLabs and failing closed for Google SynthID / Producer.ai when `dac` is absent) instead of `spectral`, and adapts to positively detected schemes under `scheme="auto"` or `"all"` before falling back to `combined`. A missing required neural fallback raises without publishing output.
 
 Explicit `method="dac"` uses the `audio-codec` extra and fixed FP32
 3-codebook 44.1 kHz Descript Audio Codec (`descript/dac_44khz` at revision
@@ -652,7 +652,7 @@ M/S, `FC` mono, `<120 Hz` Butterworth LFE, surround M/S pairs), rational
 half-open resampling around 44.1 kHz (preserving full 22.05 kHz bandwidth), and
 overlap-window streaming on tracks over 30 seconds. EnCodec bandwidth is
 ignored, and `auto` selects DAC automatically when pre-strip metadata or an
-explicit `vendor` cohort (`"suno"`, `"udio"`, `"elevenlabs"`, `"google"`, etc.)
+explicit `vendor` cohort (`"suno"`, `"udio"`, `"elevenlabs"`, `"producer"`, `"google"`, etc.)
 asserts a wideband AI audio generator. Tagged `5.1` / `7.1` tracks under
 `encodec` and `combined` use the same stem decomposition. Explicit `method="snac"`
 uses the `audio-codec` extra and fixed FP32 3-codebook 44.1 kHz Multi-Scale Neural
@@ -665,8 +665,9 @@ overlap-window streaming while remaining excluded from `auto`.
 
 `remove_audio_invisible`, `remove_audio_all`, `remove_audio_batch`,
 `remove_video_audio`, and `remove_video_audio_all_streams` accept `vendor`
-(`"auto"`, `"google"`, `"elevenlabs"`, `"suno"`, `"udio"`, `"openai"`,
-`"cartesia"`, `"meta"`, `"resemble"`, `"microsoft"`, or `"mirelo"`); `remove_video_all` and
+(`"auto"`, `"google"`, `"producer"`, `"elevenlabs"`, `"suno"`, `"udio"`, `"openai"`,
+`"cartesia"`, `"meta"`, `"resemble"`, `"microsoft"`, `"mirelo"`, `"inworld"`,
+`"bytedance"`, `"amazon"`, `"xai"`, `"alibaba"`, or `"minimax"`); `remove_video_all` and
 `remove_video_batch` take it as `audio_vendor`. A named vendor (not `"auto"`)
 selects that cohort's `method="auto"` candidate order and, because naming it
 asserts the proprietary mark is present, implies `allow_unverified=True`.
@@ -711,9 +712,12 @@ print(report.invisible_watermark_hints)
 It reports a recurring registered mark and supported AI-origin metadata as positive
 signals. When neither is present, `is_ai_generated` is `None`, never `False`.
 The absence of a public local video SynthID decoder is included in `caveats`.
-Pass `check_visible=False` for a bounded metadata-only inspection, or
+Pass `check_visible=False` for a bounded metadata-only inspection,
 `check_audio=True` (with `audio_scheme="auto"`) to inspect every audio stream in
-the container with compatible public decoders (`VideoProvenanceReport.audio_streams`)
+the container with compatible public decoders (`VideoProvenanceReport.audio_streams`),
+or `check_invisible=True` (with `invisible_scheme="auto"`, `"videoseal"`, `"pixelseal"`,
+or `"chunkyseal"`) to run blind public-model frame detection
+(`VideoProvenanceReport.invisible_watermark_status` and `invisible_detections`)
 and populate `VideoProvenanceReport.recommended_recipe` when signals are detected.
 `invisible_watermark_hints` names registered watermark algorithms declared by
 C2PA, supported SynthID metadata, and Amazon Nova Reel inferred from Bedrock

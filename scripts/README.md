@@ -26,7 +26,7 @@ explicitly names a tracked canonical result.
 | `invisible_quality_audit.py` | Pair originals and invisible-removal outputs for quality review. |
 | `metadata_removal_audit.py` | Check metadata detection/removal parity over a corpus. |
 | `pill_gate_audit.py` | Measure the Jimeng pill detector on the product path. |
-| `media_removal_benchmark.py` | Run the public audio and video removal pipelines over clean controls and marked inputs, binding source and delivered digests to detector verdicts and delivered quality; `--external-outputs-dir` scores other tools' outputs on the same gates. |
+| `media_removal_benchmark.py` | Run the public audio and video removal pipelines over clean controls and marked inputs (`--builtin-suite`, `--manifest`), run the 3-mode real-provider verification matrix (`--provider-matrix`), and score external outputs on the same gates (`--external-outputs-dir`). |
 | `provider_oracle_audio_apis.py` | Implement the direct ElevenLabs, Cartesia, and Resemble watermark-detection API adapters for the unified provider-oracle runner. |
 | `provider_oracle_web.py` | Implement isolated Playwright submissions for the unified provider-oracle runner. |
 | `provider_oracle_microsoft.py` | Call Microsoft's Content Provenance API with hash-bound public media and Azure CLI authentication. |

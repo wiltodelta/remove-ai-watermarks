@@ -332,8 +332,8 @@ around the 44.1 kHz hop-512 grid, raw mid/side stereo decomposition (skipping
 silent Side stems below `1e-5` RMS and vectorizing active-stem resampling outside `_MODEL_LOCK`), stem-level RMS restoration with quiet-stem
 gain staging, and `0.999` peak ceiling.
 It preserves full `22.05 kHz` stereo bandwidth without adding lockfile packages,
-runs single-pass resynthesis up to 30 seconds and raised-cosine overlap-window
-streaming (`_stream_neural_track`) on longer audio,
+runs single-pass resynthesis up to 30 seconds (`_MAX_SINGLE_PASS_FRAMES`) and both outer raised-cosine overlap-window
+streaming (`_stream_neural_track`) and inner hop-aligned ~20 s conv1d stem chunking (`run_chunked_model_stem`, with ~0.56 s two-sided context and C1 `sin^2`/`cos^2` crossfade) on longer audio (`> 30 s`) so multi-minute songs never allocate multi-GB conv1d workspaces,
 is selected by `adaptive_auto_profiles` for wideband AI vendor cohorts (explicit
 or from pre-strip metadata), and enforces the saved-output decoder gate unless
 explicitly forced. DAC, SNAC, and EnCodec also accept a tagged 5.1 or 7.1 layout:
@@ -349,7 +349,7 @@ SHA-256-verified configuration and 286-key checkpoint (`weights_only=True`),
 post-load weight-norm fusion, fixed `n_quantizers=3` (`vq_strides` `8, 4, 2`,
 dropping the finest `stride=1` residual codebook where `Perth` survives), rational
 half-open resampling around the 44.1 kHz hop-3072 grid, vectorized active-stem resampling with raw mid/side stereo and
-`5.1`/`7.1` surround stem routing, and overlap-window streaming on `auto`, `cpu`,
+`5.1`/`7.1` surround stem routing, and shared `audio_chunks.run_chunked_model_stem` / overlap-window streaming on `auto`, `cpu`,
 `mps`, or `cuda`.
 
 The default `auto` sequence is fixed by requested scheme: spectral then combined
@@ -394,14 +394,16 @@ log-Mel spectral distance in dB), and source hashing across audio and video.
 `audio.py` splits argument validation (`validate_audio_arguments`) from decoder/backend
 resolution (`resolve_audio_profiles`), separates `allow_unverified`,
 `allow_positive`, and `allow_quality_override` (`force=True` remains a final-attempt
-compatibility alias), populates `AudioProvenanceReport.recommended_recipe` (using
+compatibility alias), aligns `AudioProvenanceReport` (`is_ai_generated`, `confidence`,
+`platform` via shared `metadata.platform_from_container_metadata`, `has_ai_metadata`,
+`resolved_vendor`, keeping neutral non-AI C2PA transport manifests at `is_ai_generated=None`
+and `platform=None`) with image/video identification reports, populates `AudioProvenanceReport.recommended_recipe` (using
 shared `_internal/c2pa.markers_claim_ai`), routes `adaptive_auto_profiles` by an
 explicit `vendor` (`AUDIO_VENDORS`, validated by `normalize_audio_vendor`) or else
-the pre-strip metadata vendor: Google uses only `dac`/`combined` (just `dac`,
+the pre-strip metadata vendor (`CERTIFIED_AUTO_AUDIO_VENDORS` auto-scrubs `google`, `producer`, and `elevenlabs`, plus AI-claiming proprietary C2PA `soft-binding` watermarks): Google and Producer.ai (which embeds first-party Google SynthID) use only `dac`/`combined` (just `dac`,
 failing closed rather than falling back to `encodec`, when DAC is absent or the
 layout is neither mono/stereo nor a tagged surround layout); ElevenLabs, Suno,
-Udio, OpenAI, Cartesia and Microsoft use `dac`/`encodec`/`combined`; Mirelo, whose
-mark is public AudioSeal, uses `spectral`/`combined`; Meta starts with `spectral` and Resemble with `dac` then `spectral`. An explicit vendor also
+Udio, OpenAI, Cartesia, Microsoft, Inworld, ByteDance, Amazon, Alibaba, and MiniMax use `dac`/`encodec`/`combined`; Mirelo (and C2PA AudioSeal soft bindings) uses `spectral`/`combined`; Meta and xAI start with `spectral` (`spectral`/`dac`/`combined`), and Resemble starts with `dac` then `spectral`. An explicit vendor also
 asserts the mark is present, so it implies `allow_unverified`, the invisible stage
 of `remove_audio_all` / `remove_audio_batch`, and the audio-invisible stage of
 `remove_video_all` / `remove_video_batch`. It preserves pre-strip vendor
@@ -926,9 +928,9 @@ are not comparable: selection applies each provider's temporal arbiter and
 takes the first stable result in specificity order (`VIDEO_VISIBLE_MARKS`:
 `sora`, `veo`, `dreamina`, `jimeng`, `jimeng_pill`, `seedance`, `doubao`, `dola`,
 `hailuo`, `vidu`, `wan`, `qwen`, `yuanbao`, `baidu`, `runninghub`, `microsoft`,
-`pixverse`, `luma`, `heygen`, `sync_labs`, `tiktok_ai`, `runway`,
+`pixverse`, `luma`, `heygen`, `sync_labs`, `tiktok_ai`, `runway`, `higgsfield`,
 `generic_ai_label`, `kling`), co-selecting spatially disjoint vendor-compatible
-marks (such as `jimeng` + `jimeng_pill` or ByteDance marks + `tiktok_ai`) in a single pass, bypassing optical-flow donor windows outside `[first_dirty - donor_radius, last_dirty + donor_radius]`, and using selective H.264 keyframe GOP stream-copy (`_try_selective_gop_clean_encode`) when untouched GOPs (`>= 30` frames) or keyframe-aligned `--trim-bumper` cuts verify frame-exact, while splitting disjoint
+marks (such as `jimeng` + `jimeng_pill`, ByteDance marks + `tiktok_ai`, or any disjoint upstream mark + `higgsfield`) in a single pass, bypassing optical-flow donor windows outside `[first_dirty - donor_radius, last_dirty + donor_radius]`, and using selective H.264 keyframe GOP stream-copy (`_try_selective_gop_clean_encode`) when untouched GOPs (`>= 30` frames) or keyframe-aligned `--trim-bumper` cuts verify frame-exact, while splitting disjoint
 connected mask components (`_split_disjoint_masks`) so optical-flow donor recovery
 and inpainting stay bounded to each local corner ROI. `video_temporal.py` also
 provides `detect_ai_bumper_start` for `--trim-bumper` static end-card trimming and
@@ -946,11 +948,11 @@ visible mark. A narrower rule that switched to Veo only when the Veo diamond sat
 inside the Sora box, or Veo covered every frame and Sora did not, became
 unreachable once the veto covered every mark and was removed at the 2026-09-26
 merge; its credential rule survives in the veto.
-For metadata-only video identification, a recognized `claim_generator` takes
-precedence over certificate issuer names. Searching all marker values at once
+For metadata-only video and audio identification, `metadata.platform_from_container_metadata`
+gives a recognized `claim_generator` precedence over certificate issuer names. Searching all marker values at once
 previously labeled a Google-generated video as OpenAI when both organizations
 appeared in its issuer field. Unknown generators still fall back to the
-existing issuer/marker registry.
+existing issuer/marker registry (plus `audio_generator` creation comments such as `Suno`).
 
 Every per-frame result is untrusted. Each provider's floors, minimum-run policy,
 fill padding and mask style are one row in `VISIBLE_MARK_POLICIES`, and every mark
@@ -1008,7 +1010,13 @@ runs below `0.99`, while real and `720p`/`480p` CRF 28 re-encoded Hailuo labels
 preserve `124/124` frames). `detect_veo_frame` also drops candidates below
 `_VEO_TRANSITION_CONFIDENCE` (`0.35`, matching `VISIBLE_MARK_POLICIES["veo"].transition_floor`)
 so sub-transition background noise returns `region=None` rather than arbitrary
-bounding boxes.
+bounding boxes. `detect_wan_frame` uses `kernel_size = max(3, round(th * 0.45) | 1)`
+with `zero_border=True` on `_resized_template_feature("wan", ...)` so the solid
+Wan emblem is not hollowed out on `2048x2048` provider originals after H.264
+`yuv420p` encoding (`0.6702` vs `0.4400` max negative across the tracked video
+corpus), and `_JIMENG_PILL_WEAK_CONFIDENCE` / `_JIMENG_PILL_STRONG_CONFIDENCE`
+(`0.275` / `0.295`, vs `0.2704` max negative) keep `jimeng_pill` co-detected
+alongside `jimeng` after `yuv420p` chroma subsampling.
 
 TC260 producer identities live in
 [`_internal/tc260_producers.py`](../src/remove_ai_watermarks/_internal/tc260_producers.py).

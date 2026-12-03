@@ -383,7 +383,7 @@ remove-ai-watermarks all data/fixtures/provenance/google-gemini-omni-app.mp4 -o 
 remove-ai-watermarks all data/fixtures/provenance/dreamina-seedance-2-mini.mp4 -o seedance_clean.mp4
 remove-ai-watermarks video message marked.mp4 -o clean.mp4 --scheme videoseal
 
-# Audio (AudioSeal, WavMark, Perth, SilentCipher, Google SynthID, ElevenLabs, Cartesia)
+# Audio (AudioSeal, WavMark, Perth, SilentCipher, Google SynthID, Producer.ai, ElevenLabs, Cartesia)
 remove-ai-watermarks all track.wav -o track_clean.wav
 remove-ai-watermarks all speech.mp3 -o speech_clean.mp3 --vendor elevenlabs
 ```

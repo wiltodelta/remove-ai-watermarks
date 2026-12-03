@@ -15,6 +15,7 @@ delivered digests alongside detector verdicts and delivered quality metrics.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import logging
 import math
@@ -1562,25 +1563,922 @@ def run_removal_benchmark(
             for case in cases
         ]
 
-    counts = {
-        "total": len(results),
-        "passed": sum(1 for r in results if r["status"] == "passed"),
-        "failed": sum(1 for r in results if r["status"] == "failed"),
-        "unavailable": sum(1 for r in results if r["status"] == "unavailable"),
-    }
     report = {
         "schema_version": SCHEMA_VERSION,
         "manifest": str(manifest_path),
         "manifest_sha256": sha256_file(manifest_path),
         "mode": "external_comparator" if external_outputs_dir is not None else "self",
-        "counts": counts,
+        "counts": _tally_counts(results),
         "results": results,
     }
+    _write_benchmark_report(report, output_json, output_markdown, format_markdown_summary)
+    return report
+
+
+def _tally_counts(results: list[dict[str, Any]]) -> dict[str, int]:
+    return {
+        "total": len(results),
+        "passed": sum(1 for r in results if r["status"] == "passed"),
+        "failed": sum(1 for r in results if r["status"] == "failed"),
+        "unavailable": sum(1 for r in results if r["status"] == "unavailable"),
+    }
+
+
+def _write_benchmark_report(
+    report: dict[str, Any],
+    output_json: Path,
+    output_markdown: Path | None,
+    markdown_formatter: Any,
+) -> None:
     output_json.parent.mkdir(parents=True, exist_ok=True)
     output_json.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if output_markdown is not None:
         output_markdown.parent.mkdir(parents=True, exist_ok=True)
-        output_markdown.write_text(format_markdown_summary(report), encoding="utf-8")
+        output_markdown.write_text(markdown_formatter(report), encoding="utf-8")
+
+
+def _verify_copied_audio_packets(source: Path, output: Path) -> bool:
+    """Verify compressed audio packets and PTS/DTS timing match across every audio stream."""
+    src_aud = [s for s in video_audio.stream_inventory(source) if s.get("codec_type") == "audio"]
+    dst_aud = [s for s in video_audio.stream_inventory(output) if s.get("codec_type") == "audio"]
+    if len(src_aud) != len(dst_aud):
+        return False
+    for s_stream, d_stream in zip(src_aud, dst_aud, strict=True):
+        video_audio.verify_stream_packets(source, output, int(s_stream["index"]), output_index=int(d_stream["index"]))
+    return True
+
+
+def _write_tagged_audio(
+    dst: Path,
+    samples: Any,
+    sample_rate: int,
+    *,
+    c2pa_org: str | None = None,
+    claim_generator: str | None = None,
+    synthid_action: bool = False,
+    suno_atom: bool = False,
+) -> Path:
+    """Encode audio via audio_io.write_audio and optionally sign a real C2PA manifest or Suno atom."""
+    from datetime import UTC, datetime
+    from fractions import Fraction
+
+    channels = int(samples.shape[1]) if getattr(samples, "ndim", 1) == 2 else 1
+    stub_info = audio_io.AudioStreamInfo(
+        index=0,
+        sample_rate=sample_rate,
+        channels=channels,
+        codec="pcm_f32le",
+        start_time=Fraction(0),
+        duration=Fraction(int(samples.shape[0]), sample_rate),
+        channel_layout="stereo" if channels == 2 else "mono",
+        sample_fmt="flt",
+    )
+    unsigned_dst = dst.parent / f".unsigned-{dst.name}" if (c2pa_org or suno_atom) else dst
+    audio_io.write_audio(stub_info, unsigned_dst, [samples])
+    if suno_atom:
+        tagged_dst = dst.parent / f".suno-{dst.name}" if c2pa_org else dst
+        subprocess.run(  # noqa: S603
+            [
+                require_video_tool("ffmpeg"),
+                "-y",
+                "-v",
+                "error",
+                "-nostdin",
+                "-i",
+                str(unsigned_dst),
+                "-c",
+                "copy",
+                "-metadata",
+                "comment=Made with Suno; created=2026-10-01T12:00:00Z; id=12345678-1234-5678-1234-567812345678",
+                str(tagged_dst),
+            ],
+            check=True,
+        )
+        unsigned_dst.unlink(missing_ok=True)
+        unsigned_dst = tagged_dst
+    if not c2pa_org:
+        return dst
+
+    from c2pa import Builder, C2paSignerInfo, Context, Signer
+    from cryptography import x509
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ed25519
+
+    key = ed25519.Ed25519PrivateKey.generate()
+    subj = x509.Name(
+        [
+            x509.NameAttribute(x509.NameOID.ORGANIZATION_NAME, c2pa_org),
+            x509.NameAttribute(x509.NameOID.COMMON_NAME, c2pa_org),
+        ]
+    )
+    doc_oid = "1.3.6.1.5.5.7.3.36"
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(subj)
+        .issuer_name(subj)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(datetime(2020, 1, 1, tzinfo=UTC))
+        .not_valid_after(datetime(2120, 1, 1, tzinfo=UTC))
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.KeyUsage(True, False, False, False, False, False, False, None, None), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([x509.ObjectIdentifier(doc_oid)]), critical=False)
+        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(key.public_key()), critical=False)
+        .sign(key, None)
+    )
+    signer_info = C2paSignerInfo(
+        "ed25519",
+        cert.public_bytes(serialization.Encoding.PEM),
+        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()),
+        None,
+    )
+    actions: list[dict[str, Any]] = [
+        {
+            "action": "c2pa.created",
+            "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia",
+            **({"description": "Watermarked with SynthID"} if synthid_action else {}),
+        }
+    ]
+    manifest = {
+        "claim_generator": claim_generator or c2pa_org,
+        "assertions": [{"label": "c2pa.actions", "data": {"actions": actions}}],
+    }
+    mime = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav"}[dst.suffix.lower()]
+    with (
+        Context.from_dict({"trust": {"trust_config": doc_oid}}) as ctx,
+        Signer.from_info(signer_info) as signer,
+        Builder(manifest, context=ctx) as builder,
+        unsigned_dst.open("rb") as in_stream,
+        dst.open("wb") as out_stream,
+    ):
+        builder.sign(signer, mime, in_stream, out_stream)
+    unsigned_dst.unlink(missing_ok=True)
+    return dst
+
+
+def format_provider_matrix_markdown(report: dict[str, Any]) -> str:
+    """Render Markdown summary for the 3-mode real-provider benchmark matrix."""
+    lines = [
+        "# Real-Provider 3-Mode Audio/Video Verification Matrix",
+        "",
+        f"- Total cases: `{report['counts']['total']}` (`passed={report['counts']['passed']}`, "
+        f"`failed={report['counts']['failed']}`, `unavailable={report['counts']['unavailable']}`)",
+        "",
+        "| Mode | Case | Provider | Metadata state | Status | Detail | Elapsed (s) |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for row in report["results"]:
+        lines.append(
+            f"| `{row['mode']}` | `{row['case_id']}` | `{row['provider']}` | "
+            f"`{row['metadata_state']}` | `{row['status']}` | {row['detail']} | {row['elapsed_seconds']:.2f} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _stamp_higgsfield_visible_video(src_mp4: Path, dst_mp4: Path) -> Path:
+    """Stamp the free-tier HIGGSFIELD AI overlay onto ``src_mp4`` while preserving its audio and TC260/C2PA."""
+    import cv2
+    import numpy as np
+    import render_visible_examples as rve
+
+    from remove_ai_watermarks.video_decode import open_video_capture
+    from remove_ai_watermarks.video_encoding import (
+        VideoEncodeProfile,
+        finish_raw_video_encoder,
+        raw_video_command,
+        start_raw_video_encoder,
+    )
+    from remove_ai_watermarks.video_visible import _template_sources
+
+    tmpl = _template_sources()["higgsfield"]
+    cap = open_video_capture(src_mp4)
+    fps = float(cap.get(cv2.CAP_PROP_FPS) or 24.0)
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    x, y, tw, th = rve.higgsfield_video_box(w, h, tmpl.shape)
+    alpha = cv2.resize(tmpl, (tw, th)).astype(np.float32) / 255.0
+
+    vid_only = dst_mp4.parent / f".vid-{dst_mp4.name}"
+    enc = start_raw_video_encoder(
+        raw_video_command(vid_only, width=w, height=h, fps=fps, crf=16, profile=VideoEncodeProfile())
+    )
+    count = 0
+    while count < 36:
+        ok, frame = cap.read()
+        if not ok or frame is None:
+            break
+        stamped = rve.composite_higgsfield_mark(frame, alpha, x, y, 248.0)
+        if enc.stdin is None:
+            raise RuntimeError("raw video encoder stdin unavailable")
+        enc.stdin.write(stamped.tobytes())
+        count += 1
+    cap.release()
+    finish_raw_video_encoder(enc, vid_only, operation="higgsfield stamp")
+    subprocess.run(  # noqa: S603
+        [
+            require_video_tool("ffmpeg"),
+            "-y",
+            "-v",
+            "error",
+            "-nostdin",
+            "-i",
+            str(vid_only),
+            "-i",
+            str(src_mp4),
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a?",
+            "-map_metadata",
+            "1",
+            "-movflags",
+            "use_metadata_tags",
+            "-c",
+            "copy",
+            "-shortest",
+            str(dst_mp4),
+        ],
+        check=True,
+    )
+    vid_only.unlink(missing_ok=True)
+    return dst_mp4
+
+
+def run_provider_mode_matrix(
+    *,
+    work_dir: Path,
+    output_json: Path,
+    output_markdown: Path | None = None,
+) -> dict[str, Any]:
+    """Verify (1) video+audio, (2) video-only, and (3) audio-only across intact & stripped metadata."""
+    import numpy as np
+    import soundfile as sf
+
+    from remove_ai_watermarks._internal import audio_dac, audioseal, perth, wavmark
+    from remove_ai_watermarks.video_encoding import (
+        VideoEncodeProfile,
+        finish_raw_video_encoder,
+        probe_video_encode_profile,
+        probe_video_timestamps,
+        raw_video_command,
+        start_raw_video_encoder,
+    )
+
+    _ensure_new_file(output_json)
+    if output_markdown is not None:
+        _ensure_new_file(output_markdown)
+
+    stage_dir = work_dir / "provider_matrix"
+    stage_dir.mkdir(parents=True, exist_ok=True)
+    dev = _auto_video_device()
+    aud_dev = audio.resolve_audio_device("auto", "dac")
+    results: list[dict[str, Any]] = []
+
+    def record_case(
+        case_id: str,
+        mode: Literal["video_and_audio", "video_only", "audio_only"],
+        provider: str,
+        metadata_state: Literal["intact_auto", "stripped_explicit", "clean_control"],
+        fn: Any,
+        *args: Any,
+    ) -> None:
+        t0 = time.monotonic()
+        extra: dict[str, Any] = {}
+        try:
+            ok, detail, out_path = fn(*args)
+            status = "passed" if ok else "failed"
+            if out_path is not None and out_path.is_file():
+                extra["output_sha256"] = sha256_file(out_path)
+        except ImportError as exc:
+            status, detail = "unavailable", str(exc)
+        except Exception as exc:
+            status, detail = "failed", f"{type(exc).__name__}: {exc}"
+        if status != "passed":
+            log.warning("Provider matrix case %s (%s): %s", case_id, status, detail)
+        results.append(
+            {
+                "case_id": case_id,
+                "mode": mode,
+                "provider": provider,
+                "metadata_state": metadata_state,
+                "status": status,
+                "detail": detail,
+                "elapsed_seconds": round(time.monotonic() - t0, 3),
+                **extra,
+            }
+        )
+
+    # ── Mode 1: Video + Audio together ──────────────────────────────────────
+    veo_orig = REPO / "data/fixtures/visible/veo/provider-original.mp4"
+
+    def _m1_veo_auto() -> tuple[bool, str, Path]:
+        out = stage_dir / "m1_veo_auto.mp4"
+        res = video.remove_video_all(
+            veo_orig,
+            out,
+            include_invisible=True,
+            device=dev,
+            audio_scheme="audioseal",
+            audio_vocoder_device=aud_dev,
+        )
+        after = video.identify_video(out, check_visible=True)
+        ok = (
+            res.visible_mark == "veo"
+            and res.visible_removed_frames > 0
+            and res.invisible_profile == "synthid"
+            and res.audio_processed_streams == (0,)
+            and res.audio_quality_passed is True
+            and not res.remaining_metadata
+            and after.visible_mark is None
+            and not after.has_ai_metadata
+        )
+        detail = f"mark={res.visible_mark}, profile={res.invisible_profile}, aud_streams={res.audio_processed_streams}"
+        return ok, detail, out
+
+    record_case("av-veo-auto", "video_and_audio", "Google Veo 3.1", "intact_auto", _m1_veo_auto)
+
+    def _m1_veo_stripped() -> tuple[bool, str, Path]:
+        stripped = stage_dir / "m1_veo_stripped_in.mp4"
+        video.remove_video_metadata(veo_orig, stripped)
+        out = stage_dir / "m1_veo_stripped_out.mp4"
+        res = video.remove_video_all(
+            stripped,
+            out,
+            mark="veo",
+            include_invisible=True,
+            invisible_profile="synthid",
+            device=dev,
+            include_audio_invisible=True,
+            audio_vendor="google",
+            audio_scheme="audioseal",
+            audio_vocoder_device=aud_dev,
+        )
+        after = video.identify_video(out, check_visible=True)
+        ok = (
+            res.visible_mark == "veo"
+            and res.invisible_profile == "synthid"
+            and res.audio_processed_streams == (0,)
+            and res.audio_quality_passed is True
+            and after.visible_mark is None
+        )
+        return ok, f"stripped->veo+synthid+DAC, aud_streams={res.audio_processed_streams}", out
+
+    record_case("av-veo-stripped-explicit", "video_and_audio", "Google Veo 3.1", "stripped_explicit", _m1_veo_stripped)
+
+    seedance_orig = REPO / "data/captures/2026-09/dreamina/seedance-2-0.mp4"
+
+    def _m1_seedance_auto() -> tuple[bool, str, Path]:
+        out = stage_dir / "m1_seedance_auto.mp4"
+        res = video.remove_video_all(seedance_orig, out, include_invisible=True, device=dev)
+        aud_exact = _verify_copied_audio_packets(seedance_orig, out)
+        after = video.identify_video(out, check_visible=True)
+        ok = (
+            res.visible_mark == "dreamina"
+            and res.invisible_profile == "seedance"
+            and res.audio_processed_streams == ()
+            and aud_exact
+            and after.visible_mark is None
+            and not after.has_ai_metadata
+        )
+        return ok, f"profile={res.invisible_profile}, audio_packets_identical={aud_exact}", out
+
+    record_case("av-seedance20-auto", "video_and_audio", "ByteDance Seedance 2.0", "intact_auto", _m1_seedance_auto)
+
+    def _run_av_intact(
+        name: str,
+        src_rel: str,
+        expected_vis: str | None,
+        expected_plat: str | None,
+        expected_tool: str | None = None,
+    ) -> tuple[bool, str, Path]:
+        sp = REPO / src_rel
+        before_v = video.identify_video(sp, check_visible=expected_vis is not None)
+        out = stage_dir / f"{name}.mp4"
+        res = video.remove_video_all(sp, out)
+        aud_exact = _verify_copied_audio_packets(sp, out)
+        after = video.identify_video(out, check_visible=expected_vis is not None)
+        ok = (
+            before_v.is_ai_generated is True
+            and (expected_plat is None or before_v.platform == expected_plat)
+            and (expected_tool is None or before_v.metadata_markers.get("ai_tool") == expected_tool)
+            and bool(res.detected_metadata)
+            and not res.remaining_metadata
+            and res.visible_mark == expected_vis
+            and aud_exact
+            and not after.has_ai_metadata
+            and (expected_vis is None or after.visible_mark is None)
+        )
+        return ok, f"plat={before_v.platform}, vis={res.visible_mark}, aud_exact={aud_exact}", out
+
+    for cid, prov, rel_p, exp_mark, exp_plat, exp_tool in (
+        (
+            "av-hailuo-auto",
+            "MiniMax Hailuo 2.3",
+            "data/fixtures/provenance/higgsfield-hailuo-2-3.mp4",
+            None,
+            "MiniMax Hailuo AI",
+            None,
+        ),
+        (
+            "av-happyhorse-auto",
+            "HappyHorse 1.0 (Higgsfield)",
+            "data/fixtures/provenance/higgsfield-happyhorse.mp4",
+            None,
+            "Alibaba Tongyi (Wan, HappyHorse)",
+            None,
+        ),
+        (
+            "av-flux3-video-auto",
+            "Black Forest Labs FLUX 3 Video",
+            "data/captures/2026-09/higgsfield/flux-3-video.mp4",
+            None,
+            "Black Forest Labs (FLUX)",
+            "FLUX.3",
+        ),
+        (
+            "av-flux3-edit-auto",
+            "Black Forest Labs FLUX 3 Edit",
+            "data/captures/2026-09/higgsfield/edit-flux-3.mp4",
+            None,
+            "Black Forest Labs (FLUX)",
+            "FLUX.3",
+        ),
+        (
+            "av-kling-o3-auto",
+            "Kuaishou Kling O3",
+            "data/captures/2026-09/runway/kling-o3-standard.mp4",
+            None,
+            "Kuaishou Kling AI",
+            None,
+        ),
+        (
+            "av-grok-video-auto",
+            "xAI Grok Imagine Video",
+            "data/fixtures/provenance/xai-grok-imagine-video.mp4",
+            None,
+            "xAI Grok Imagine",
+            None,
+        ),
+        (
+            "av-wan27-video-auto",
+            "Alibaba Wan 2.7",
+            "data/captures/2026-09/higgsfield/wan-2-7.mp4",
+            None,
+            "Alibaba Tongyi (Wan, HappyHorse)",
+            None,
+        ),
+    ):
+        record_case(
+            cid,
+            "video_and_audio",
+            prov,
+            "intact_auto",
+            _run_av_intact,
+            cid,
+            rel_p,
+            exp_mark,
+            exp_plat,
+            exp_tool,
+        )
+
+    def _m1_higgsfield_free_happyhorse() -> tuple[bool, str, Path]:
+        stamped = _stamp_higgsfield_visible_video(
+            REPO / "data/fixtures/provenance/higgsfield-happyhorse.mp4",
+            stage_dir / "m1_hf_free_happyhorse_in.mp4",
+        )
+        out = stage_dir / "m1_hf_free_happyhorse_out.mp4"
+        res = video.remove_video_all(stamped, out)
+        aud_exact = _verify_copied_audio_packets(stamped, out)
+        after = video.identify_video(out, check_visible=True)
+        ok = (
+            res.visible_mark == "higgsfield"
+            and res.visible_removed_frames > 0
+            and "aigc_label" in res.detected_metadata
+            and not res.remaining_metadata
+            and aud_exact
+            and after.visible_mark is None
+            and not after.has_ai_metadata
+        )
+        return ok, f"vis={res.visible_mark}, frames={res.visible_removed_frames}, aud_exact={aud_exact}", out
+
+    record_case(
+        "av-higgsfield-free-happyhorse",
+        "video_and_audio",
+        "Higgsfield Free Tier (HappyHorse + HIGGSFIELD AI)",
+        "intact_auto",
+        _m1_higgsfield_free_happyhorse,
+    )
+
+    def _run_clean_video_control(name: str, src_rel: str) -> tuple[bool, str, Path]:
+        import filecmp
+
+        sp = REPO / src_rel
+        out = stage_dir / f"{name}.mp4"
+        res = video.remove_video_all(sp, out)
+        same_bytes = filecmp.cmp(sp, out, shallow=False)
+        ok = not res.detected_metadata and res.visible_mark is None and res.audio_processed_streams == () and same_bytes
+        return ok, f"byte_identical={same_bytes}", out
+
+    for cid, prov, rel_p in (
+        ("av-ltx25-clean-control", "Lightricks LTX 2.5 (clean)", "data/captures/2026-09/runway/ltx-2-5-fast.mp4"),
+        (
+            "av-genjutsu-motion-control-clean",
+            "Higgsfield Genjutsu Motion Control (paid)",
+            "data/fixtures/provenance/higgsfield-genjutsu-motion-control.mp4",
+        ),
+    ):
+        record_case(cid, "video_and_audio", prov, "clean_control", _run_clean_video_control, cid, rel_p)
+
+    # ── Mode 2: Video alone ─────────────────────────────────────────────────
+    def _run_video_meta_only(name: str, src_rel: str) -> tuple[bool, str, Path]:
+        sp = REPO / src_rel
+        out = stage_dir / f"{name}.mp4"
+        res = video.remove_video_metadata(sp, out)
+        aud_ok = _verify_copied_audio_packets(sp, out)
+        ok = bool(res.detected) and not res.remaining and aud_ok
+        return ok, f"removed={sorted(res.detected)}, aud_preserved={aud_ok}", out
+
+    for cid, prov, rel_p in (
+        (
+            "vid-kling-sei-metadata",
+            "Kuaishou Kling 3.0 SEI+TC260",
+            "data/fixtures/provenance/higgsfield-kling-3-0-turbo.mp4",
+        ),
+        ("vid-runway-gen45-metadata", "Runway Gen-4.5", "data/fixtures/provenance/runway-gen45-video.mp4"),
+        (
+            "vid-wan30-prime-metadata",
+            "Alibaba Wan 3.0 Prime",
+            "data/captures/2026-09/higgsfield/wan-3-0-prime.mp4",
+        ),
+        (
+            "vid-happyhorse-metadata",
+            "Alibaba HappyHorse 1.0",
+            "data/fixtures/provenance/higgsfield-happyhorse.mp4",
+        ),
+    ):
+        record_case(cid, "video_only", prov, "intact_auto", _run_video_meta_only, cid, rel_p)
+
+    def _m2_veo_visible_only() -> tuple[bool, str, Path]:
+        out = stage_dir / "m2_veo_visible_only.mp4"
+        res = video.remove_video_visible(veo_orig, out, mark="auto")
+        aud_ok = _verify_copied_audio_packets(veo_orig, out)
+        after = video.identify_video(out, check_visible=True)
+        ok = res.mark == "veo" and res.removed_frames > 0 and aud_ok and after.visible_mark is None
+        return ok, f"removed_frames={res.removed_frames}, aud_packets_identical={aud_ok}", out
+
+    record_case("vid-veo-visible-only", "video_only", "Google Veo 3.1", "intact_auto", _m2_veo_visible_only)
+
+    def _m2_higgsfield_visible_only() -> tuple[bool, str, Path]:
+        ex_hf = REPO / "data/fixtures/visible/higgsfield/example.mp4"
+        out = stage_dir / "m2_higgsfield_visible_only.mp4"
+        res = video.remove_video_visible(ex_hf, out, mark="auto")
+        after = video.identify_video(out, check_visible=True)
+        ok = res.mark == "higgsfield" and res.removed_frames > 0 and after.visible_mark is None
+        return ok, f"mark={res.mark}, removed_frames={res.removed_frames}", out
+
+    record_case(
+        "vid-higgsfield-visible-only",
+        "video_only",
+        "Higgsfield Intone / Free Tier",
+        "stripped_explicit",
+        _m2_higgsfield_visible_only,
+    )
+
+    def _m2_vfr_visual_invisible_only() -> tuple[bool, str, Path]:
+        raw_mp4 = stage_dir / "m2_vfr_raw.mp4"
+        enc = start_raw_video_encoder(
+            raw_video_command(raw_mp4, width=320, height=240, fps=24.0, crf=16, profile=VideoEncodeProfile())
+        )
+        rng = np.random.default_rng(77)
+        base = rng.integers(40, 200, size=(240, 320, 3), dtype=np.uint8)
+        if enc.stdin is None:
+            raise RuntimeError("raw video encoder stdin unavailable")
+        for idx in range(12):
+            fr = np.clip(base.astype(np.int16) + idx * 2, 0, 255).astype(np.uint8)
+            enc.stdin.write(fr.tobytes())
+        finish_raw_video_encoder(enc, raw_mp4, operation="vfr raw encode")
+        aud_wav = stage_dir / "m2_vfr_aud.wav"
+        sf.write(aud_wav, _synthetic_music_stereo_carrier(48000, 1.2, seed=78), 48000, subtype="FLOAT")
+        vfr_src = stage_dir / "m2_vfr_src.mp4"
+        subprocess.run(  # noqa: S603
+            [
+                require_video_tool("ffmpeg"),
+                "-y",
+                "-v",
+                "error",
+                "-nostdin",
+                "-i",
+                str(raw_mp4),
+                "-i",
+                str(aud_wav),
+                "-vf",
+                "settb=1/1000,setpts=N*80+mod(N\\,2)*20",
+                "-fps_mode",
+                "vfr",
+                "-enc_time_base",
+                "1/1000",
+                "-c:v",
+                "libx264",
+                "-crf",
+                "16",
+                "-c:a",
+                "aac",
+                "-b:a",
+                "192k",
+                str(vfr_src),
+            ],
+            check=True,
+        )
+        pts_before = probe_video_timestamps(vfr_src)
+        out = stage_dir / "m2_vfr_seedance_out.mp4"
+        res = video.remove_video_invisible(
+            vfr_src,
+            out,
+            profile="seedance",
+            device=dev,
+            include_audio_invisible=False,
+        )
+        pts_after = probe_video_timestamps(out)
+        aud_ok = _verify_copied_audio_packets(vfr_src, out)
+        deltas_b = [round(b - a, 4) for a, b in itertools.pairwise(pts_before)]
+        deltas_a = [round(b - a, 4) for a, b in itertools.pairwise(pts_after)]
+        vfr_preserved = len(set(deltas_b)) > 1 and len(pts_before) == len(pts_after) and deltas_b == deltas_a
+        ok = res.profile == "seedance" and vfr_preserved and aud_ok
+        return ok, f"vfr_preserved={vfr_preserved}, aud_packets_identical={aud_ok}", out
+
+    record_case(
+        "vid-vfr-seedance-visual-only",
+        "video_only",
+        "ByteDance Seedance (VFR)",
+        "stripped_explicit",
+        _m2_vfr_visual_invisible_only,
+    )
+
+    def _m2_hdr10bit_visible() -> tuple[bool, str, Path]:
+        clip_10b = stage_dir / "m2_runway_10bit.mp4"
+        ex_rw = REPO / "data/fixtures/visible/runway/example.mp4"
+        subprocess.run(  # noqa: S603
+            [
+                require_video_tool("ffmpeg"),
+                "-y",
+                "-v",
+                "error",
+                "-nostdin",
+                "-i",
+                str(ex_rw),
+                "-c:v",
+                "libx264",
+                "-pix_fmt",
+                "yuv420p10le",
+                "-crf",
+                "14",
+                str(clip_10b),
+            ],
+            check=True,
+        )
+        out = stage_dir / "m2_runway_10bit_clean.mp4"
+        res = video.remove_video_visible(clip_10b, out, mark="runway")
+        pix_fmt = probe_video_encode_profile(out).pixel_format
+        after = video.identify_video(out, check_visible=True)
+        ok = res.mark == "runway" and pix_fmt == "yuv420p10le" and after.visible_mark is None
+        return ok, f"pix_fmt={pix_fmt}, mark_cleared={after.visible_mark is None}", out
+
+    record_case(
+        "vid-runway-10bit-visible",
+        "video_only",
+        "Runway Gen-4.5 (10-bit)",
+        "stripped_explicit",
+        _m2_hdr10bit_visible,
+    )
+
+    # ── Mode 3: Audio alone across modern vendors, Auto vs explicit vendor, & all 9 formats ─
+    stereo_44k = _synthetic_music_stereo_carrier(44100, 2.2, seed=501)
+
+    if audio_dac.is_available():
+
+        def _run_cert_auto(
+            vk: str,
+            c2pa_org: str,
+            claim_gen: str,
+            synthid_act: bool,
+            sfx: str,
+        ) -> tuple[bool, str, Path]:
+            src_f = _write_tagged_audio(
+                stage_dir / f"m3_{vk}_in{sfx}",
+                stereo_44k,
+                44100,
+                c2pa_org=c2pa_org,
+                claim_generator=claim_gen,
+                synthid_action=synthid_act,
+            )
+            before_rep = audio.identify_audio(src_f, scheme="audioseal")
+            out_f = stage_dir / f"m3_{vk}_auto_out{sfx}"
+            res = audio.remove_audio_all(
+                src_f,
+                out_f,
+                include_invisible=True,
+                scheme="audioseal",
+                vocoder_device=aud_dev,
+                before=before_rep,
+            )
+            ok = (
+                before_rep.is_ai_generated is True
+                and before_rep.resolved_vendor == vk
+                and bool(res.detected_metadata)
+                and not res.remaining_metadata
+                and res.regenerated is True
+                and res.resolved_vendor == vk
+                and res.removal_outcome == "regenerated_unverified"
+                and res.invisible_result is not None
+                and res.invisible_result.method == "dac"
+                and res.invisible_result.quality_passed is True
+            )
+            return ok, f"platform={before_rep.platform}, method=dac, c2pa_stripped=True", out_f
+
+        for v_key, prov_label, org_name, claim_gen, is_synthid, ext in (
+            ("google", "Google Lyria / Gemini Audio", "Google LLC", "Google C2PA Core Generator Library", True, ".mp3"),
+            ("producer", "Producer.ai (Google SynthID)", "Producer.ai", "producer_ai", False, ".mp3"),
+            ("elevenlabs", "ElevenLabs", "Eleven Labs", "ElevenLabs", False, ".m4a"),
+        ):
+            record_case(
+                f"aud-{v_key}-auto",
+                "audio_only",
+                prov_label,
+                "intact_auto",
+                _run_cert_auto,
+                v_key,
+                org_name,
+                claim_gen,
+                is_synthid,
+                ext,
+            )
+
+        stripped_src = stage_dir / "m3_stripped_shared_in.wav"
+        sf.write(stripped_src, stereo_44k, 44100, subtype="FLOAT")
+        stripped_before = audio.identify_audio(stripped_src, scheme="audioseal")
+
+        def _run_stripped_vendor(vk: str, ext_out: str) -> tuple[bool, str, Path]:
+            out_f = stage_dir / f"m3_stripped_{vk}_out{ext_out}"
+            res = audio.remove_audio_all(
+                stripped_src,
+                out_f,
+                vendor=vk,  # type: ignore[arg-type]
+                scheme="audioseal",
+                vocoder_device=aud_dev,
+                before=stripped_before,
+            )
+            ok = (
+                res.regenerated is True
+                and res.resolved_vendor == vk
+                and res.invisible_result is not None
+                and res.invisible_result.quality_passed is True
+                and not res.remaining_metadata
+            )
+            method_name = res.invisible_result.method if res.invisible_result else None
+            return ok, f"vendor={vk}->{ext_out}, method={method_name}", out_f
+
+        for v_key, prov_label, sfx in (
+            ("google", "Google Audio (stripped)", ".wav"),
+            ("producer", "Producer.ai (stripped)", ".flac"),
+            ("elevenlabs", "ElevenLabs (stripped)", ".ogg"),
+            ("suno", "Suno (stripped)", ".mp3"),
+            ("udio", "Udio (stripped)", ".m4a"),
+            ("openai", "OpenAI Audio (stripped)", ".opus"),
+            ("cartesia", "Cartesia Sonic (stripped)", ".aac"),
+            ("resemble", "Resemble AI (stripped)", ".mka"),
+            ("microsoft", "Microsoft Audio (stripped)", ".oga"),
+            ("mirelo", "Mirelo SFX (stripped)", ".wav"),
+            ("inworld", "Inworld TTS (stripped)", ".mp3"),
+            ("bytedance", "ByteDance Seed Audio (stripped)", ".m4a"),
+            ("amazon", "Amazon Nova Sonic (stripped)", ".flac"),
+            ("xai", "xAI Grok Voice (stripped)", ".ogg"),
+            ("alibaba", "Alibaba Qwen/CosyVoice (stripped)", ".opus"),
+            ("minimax", "MiniMax Speech-02 (stripped)", ".wav"),
+        ):
+            record_case(
+                f"aud-{v_key}-stripped-{sfx.lstrip('.')}",
+                "audio_only",
+                prov_label,
+                "stripped_explicit",
+                _run_stripped_vendor,
+                v_key,
+                sfx,
+            )
+
+    def _m3_suno_intact_metadata_preserve() -> tuple[bool, str, Path]:
+        src_f = _write_tagged_audio(stage_dir / "m3_suno_atom.mp3", stereo_44k, 44100, suno_atom=True)
+        before_rep = audio.identify_audio(src_f, scheme="audioseal")
+        out_f = stage_dir / "m3_suno_atom_clean.mp3"
+        res = audio.remove_audio_all(src_f, out_f, include_invisible=True, scheme="audioseal", before=before_rep)
+        ok = (
+            before_rep.is_ai_generated is True
+            and before_rep.platform == "Suno"
+            and before_rep.resolved_vendor == "suno"
+            and res.removal_outcome == "preserved"
+            and not res.remaining_metadata
+        )
+        return ok, f"platform={before_rep.platform}, outcome={res.removal_outcome}, meta_stripped=True", out_f
+
+    record_case(
+        "aud-suno-fingerprint-auto",
+        "audio_only",
+        "Suno v4/v5",
+        "intact_auto",
+        _m3_suno_intact_metadata_preserve,
+    )
+
+    def _run_public_decoder_audio(
+        scheme_key: str,
+        seed_val: int,
+        embed_fn: Any,
+        use_all: bool,
+    ) -> tuple[bool, str, Path]:
+        sp = _synthetic_speechlike_carrier(16000, 2.5, seed=seed_val)
+        marked = np.asarray(embed_fn(sp), dtype=np.float32)
+        src_f = stage_dir / f"m3_{scheme_key}_in.wav"
+        out_f = stage_dir / f"m3_{scheme_key}_out.wav"
+        sf.write(src_f, marked, 16000, subtype="FLOAT")
+        if use_all:
+            res_all = audio.remove_audio_all(src_f, out_f, include_invisible=True, scheme=scheme_key)  # type: ignore[arg-type]
+            ok = res_all.verified_removed is True and res_all.removal_outcome == "verified_removed"
+            return ok, f"outcome={res_all.removal_outcome}, verified={res_all.verified_removed}", out_f
+        res_inv = audio.remove_audio_invisible(src_f, out_f, scheme=scheme_key, vocoder_device=aud_dev)  # type: ignore[arg-type]
+        ok = res_inv.verified_removed is True and res_inv.removal_outcome == "verified_removed"
+        return ok, f"outcome={res_inv.removal_outcome}, method={res_inv.method}", out_f
+
+    public_cases: tuple[tuple[str, str, str, bool, int, Any, bool], ...] = (
+        (
+            "aud-meta-audioseal-verified",
+            "Meta AudioSeal / Mirelo SFX",
+            "audioseal",
+            audioseal.available(),
+            601,
+            lambda sp: audioseal.embed(audioseal.load_pinned_models()[0], sp, [int(b) for b in "1011001111000101"]),
+            True,
+        ),
+        (
+            "aud-microsoft-wavmark-verified",
+            "Microsoft WavMark / VibeVoice",
+            "wavmark",
+            wavmark.available(),
+            602,
+            lambda sp: wavmark.embed(wavmark.load_model(), sp),
+            False,
+        ),
+        (
+            "aud-resemble-perth-verified",
+            "Resemble Perth v1",
+            "perth",
+            perth.is_available(),
+            603,
+            lambda sp: perth.embed(perth.load_model(), sp),
+            False,
+        ),
+    )
+    for cid, prov, scheme_k, avail, seed_v, emb_fn, use_all_flag in public_cases:
+        if avail:
+            record_case(
+                cid,
+                "audio_only",
+                prov,
+                "stripped_explicit",
+                _run_public_decoder_audio,
+                scheme_k,
+                seed_v,
+                emb_fn,
+                use_all_flag,
+            )
+
+    def _m3_clean_stereo_control() -> tuple[bool, str, Path]:
+        src_f = stage_dir / "m3_clean_control.flac"
+        out_f = stage_dir / "m3_clean_control_out.flac"
+        sf.write(src_f, np.clip(stereo_44k, -0.95, 0.95), 44100, subtype="PCM_16")
+        res = audio.remove_audio_all(src_f, out_f, include_invisible=True, scheme="audioseal")
+        fid = measure_fidelity(src_f, audio_io.probe_audio(src_f, stream=0), out_f, stream=0)
+        lossless_pcm = fid.max_abs_error == 0.0
+        ok = res.regenerated is False and res.removal_outcome == "preserved" and lossless_pcm
+        return ok, f"outcome={res.removal_outcome}, lossless_pcm={lossless_pcm}", out_f
+
+    record_case(
+        "aud-clean-stereo-control",
+        "audio_only",
+        "Clean Stereo Control",
+        "clean_control",
+        _m3_clean_stereo_control,
+    )
+
+    by_mode = {
+        m: _tally_counts([r for r in results if r["mode"] == m])
+        for m in ("video_and_audio", "video_only", "audio_only")
+    }
+    report = {
+        "schema_version": SCHEMA_VERSION,
+        "mode": "provider_matrix",
+        "counts": _tally_counts(results),
+        "by_mode": by_mode,
+        "results": results,
+    }
+    _write_benchmark_report(report, output_json, output_markdown, format_provider_matrix_markdown)
     return report
 
 
@@ -1592,6 +2490,11 @@ def main() -> None:
         "--builtin-suite",
         action="store_true",
         help="synthesize deterministic local suite in --work-dir",
+    )
+    group.add_argument(
+        "--provider-matrix",
+        action="store_true",
+        help="run real-provider 3-mode (video+audio, video-only, audio-only) matrix across metadata states",
     )
     parser.add_argument(
         "--work-dir",
@@ -1612,20 +2515,29 @@ def main() -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     args.work_dir.mkdir(parents=True, exist_ok=True)
-    manifest = build_builtin_suite(args.work_dir, strict=args.strict) if args.builtin_suite else args.manifest
-    if manifest is None:
-        raise ValueError("A benchmark manifest path is required")
-
-    report = run_removal_benchmark(
-        manifest,
-        work_dir=args.work_dir,
-        output_json=args.output,
-        output_markdown=args.markdown,
-        external_outputs_dir=args.external_outputs_dir,
-        strict=args.strict,
-    )
+    if args.provider_matrix:
+        summary_label = "Provider 3-mode matrix"
+        report = run_provider_mode_matrix(
+            work_dir=args.work_dir,
+            output_json=args.output,
+            output_markdown=args.markdown,
+        )
+    else:
+        summary_label = "Removal benchmark"
+        manifest = build_builtin_suite(args.work_dir, strict=args.strict) if args.builtin_suite else args.manifest
+        if manifest is None:
+            raise ValueError("A benchmark manifest path is required")
+        report = run_removal_benchmark(
+            manifest,
+            work_dir=args.work_dir,
+            output_json=args.output,
+            output_markdown=args.markdown,
+            external_outputs_dir=args.external_outputs_dir,
+            strict=args.strict,
+        )
     log.info(
-        "Removal benchmark complete: total=%s passed=%s failed=%s unavailable=%s -> %s",
+        "%s complete: total=%s passed=%s failed=%s unavailable=%s -> %s",
+        summary_label,
         report["counts"]["total"],
         report["counts"]["passed"],
         report["counts"]["failed"],

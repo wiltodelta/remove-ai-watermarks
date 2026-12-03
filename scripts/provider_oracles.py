@@ -146,6 +146,43 @@ class ResultsDocument(TypedDict):
 
 
 SURFACES: dict[str, OracleSurface] = {
+    "bedrock-api": OracleSurface(
+        key="bedrock-api",
+        provider_key="amazon",
+        provider="Amazon Bedrock",
+        signal_family="nova_watermark",
+        surface="Amazon Bedrock DetectGeneratedContent API",
+        automation="api",
+        url="https://docs.aws.amazon.com/bedrock/latest/APIReference/API_runtime_DetectGeneratedContent.html",
+        media_types=("image",),
+        project_evidence=("image",),
+        prompt=None,
+        clean_result_note=(
+            'Record detected for {"detectionResult": "GENERATED"} and not_detected for '
+            '{"detectionResult": "NOT_GENERATED"} under IAM bedrock:DetectGeneratedContent; '
+            "Nova Sonic audio verification is requested through an AWS account team."
+        ),
+        account_slots=True,
+        network_slots=True,
+    ),
+    "capcut-web": OracleSurface(
+        key="capcut-web",
+        provider_key="bytedance",
+        provider="ByteDance",
+        signal_family="capcut_watermark",
+        surface="CapCut AI Content Detector",
+        automation="playwright",
+        url="https://ai-generated-detect.capcut.com/",
+        media_types=("image", "video", "audio"),
+        project_evidence=("video", "audio"),
+        prompt=None,
+        clean_result_note=(
+            "Record watermark detection separately from C2PA/metadata hits; verify returned receipt bindings "
+            "offline when available."
+        ),
+        account_slots=False,
+        network_slots=True,
+    ),
     "cartesia-api": OracleSurface(
         key="cartesia-api",
         provider_key="cartesia",
@@ -200,6 +237,24 @@ SURFACES: dict[str, OracleSurface] = {
         account_slots=True,
         network_slots=True,
     ),
+    "elevenlabs-web": OracleSurface(
+        key="elevenlabs-web",
+        provider_key="elevenlabs",
+        provider="ElevenLabs",
+        signal_family="elevenlabs_watermark",
+        surface="ElevenLabs Audio Detector",
+        automation="playwright",
+        url="https://elevenlabs.io/docs/eleven-creative/audio-tools/audio-detector",
+        media_types=("audio",),
+        project_evidence=(),
+        prompt=None,
+        clean_result_note=(
+            "Preserve mechanism-specific evidence: the UI runs ElevenLabs watermark detection first, "
+            "then falls back to an AI speech classifier; do not record classifier probability as a watermark hit."
+        ),
+        account_slots=False,
+        network_slots=True,
+    ),
     "gemini-web": OracleSurface(
         key="gemini-web",
         provider_key="google",
@@ -209,7 +264,7 @@ SURFACES: dict[str, OracleSurface] = {
         automation="real_browser",
         url="https://gemini.google.com/",
         media_types=("image", "video", "audio"),
-        project_evidence=("image", "video"),
+        project_evidence=("image", "video", "audio"),
         prompt=(
             "Does this image/video/audio contain a SynthID watermark? Use the SynthID verification tool only; "
             "do not infer from visible content, logos, text, or metadata."
@@ -234,6 +289,24 @@ SURFACES: dict[str, OracleSurface] = {
             "Watermark not detected or SynthID was not detected. The portal reports partner SynthID from "
             "Google DeepMind, Nvidia, OpenAI, and Kakao without naming which partner. A not_detected "
             "result is not proof of human authorship. Preserve quota, sign-in, and unclear wording."
+        ),
+        account_slots=False,
+        network_slots=True,
+    ),
+    "inworld-web": OracleSurface(
+        key="inworld-web",
+        provider_key="inworld",
+        provider="Inworld AI",
+        signal_family="inworld_watermark",
+        surface="Inworld Speech Watermark Detector",
+        automation="playwright",
+        url="https://platform.inworld.ai/detect",
+        media_types=("audio",),
+        project_evidence=(),
+        prompt=None,
+        clean_result_note=(
+            "Anonymous access stops at the Inworld account gate (indeterminate); continue in the user's "
+            "already-authenticated real Chrome only when explicitly authorized, never signing in automatically."
         ),
         account_slots=False,
         network_slots=True,

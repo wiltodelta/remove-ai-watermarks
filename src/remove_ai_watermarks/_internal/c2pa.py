@@ -389,6 +389,8 @@ _VENDOR_PLATFORM_NEEDLES = {
 
 def c2pa_vendor_platform(text: str) -> str | None:
     """Platform of the first C2PA AI vendor ``text`` names as a whole word, case-insensitively."""
+    if not text:
+        return None
     return _first_word_match(text.casefold(), _VENDOR_PLATFORM_NEEDLES)
 
 
@@ -625,7 +627,12 @@ def _structured_manifest_fields(store: dict[str, Any]) -> dict[str, Any]:
                     source_types.append(ingredient_source)
                 continue
             if isinstance(label, str) and label.startswith("c2pa.ai-disclosure") and isinstance(data, dict):
-                ai_disclosures.append(cast("dict[object, object]", data))
+                disc = cast("dict[object, object]", data)
+                ai_disclosures.append(disc)
+                for m_key in ("modelName", "modelIdentifier"):
+                    m_val = disc.get(m_key)
+                    if isinstance(m_val, str):
+                        add_tool_matches(m_val)
                 continue
             if not (isinstance(label, str) and label.startswith("c2pa.actions") and isinstance(data, dict)):
                 continue
@@ -805,6 +812,27 @@ def soft_binding_labels(entries: Iterable[C2paSoftBindingAlgorithm], *, kind: st
             if kind is None or entry.kind == kind
         }
     )
+
+
+_UNAMBIGUOUS_WATERMARK_LABELS: frozenset[str] = frozenset(
+    set(soft_binding_labels(C2PA_SOFT_BINDING_REGISTRY, kind="watermark"))
+    - set(soft_binding_labels(C2PA_SOFT_BINDING_REGISTRY, kind="fingerprint"))
+)
+
+
+def c2pa_watermark_soft_binding_hints(markers: dict[str, str]) -> set[str]:
+    """Extract registered C2PA watermark soft-binding labels from container markers, excluding fingerprints."""
+    hints: set[str] = set()
+    if alg := markers.get("soft_binding_algorithm"):
+        hints.update(soft_binding_labels(soft_binding_registry_entries_in(alg.encode()), kind="watermark"))
+    # The byte-scan fallback exposes labels without identifiers; a label shared
+    # with a fingerprint (Trufo PawPrint) cannot establish the algorithm kind.
+    if soft_binding := markers.get("soft_binding"):
+        declared_labels = f", {soft_binding}, "
+        hints.update(label for label in _UNAMBIGUOUS_WATERMARK_LABELS if f", {label}, " in declared_labels)
+    if "synthid_watermark" in markers:
+        hints.add("SynthID")
+    return hints
 
 
 def _ordered_matches(buffer: bytes, registry: dict[bytes, str]) -> list[str]:

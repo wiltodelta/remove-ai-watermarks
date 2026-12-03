@@ -1290,6 +1290,7 @@ class TestVideoProvenanceApi:
             "sync_labs",
             "tiktok_ai",
             "runway",
+            "higgsfield",
             "generic_ai_label",
             "kling",
         )

@@ -59,7 +59,7 @@ remove-ai-watermarks audio batch ./tracks -o ./tracks_clean --mode all --invisib
 ```
 
 `audio identify` and `audio invisible` accept `--stream N`, the zero-based audio-track ordinal, and
-`--json`. Inspection reports metadata, a source SHA-256, stream geometry, named
+`--json`. Inspection reports `is_ai_generated` (`true` or `null`, leaving neutral non-AI C2PA transport manifests at `null`), `confidence`, `platform`, `has_ai_metadata`, `resolved_vendor`, metadata markers, a source SHA-256, stream geometry, named
 compatible decoder checks, and a suggested `recommended_recipe` when AI metadata
 or a compatible watermark signal is found. `--no-invisible` skips model inference.
 `--scheme` selects `auto` (the default; scans every *installed* non-experimental compatible public decoder — `audioseal`, `wavmark`, and `perth` — without failing when an optional decoder extra is absent or a clip is shorter than WavMark's 1-second minimum window, leaving the overall status `unverified` only if no applicable decoder completes), `audioseal`, `wavmark`, `perth`, `silentcipher`, or `all` (requires all named public
@@ -82,7 +82,7 @@ certifies a production provider, other framing, or complete payload erasure.
 
 `audio invisible` defaults to `--method auto`, an adaptive minimal-distortion profile sequence for the
 requested scheme and pre-strip vendor metadata. AudioSeal and Perth v1 try spectral then combined processing; WavMark and SilentCipher-44k
-try neural then combined; when pre-strip C2PA/container metadata identifies ElevenLabs (`("dac", "encodec", "combined")` on mono, stereo, or tagged 5.1/7.1 when `dac` is installed, else `("encodec", "combined")`) or Google SynthID (`("dac", "combined")` on the same layouts when `dac` is installed, else `dac` alone, which fails closed), `--method auto` skips `spectral` and routes directly to neural codec resynthesis; an explicit `--vendor` cohort (`google`, `elevenlabs`, `suno`, `udio`, `openai`, `cartesia`, `meta`, `resemble`, `microsoft`, `mirelo`) selects the same kind of vendor-matched sequence when metadata was already stripped and authorizes processing without `--allow-unverified`; when `--scheme auto` or `--scheme all` detects a specific subset of public schemes on the source, `--method auto` adapts to the lightest profile sequence covering only the positively detected schemes before falling back to `combined`. Publication requires
+try neural then combined; when pre-strip C2PA/container metadata identifies ElevenLabs (`("dac", "encodec", "combined")` on mono, stereo, or tagged 5.1/7.1 when `dac` is installed, else `("encodec", "combined")`), Google SynthID / Producer.ai (`("dac", "combined")` on the same layouts when `dac` is installed, else `dac` alone, which fails closed), or an AI-claiming proprietary C2PA `soft-binding` audio watermark (`com.adobe.hiermark.A`, `com.digimarc.validate.1`, `ai.trufo.pawprint.watermark`), `--method auto` skips `spectral` and routes directly to neural codec resynthesis; an explicit `--vendor` cohort (`google`, `producer`, `elevenlabs`, `suno`, `udio`, `openai`, `cartesia`, `meta`, `resemble`, `microsoft`, `mirelo`, `inworld`, `bytedance`, `amazon`, `xai`, `alibaba`, `minimax`) selects the same kind of vendor-matched sequence when metadata was already stripped and authorizes processing without `--allow-unverified`; when `--scheme auto` or `--scheme all` detects a specific subset of public schemes on the source, `--method auto` adapts to the lightest profile sequence covering only the positively detected schemes before falling back to `combined`. Publication requires
 a positive compatible source check and proceeds only after the
 saved output is negative in whole-clip and window checks. A resistant or
 incompletely checked candidate raises an error and preserves an existing output.
@@ -123,7 +123,7 @@ rational half-open clock (`44.1 kHz` internal grid, preserving up to `22.05 kHz`
 bandwidth), and bitexact WAV writer. EnCodec bandwidth does not apply;
 `--vocoder-device` accepts `cpu` (default), `mps`, or `cuda`. `auto` selects DAC only when pre-strip metadata identifies
 ElevenLabs (falling back to `encodec` / `combined` if DAC is absent or the
-layout is unsupported) or Google SynthID (failing closed rather than falling back to
+layout is unsupported) or Google SynthID / Producer.ai (failing closed rather than falling back to
 `encodec` if DAC is absent or the layout is unsupported), or when `--vendor` names a cohort.
 `--method snac` selects the FP32 44.1 kHz 3-codebook
 Multi-Scale Neural Audio Codec (`audio-codec` extra, pinned to
@@ -396,6 +396,7 @@ Inspect every locally supported video signal:
 ```bash
 remove-ai-watermarks video identify input.mp4
 remove-ai-watermarks video identify input.mp4 --audio --audio-scheme auto
+remove-ai-watermarks video identify input.mp4 --invisible --invisible-scheme auto
 remove-ai-watermarks video identify input.mp4 --json
 remove-ai-watermarks video identify input.mp4 --no-visible
 ```
@@ -403,7 +404,10 @@ remove-ai-watermarks video identify input.mp4 --no-visible
 The default scans the complete clip for stable registered visible marks and
 inspects supported metadata. Pass `--audio` (`--no-audio` is the default) with
 `--audio-scheme` (default `auto`) to also inspect every audio stream in the
-container with compatible public decoders and include `audio_streams` plus a
+container with compatible public decoders, or `--invisible` (`--no-invisible` is
+the default) with `--invisible-scheme` (`auto`, `videoseal`, `pixelseal`, or
+`chunkyseal`) to inspect video frames for blind public-model watermarks and
+include `invisible_detections` (`remove-ai-watermarks[video-detect]`) plus a
 suggested `recommended_recipe` when signals are detected. A result with no signals is reported as unknown,
 not clean, because proprietary pixel watermarks have no public local decoder.
 `--no-visible` performs metadata-only inspection (or metadata + audio when `--audio` is set).
@@ -681,12 +685,12 @@ Prefer `--audio-allow-unverified` over `--audio-force` when processing a
 public-decoder-negative track: `--audio-allow-unverified` keeps the saved-file
 SNR, RMS, and 1-second active-window integrity gate active, whereas
 `--audio-force` also overrides final decoder and quality checks. When provenance metadata was already stripped
-and you know the AI generator cohort (`google`, `elevenlabs`, `suno`, `udio`,
-`openai`, `cartesia`, `meta`, `resemble`, `microsoft`, `mirelo`), pass `--audio-vendor` on
+and you know the AI generator cohort (`google`, `producer`, `elevenlabs`, `suno`, `udio`,
+`openai`, `cartesia`, `meta`, `resemble`, `microsoft`, `mirelo`, `inworld`, `bytedance`, `amazon`, `xai`, `alibaba`, `minimax`), pass `--audio-vendor` on
 `video all` or `video batch` (or `--vendor` on `audio invisible`, `audio all`,
-`audio batch`, `video audio`, and multimodal `all`) to select that cohort's profile (`dac` for most, `spectral` for `meta` and `mirelo`) and run the
-audio scrub without needing `--audio-allow-unverified`. Current `dac`
-provider-oracle evidence covers short single-pass clips (`<= 10 s`);
+`audio batch`, `video audio`, and multimodal `all`) to select that cohort's profile (`dac` for most, `spectral` for `meta`, `xai`, and `mirelo`) and run the
+audio scrub without needing `--audio-allow-unverified`. `dac`
+provider-oracle evidence covers both short single-pass clips and multi-minute songs (`<= 30 s` single-pass, `> 30 s` hop-aligned C1 crossfaded chunks);
 `focalcodec` failed on a held-out 10 s native Gemini audio output.
 
 ## Apply the Seedance profile
@@ -775,7 +779,7 @@ provenance-aware marks; metadata alone never creates a detection.
 selects the first stable match in specificity order (`sora`, `veo`, `dreamina`, `jimeng`,
 `jimeng_pill`, `seedance`, `doubao`, `dola`, `hailuo`, `vidu`, `wan`, `qwen`, `yuanbao`,
 `baidu`, `runninghub`, `microsoft`, `pixverse`, `luma`, `heygen`, `sync_labs`,
-`tiktok_ai`, `runway`, `generic_ai_label`, then `kling`), co-selecting spatially
+`tiktok_ai`, `runway`, `higgsfield`, `generic_ai_label`, then `kling`), co-selecting spatially
 disjoint vendor-compatible marks (such as `jimeng` + `jimeng_pill`) in a single pass. Their confidence scores are independently calibrated and
 are not compared across providers. Valid Google AI-video provenance resolves a
 stable Sora/Veo match in favor of Veo when their regions overlap or Veo spans
@@ -862,7 +866,7 @@ also applies to `batch --mode invisible`.
 
 `--vendor` selects the cohort the default strength resolves from. `auto`
 (the default) derives it from product-specific C2PA provenance for
-OpenAI/Google/Microsoft. The standalone AI IPTC tag is a shared standard and
+OpenAI/Google/Microsoft (`amazon` and `bfl` are also accepted for stripped Amazon Bedrock Nova/Titan and Black Forest Labs FLUX images, using the default `qwen-zimage` resolution curve). The standalone AI IPTC tag is a shared standard and
 does not select Meta; use `--vendor meta` only when the source is independently
 known. An explicit value both names the cohort for stripped files
 and implies the scrub runs -- naming the cohort asserts the pixel watermark is
@@ -1014,8 +1018,8 @@ cleaning, and `deep-clean` activates `--force` pixel/waveform regeneration) are 
 `video all` with audio inspection (pixel regeneration only with `--force`, `--preset deep-clean`, or an
 explicit `--vendor`), an audio file runs `audio all --invisible --scheme auto`,
 and a text file runs `text all` (regeneration only with `--force` or `--preset deep-clean`). On these
-inputs `--vendor` also accepts the audio cohorts (`elevenlabs`, `suno`, `udio`,
-`cartesia`, `resemble`, `mirelo`); an audio-only cohort on an image is a usage error. Use
+inputs `--vendor` also accepts the audio/video cohorts (`producer`, `elevenlabs`, `suno`, `udio`,
+`cartesia`, `resemble`, `mirelo`, `inworld`, `bytedance`, `amazon`, `xai`, `alibaba`, `minimax`, `bfl`); an audio-only cohort on an image is a usage error. Use
 the media-specific commands for any other option.
 After the visible stage, `all` reports whether the once-filled result was
 validated as cleaned, still produced an overlapping residual (`Partial`), or

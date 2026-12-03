@@ -50,9 +50,13 @@ _GPU_MARKERS = ("GPU ", "gpu:")
 # visible image marks, Udio C2PA recognition, and distinct audio removal outcome fields.
 # 0.80.0 adds the `runway` visible video mark detector.
 # 0.82.0 adds the `mirelo` audio vendor.
+# 0.83.0 adds the `higgsfield` visible video mark, `video identify --invisible` /
+# `--invisible-scheme`, image cohorts `amazon` and `bfl`, audio cohorts `producer`,
+# `inworld`, `bytedance`, `amazon`, `xai`, `alibaba`, and `minimax`, and > 30 s
+# chunked DAC/SNAC stem inference.
 # tests/test_agent_skill.py pins it against the package version and against every
 # "(since CLI X.Y.Z)" annotation.
-MIN_CLI_VERSION = (0, 82, 0)
+MIN_CLI_VERSION = (0, 83, 0)
 # Markers a build without the pixel stack prints. The first is the current CLI's own
 # install hint; the rest are what older builds emit before the guard existed, and the
 # legacy Homebrew installs can still contain such a build.

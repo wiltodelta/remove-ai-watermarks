@@ -20,6 +20,7 @@ from typing import Any, cast
 
 from remove_ai_watermarks._internal import audio_resampling as src
 from remove_ai_watermarks._internal._snac_network import build_snac
+from remove_ai_watermarks._internal.audio_chunks import run_chunked_model_stem
 from remove_ai_watermarks._internal.audio_quality import sha256_file
 
 log = logging.getLogger(__name__)
@@ -34,6 +35,9 @@ HOP_LENGTH = 3072
 _SILENT_STEM_RMS = 1e-5
 _HEADROOM_CEILING = 0.95
 _PEAK_CEILING = 0.999
+_MAX_SINGLE_PASS_FRAMES = HOP_LENGTH * 431  # ~30.0 s on the 44.1 kHz model grid
+_CHUNK_CORE_HOPS = 287  # ~20.0 s core step per chunk
+_CHUNK_CONTEXT_HOPS = 8  # ~0.56 s context on each side
 _MODEL_LOCK = threading.RLock()
 
 _EXPECTED_CONFIG: dict[str, Any] = {
@@ -201,13 +205,25 @@ def resynthesize(
     decoded_by_channel: dict[int, Any] = {}
     with _MODEL_LOCK, torch.inference_mode():
         model = load_pinned_model(local_files_only=local_files_only, device=device)
-        for pos, channel in enumerate(active_indices):
-            snac_in = torch.from_numpy(scaled_cols[pos]).view(1, 1, -1).to(device)
+
+        def _decode_snac_window(window_samples: Any) -> Any:
+            snac_in = torch.from_numpy(window_samples).view(1, 1, -1).to(device)
             decoded_tensor = model.reconstruct(snac_in, n_quantizers=FIXED_QUANTIZERS)
-            decoded = decoded_tensor.reshape(-1).detach().to(device="cpu", dtype=torch.float32).numpy() / scales[pos]
-            if decoded.shape[0] < clock.padded_frames:
-                raise RuntimeError("SNAC returned fewer samples than expected for the padded model grid")
-            decoded = decoded[: clock.padded_frames]
+            return decoded_tensor.reshape(-1).detach().to(device="cpu", dtype=torch.float32).numpy()
+
+        for pos, channel in enumerate(active_indices):
+            decoded = (
+                run_chunked_model_stem(
+                    scaled_cols[pos],
+                    hop=HOP_LENGTH,
+                    max_single_pass_frames=_MAX_SINGLE_PASS_FRAMES,
+                    core_hops=_CHUNK_CORE_HOPS,
+                    context_hops=_CHUNK_CONTEXT_HOPS,
+                    run_window=_decode_snac_window,
+                    label="SNAC",
+                )
+                / scales[pos]
+            )
             if not np.isfinite(decoded).all():
                 raise RuntimeError("SNAC returned nonfinite samples")
             decoded_by_channel[channel] = decoded

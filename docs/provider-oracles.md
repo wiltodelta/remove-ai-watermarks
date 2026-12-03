@@ -1,9 +1,10 @@
 # Provider oracle tooling
 
-`scripts/provider_oracles.py` is the development-only entry point for the eight
+`scripts/provider_oracles.py` is the development-only entry point for the eleven
 remote watermark-oracle families used by this project. It drives Gemini through
 the user's real authenticated Chrome and drives every other public Web surface,
-including SynthID Detector, Kling AI Content Detection, and Cartesia Watermark
+including SynthID Detector, CapCut AI Content Detector, Kling AI Content Detection,
+ElevenLabs Audio Detector, Inworld Speech Watermark Detector, and Cartesia Watermark
 Detector, through isolated Playwright. It keeps provider scope, execution identity,
 immutable media, and verbatim results in one format without exposing any oracle
 through the installed CLI or public Python API.
@@ -12,13 +13,17 @@ through the installed CLI or public Python API.
 
 | Surface key | Provider signal | Access | Project evidence |
 | --- | --- | --- | --- |
+| `bedrock-api` | Amazon Bedrock Nova/Titan watermark | Official `DetectGeneratedContent` API (IAM `bedrock:DetectGeneratedContent`) | Images |
 | `cartesia-api` | Cartesia Sonic watermark | Official Cartesia Watermark Detection API (`X-API-Key`) | None recorded |
 | `elevenlabs-api` | ElevenLabs waveform watermark | Official ElevenLabs Content Provenance API (`xi-api-key`) | Audio |
 | `openai-api` | OpenAI SynthID | Official Content Provenance API | Images |
 | `microsoft-api` | Microsoft InvisMark | Azure Content Provenance Detection API | Images |
 | `resemble-api` | Resemble Perth v1/v2 (+ auxiliary SynthID) | Official Resemble Watermark Detection API (`Bearer`) | None recorded |
+| `capcut-web` | ByteDance CapCut / Seedance watermark + metadata | Public CapCut AI Content Detector (`ai-generated-detect.capcut.com`) | Videos and audio |
 | `cartesia-web` | Cartesia Sonic watermark | Public Cartesia detector (Cloudflare Turnstile gated) | None recorded |
-| `gemini-web` | Google SynthID | User's authenticated Chrome | Images and videos |
+| `elevenlabs-web` | ElevenLabs Audio Detector (watermark + classifier) | Public ElevenLabs detector | None recorded |
+| `gemini-web` | Google SynthID | User's authenticated Chrome | Images, videos, and audio |
+| `inworld-web` | Inworld TTS watermark + spectral fingerprint | Inworld Speech Detector (`platform.inworld.ai/detect`, account-gated) | None recorded |
 | `kling-web` | Kling blind watermark (H.264 SEI + TC260) | Isolated Playwright probe; user's authenticated Chrome on sign-in gate | Images and videos |
 | `synthid-web` | Partner SynthID | Anonymous Playwright page at synthid.com | None recorded |
 | `meta-web` | Meta Content Seal (`VideoSeal v4`) | Anonymous Meta identification page | Images and videos |

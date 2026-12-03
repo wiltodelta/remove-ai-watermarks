@@ -17,10 +17,14 @@ if TYPE_CHECKING:
 
 def test_catalog_covers_every_project_vendor_oracle_surface() -> None:
     assert set(oracles.SURFACES) == {
+        "bedrock-api",
+        "capcut-web",
         "cartesia-api",
         "cartesia-web",
         "elevenlabs-api",
+        "elevenlabs-web",
         "gemini-web",
+        "inworld-web",
         "kling-web",
         "meta-web",
         "microsoft-api",
@@ -30,9 +34,20 @@ def test_catalog_covers_every_project_vendor_oracle_surface() -> None:
         "resemble-api",
         "synthid-web",
     }
-    assert {"cartesia", "elevenlabs", "google", "kling", "meta", "microsoft", "openai", "resemble"} == (
-        oracles.PROVIDER_KEYS
-    )
+    assert {
+        "amazon",
+        "bytedance",
+        "cartesia",
+        "elevenlabs",
+        "google",
+        "inworld",
+        "kling",
+        "meta",
+        "microsoft",
+        "openai",
+        "resemble",
+    } == oracles.PROVIDER_KEYS
+    assert oracles.SURFACES["bedrock-api"].automation == "api"
     assert oracles.SURFACES["openai-api"].automation == "api"
     assert oracles.SURFACES["microsoft-api"].automation == "api"
     assert oracles.SURFACES["elevenlabs-api"].automation == "api"
@@ -40,6 +55,9 @@ def test_catalog_covers_every_project_vendor_oracle_surface() -> None:
     assert oracles.SURFACES["resemble-api"].automation == "api"
     assert oracles.SURFACES["resemble-api"].media_types == ("audio", "image", "video")
     assert oracles.SURFACES["gemini-web"].automation == "real_browser"
+    assert oracles.SURFACES["capcut-web"].automation == "playwright"
+    assert oracles.SURFACES["elevenlabs-web"].automation == "playwright"
+    assert oracles.SURFACES["inworld-web"].automation == "playwright"
     assert oracles.SURFACES["meta-web"].automation == "playwright"
     assert oracles.SURFACES["kling-web"].automation == "playwright"
     assert oracles.SURFACES["cartesia-web"].automation == "playwright"
@@ -69,13 +87,17 @@ def test_list_json_exposes_scope_and_surface() -> None:
     assert result.exit_code == 0, result.output
     payload = json.loads(result.output)
     assert [row["key"] for row in payload] == [
+        "bedrock-api",
         "cartesia-api",
         "elevenlabs-api",
         "microsoft-api",
         "openai-api",
         "resemble-api",
+        "capcut-web",
         "cartesia-web",
+        "elevenlabs-web",
         "gemini-web",
+        "inworld-web",
         "kling-web",
         "meta-web",
         "microsoft-web",
@@ -88,9 +110,12 @@ def test_list_json_exposes_scope_and_surface() -> None:
 @pytest.mark.parametrize(
     ("provider", "expected"),
     [
+        ("amazon", ["bedrock-api"]),
+        ("bytedance", ["capcut-web"]),
         ("cartesia", ["cartesia-api", "cartesia-web"]),
-        ("elevenlabs", ["elevenlabs-api"]),
+        ("elevenlabs", ["elevenlabs-api", "elevenlabs-web"]),
         ("google", ["gemini-web", "synthid-web"]),
+        ("inworld", ["inworld-web"]),
         ("kling", ["kling-web"]),
         ("meta", ["meta-web"]),
         ("microsoft", ["microsoft-api", "microsoft-web"]),

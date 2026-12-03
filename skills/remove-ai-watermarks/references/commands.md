@@ -91,19 +91,19 @@ should be regenerated even though no local signal fired.
 remove-ai-watermarks invisible image.png --vendor meta -o clean.png
 ```
 
-Vendor cohorts: `auto`, `openai`, `google`, `microsoft`, `meta`. `auto` derives
+Vendor cohorts: `auto`, `openai`, `google`, `microsoft`, `meta`, `amazon`, `bfl`. `amazon` and `bfl` are new (since CLI 0.83.0). `auto` derives
 the strength from C2PA provenance and falls back to a resolution curve. Naming a
 cohort asserts the watermark IS present, so it also runs the scrub without a
 local signal, exactly like `--force`. Set it only when the USER says where the
 file came from. Image cohorts apply to `invisible`; multimodal `all` and `batch`
 accept the full audio/video superset below.
 
-Audio vendor cohorts: `auto`, `google`, `elevenlabs`, `suno`, `udio`, `openai`,
-`cartesia`, `meta`, `resemble`, `microsoft`, `mirelo` (since CLI 0.82.0). Naming an audio cohort on `all`,
+Audio vendor cohorts: `auto`, `google`, `producer`, `elevenlabs`, `suno`, `udio`, `openai`,
+`cartesia`, `meta`, `resemble`, `microsoft`, `inworld`, `bytedance`, `amazon`, `xai`, `alibaba`, `minimax`, `mirelo`. `mirelo` is new (since CLI 0.82.0); `producer`, `inworld`, `bytedance`, `amazon`, `xai`, `alibaba`, and `minimax` are new (since CLI 0.83.0). Naming an audio cohort on `all`,
 `batch`, `audio invisible`, `audio all`, `audio batch`, `video audio` (`--vendor`), or
 `video all` / `video batch` (`--audio-vendor`) asserts the waveform mark is
 present, selects a vendor-matched profile sequence (`dac` first for most cohorts,
-`spectral` first for `meta`) when metadata was already stripped, and runs without needing `--allow-unverified` while keeping the audio
+`spectral` first for `meta` and `xai`) when metadata was already stripped, and runs without needing `--allow-unverified` while keeping the audio
 integrity gate active.
 
 Meta Muse Image exports can retain standalone IPTC metadata, but that generic
@@ -146,10 +146,13 @@ text: registered C2PA watermark schemes, supported SynthID metadata, and Amazon
 Nova Reel inferred from Bedrock video provenance. They are metadata or policy
 hints, not pixel detections or removal verification; fingerprints are excluded.
 C2PA soft-binding declarations alone keep the AI verdict unknown; the hints
-remain available alongside any independent AI-origin evidence.
+remain available alongside any independent AI-origin evidence. Pass `--invisible`
+(with optional `--invisible-scheme [auto|videoseal|pixelseal|chunkyseal]`, needing
+the `video-detect` extra, since CLI 0.83.0) to run blind open-model video watermark presence checks.
 
 ```bash
 remove-ai-watermarks video identify input.mp4
+remove-ai-watermarks video identify input.mp4 --invisible --invisible-scheme auto
 remove-ai-watermarks video identify input.mp4 --audio --audio-scheme auto
 remove-ai-watermarks video identify input.mp4 --json
 remove-ai-watermarks video identify input.mp4 --no-visible
@@ -165,8 +168,8 @@ remove-ai-watermarks video batch ./videos --mode all
 
 Video mark keys: `sora`, `veo`, `dreamina`, `jimeng`, `jimeng_pill`, `seedance`, `doubao`,
 `dola`, `hailuo`, `vidu`, `wan`, `qwen`, `yuanbao`, `baidu`, `runninghub`, `microsoft`,
-`pixverse`, `luma`, `heygen`, `sync_labs`, `tiktok_ai`, `runway`,
-`generic_ai_label`, `kling`. `pixverse`, `luma`, `heygen`, `sync_labs`, and `tiktok_ai` are new (since CLI 0.74.0); `runway` is new (since CLI 0.80.0). Default `--mark auto` selects the first temporally stable match in
+`pixverse`, `luma`, `heygen`, `sync_labs`, `tiktok_ai`, `runway`, `higgsfield`,
+`generic_ai_label`, `kling`. `pixverse`, `luma`, `heygen`, `sync_labs`, and `tiktok_ai` are new (since CLI 0.74.0); `runway` is new (since CLI 0.80.0); `higgsfield` (since CLI 0.83.0) removes the free-tier `HIGGSFIELD AI` video overlay even when third-party model C2PA/TC260 provenance passes through. Default `--mark auto` selects the first temporally stable match in
 that order and co-selects spatially disjoint vendor-compatible marks (such as `jimeng` +
 `jimeng_pill`) in a single pass. Pass `--trim-bumper` on `video visible` or `video all` to trim
 a trailing static AI outro card, and `--track` on `erase` or `video erase` to track moving
@@ -238,7 +241,7 @@ remove-ai-watermarks audio all input.mp3 -o clean.mp3 --invisible
 remove-ai-watermarks audio batch ./tracks -o ./tracks_clean --mode all --invisible
 ```
 
-`audio identify` and `audio invisible` accept `--stream N`, a zero-based audio-track ordinal (`audio identify` also emits `recommended_recipe` when AI metadata or a compatible watermark signal is found). `audio metadata` checks (`--check`) or strips (`--remove`) AI metadata via stream-copy remuxing (`--keep-standard/--remove-all`, `-o`). `audio all` strips AI metadata and, with `--invisible`, removes compatible waveform watermarks (`--scheme auto` default, writing a metadata-cleaned passthrough when no positive compatible watermark is detected). `audio batch` runs `--mode [all|metadata]` across a directory (`-o` / `--output-dir`). Inspection without
+`audio identify` and `audio invisible` accept `--stream N`, a zero-based audio-track ordinal (`audio identify` also reports `is_ai_generated`, `confidence`, `platform`, `has_ai_metadata`, `resolved_vendor`, and `recommended_recipe` when AI metadata or a compatible watermark signal is found; neutral non-AI C2PA transport manifests keep `is_ai_generated: null`). `audio metadata` checks (`--check`) or strips (`--remove`) AI metadata via stream-copy remuxing (`--keep-standard/--remove-all`, `-o`). `audio all` strips AI metadata and, with `--invisible`, removes compatible waveform watermarks (`--scheme auto` default, writing a metadata-cleaned passthrough when no positive compatible watermark is detected). `audio batch` runs `--mode [all|metadata]` across a directory (`-o` / `--output-dir`). Inspection without
 models needs ffmpeg and ffprobe. `--scheme auto` (default across all audio and video commands, since CLI 0.76.0) scans every installed compatible decoder without failing on absent optional extras; `--scheme audioseal` needs
 `audio-detect`; `--scheme wavmark` needs `audio-wavmark`; `--scheme perth` needs `audio-perth`; `--scheme silentcipher` needs `audio-silentcipher`; `--scheme all` checks
 all named models and needs all named decoder extras. WavMark also checks the
@@ -253,7 +256,7 @@ outputs preserve channels and sample clock (Opus codes internally at 48 kHz and 
 discarded and saved-file decoder verification enforced after encoding. The spectral profile changes audible content and can fail.
 
 `--method auto` (default) tries spectral filtering then combined filtering and
-neural resynthesis for AudioSeal and Perth v1, neural then combined for WavMark and SilentCipher (using Mid/Side stereo on 2-channel EnCodec passes), routes mono, stereo, or tagged 5.1/7.1 audio carrying ElevenLabs metadata to `dac` (or `encodec`/`combined` when `dac` is absent) and Google SynthID metadata exclusively to `dac`/`combined` (failing closed rather than falling back to `encodec` when `dac` is absent or the layout is unsupported) instead of `spectral`, and adapts to positively detected schemes under `--scheme auto` or `all` before falling back to `combined`. Each candidate must pass the saved-output gate before publication.
+neural resynthesis for AudioSeal and Perth v1, neural then combined for WavMark and SilentCipher (using Mid/Side stereo on 2-channel EnCodec passes), routes mono, stereo, or tagged 5.1/7.1 audio carrying ElevenLabs metadata to `dac` (or `encodec`/`combined` when `dac` is absent) and Google SynthID or Producer.ai metadata exclusively to `dac`/`combined` (failing closed rather than falling back to `encodec` when `dac` is absent or the layout is unsupported) instead of `spectral`, and adapts to positively detected schemes under `--scheme auto` or `all` before falling back to `combined`. Each candidate must pass the saved-output gate before publication.
 `--method spectral`, `encodec`, `combined`, `dac`, or `snac` fixes one profile. Neural profiles
 need `audio-codec`; a missing required fallback fails without replacing output.
 EnCodec profiles run at 24 kbps.

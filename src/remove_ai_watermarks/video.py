@@ -19,6 +19,7 @@ from remove_ai_watermarks._internal.constants import (
     ISOBMFF_VIDEO_EXTENSIONS,
     VIDEO_EXTENSIONS,
     VIDEO_INVISIBLE_PROFILES,
+    VIDEO_MESSAGE_SCHEMES,
     VIDEO_PROFILE_ALIASES,
     VIDEO_VISIBLE_MARKS,
     WAN_EXPERIMENTAL_PROFILES,
@@ -139,6 +140,8 @@ class VideoProvenanceReport:
     audio_streams: tuple[AudioProvenanceReport, ...] = ()
     recommended_recipe: str | None = None
     visible_marks: tuple[str, ...] = ()
+    invisible_watermark_status: Literal["detected", "not_detected", "unverified"] = "unverified"
+    invisible_detections: tuple[Any, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -334,6 +337,7 @@ _VISIBLE_PLATFORM = {
     "sync_labs": "sync. labs",
     "tiktok_ai": "TikTok",
     "runway": "Runway",
+    "higgsfield": "Higgsfield AI",
     "generic_ai_label": "AI-generated content (GB 45438-2025 label)",
     **{
         row.video_mark: row.video_platform
@@ -365,6 +369,7 @@ _VIDEO_MARK_VENDOR_GROUP: dict[str, str] = {
     "sync_labs": "sync_labs",
     "tiktok_ai": "bytedance",
     "runway": "runway",
+    "higgsfield": "higgsfield",
     "generic_ai_label": "generic_tc260",
     "kling": "kuaishou",
 }
@@ -554,9 +559,16 @@ def _select_stable_visible_marks(
     ] = []
     for candidate_mark in candidate_marks:
         if accepted and not explicit_multi:
-            primary_group = _VIDEO_MARK_VENDOR_GROUP.get(accepted[0][0])
-            if primary_group is None or _VIDEO_MARK_VENDOR_GROUP.get(candidate_mark) != primary_group:
-                continue
+            from remove_ai_watermarks.video_visible import VISIBLE_MARK_POLICIES
+
+            primary_mark = accepted[0][0]
+            if not (
+                VISIBLE_MARK_POLICIES[primary_mark].vendor_agnostic
+                or VISIBLE_MARK_POLICIES[candidate_mark].vendor_agnostic
+            ):
+                primary_group = _VIDEO_MARK_VENDOR_GROUP.get(primary_mark)
+                if primary_group is None or _VIDEO_MARK_VENDOR_GROUP.get(candidate_mark) != primary_group:
+                    continue
         candidate_scan = scans.get(candidate_mark)
         if candidate_scan is None:
             continue
@@ -682,62 +694,9 @@ _UNNAMED_TC260_PLATFORM = "China AIGC-labeled content (TC260 standard)"
 
 def _platform_from_video_metadata(markers: dict[str, str]) -> str | None:
     """Map supported C2PA-derived marker text to its generating platform."""
-    from remove_ai_watermarks._internal.c2pa import c2pa_vendor_platform, claim_generator_platform
-    from remove_ai_watermarks._internal.constants import C2PA_SIGNER_PLATFORM_BY_ORG
-    from remove_ai_watermarks.metadata import (
-        CAPCUT_NONVISUAL_SUFFIX,
-        LOCAL_GENERATION_METADATA_KEYS,
-        TOPAZ_AI_DESCRIPTION,
-        TOPAZ_VIDEO_METADATA_KEYS,
-    )
+    from remove_ai_watermarks.metadata import platform_from_container_metadata
 
-    generator = markers.get("claim_generator", "")
-    ai_tool = markers.get("ai_tool", "")
-    if platform := (
-        claim_generator_platform(generator)
-        or c2pa_vendor_platform(generator)
-        or claim_generator_platform(ai_tool)
-        or c2pa_vendor_platform(ai_tool)
-        or c2pa_vendor_platform(markers.get("app_provenance", ""))
-        or c2pa_vendor_platform("\n".join(value for key, value in markers.items() if key != "ai_model"))
-    ):
-        return platform
-    issuer = markers.get("issuer", "")
-    if signer_platform := next(
-        (C2PA_SIGNER_PLATFORM_BY_ORG[org] for org in C2PA_SIGNER_PLATFORM_BY_ORG if org in issuer),
-        None,
-    ):
-        return signer_platform
-    if "aigc_label" in markers:
-        return _tc260_video_platform(markers.get("aigc_producer", "")) or _UNNAMED_TC260_PLATFORM
-    app_aigc = markers.get("app_aigc", "").removesuffix(CAPCUT_NONVISUAL_SUFFIX)
-    if app_aigc.startswith("App AIGC disclosure (") and app_aigc.endswith(")"):
-        return app_aigc.removeprefix("App AIGC disclosure (").removesuffix(")")
-    if (app_provenance := markers.get("app_provenance", "")).startswith(
-        "App export provenance ("
-    ) and app_provenance.endswith(")"):
-        return app_provenance.removeprefix("App export provenance (").removesuffix(")")
-    if "kling_sei" in markers:
-        return _tc260_video_platform("kling")
-    if "xai_signature" in markers:
-        return "xAI Grok Imagine"
-    if any(key.lower() in TOPAZ_VIDEO_METADATA_KEYS for key in markers) or (
-        markers.get("description", "").strip() == TOPAZ_AI_DESCRIPTION.decode("ascii")
-    ):
-        return "Topaz Labs"
-    if any(key.lower() in LOCAL_GENERATION_METADATA_KEYS for key in markers):
-        return "Stable Diffusion / local pipeline (Automatic1111, ComfyUI, InvokeAI)"
-    if audio_gen := markers.get("audio_generator", "").strip():
-        return claim_generator_platform(audio_gen) or c2pa_vendor_platform(audio_gen) or audio_gen
-    return None
-
-
-def _tc260_video_platform(producer: str) -> str | None:
-    """Name a registered TC260 producer, preserving multi-model organization labels."""
-    from remove_ai_watermarks._internal.tc260_producers import producer_for_code
-
-    row = producer_for_code(producer)
-    return row.video_platform if row else None
+    return platform_from_container_metadata(markers)
 
 
 def inspect_video_metadata(source: str | Path) -> VideoMetadataReport:
@@ -753,24 +712,23 @@ def inspect_video_metadata(source: str | Path) -> VideoMetadataReport:
     )
 
 
-def _video_invisible_watermark_hints(markers: dict[str, str]) -> tuple[str, ...]:
+def _video_invisible_watermark_hints(
+    markers: dict[str, str],
+    *,
+    claims_ai: bool | None = None,
+    platform: str | None = None,
+) -> tuple[str, ...]:
     """Name declared schemes and provider-policy hints, without decoding pixels."""
-    from remove_ai_watermarks._internal.c2pa import soft_binding_labels, soft_binding_registry_entries_in
-    from remove_ai_watermarks._internal.constants import C2PA_SOFT_BINDING_REGISTRY
+    if not markers:
+        return ()
+    from remove_ai_watermarks._internal.c2pa import c2pa_watermark_soft_binding_hints
 
-    entries = soft_binding_registry_entries_in(markers.get("soft_binding_algorithm", "").encode())
-    hints = set(soft_binding_labels(entries, kind="watermark"))
-    # The byte-scan fallback exposes labels without identifiers. A label shared
-    # with a fingerprint (Trufo PawPrint) cannot establish the algorithm kind.
-    if "soft_binding" in markers:
-        declared_labels = f", {markers['soft_binding']}, "
-        watermark_labels = set(soft_binding_labels(C2PA_SOFT_BINDING_REGISTRY, kind="watermark"))
-        fingerprint_labels = set(soft_binding_labels(C2PA_SOFT_BINDING_REGISTRY, kind="fingerprint"))
-        hints.update(label for label in watermark_labels - fingerprint_labels if f", {label}, " in declared_labels)
-    if "synthid_watermark" in markers:
-        hints.add("SynthID")
-    if _video_markers_claim_ai(markers) and _platform_from_video_metadata(markers) == "Amazon Bedrock (Nova)":
-        hints.add("Amazon Nova Reel")
+    hints = c2pa_watermark_soft_binding_hints(markers)
+    eff_claims_ai = _video_markers_claim_ai(markers) if claims_ai is None else claims_ai
+    if eff_claims_ai:
+        eff_platform = _platform_from_video_metadata(markers) if platform is None else platform
+        if eff_platform == "Amazon Bedrock (Nova)":
+            hints.add("Amazon Nova Reel")
     return tuple(sorted(hints))
 
 
@@ -781,8 +739,13 @@ def _recommend_video_recipe(
     claims_ai: bool,
     invisible_hints: tuple[str, ...],
     audio_streams: tuple[AudioProvenanceReport, ...],
+    invisible_detected: bool = False,
 ) -> str | None:
     """Suggest an explicit read-only command recipe without claiming hidden marks exist."""
+    if invisible_detected:
+        if any(r.watermark_status == "detected" for r in audio_streams):
+            return "remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible --audio-invisible"
+        return "remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible"
     if "synthid_watermark" not in markers and (
         selected_mark in _BYTEDANCE_VISIBLE_MARKS or (claims_ai and _is_bytedance_video_provenance(markers))
     ):
@@ -824,14 +787,18 @@ def identify_video(
     check_visible: bool = True,
     check_audio: bool = False,
     audio_scheme: AudioScheme = "auto",
+    check_invisible: bool = False,
+    invisible_scheme: Literal["auto", "videoseal", "pixelseal", "chunkyseal"] = "auto",
 ) -> VideoProvenanceReport:
-    """Identify locally readable AI provenance, stable visible marks, and optional audio marks.
+    """Identify locally readable AI provenance, stable visible marks, and optional audio/frame marks.
 
     A negative result is reported as unknown, never clean. Proprietary pixel
     watermarks such as video SynthID have no public local decoder.
     """
     from remove_ai_watermarks.metadata import get_ai_metadata
 
+    if invisible_scheme != "auto" and invisible_scheme not in VIDEO_MESSAGE_SCHEMES:
+        raise ValueError(f"invisible_scheme must be auto or one of {', '.join(VIDEO_MESSAGE_SCHEMES)}")
     source_path = _video_source(source)
     markers = get_ai_metadata(source_path)
     selected_mark: str | None = None
@@ -868,10 +835,40 @@ def identify_video(
             )
     audio_tuple = tuple(audio_reports)
     any_audio_detected = any(r.watermark_status == "detected" for r in audio_tuple)
+    inv_detections: list[Any] = []
+    inv_status: Literal["detected", "not_detected", "unverified"] = "unverified"
+    if check_invisible:
+        from remove_ai_watermarks import video_messages as _video_msg_mod
+
+        sb_alg = markers.get("soft_binding_algorithm", "").casefold()
+        if invisible_scheme == "auto":
+            schemes_to_run: list[Literal["videoseal", "pixelseal", "chunkyseal"]] = ["videoseal", "pixelseal"]
+            if "chunkyseal" in sb_alg:
+                schemes_to_run.insert(0, "chunkyseal")
+            elif "pixelseal" in sb_alg:
+                schemes_to_run = ["pixelseal", "videoseal"]
+        else:
+            schemes_to_run = [invisible_scheme]
+        for sch in schemes_to_run:
+            rep_m = _video_msg_mod.detect_video_watermark_presence(source_path, scheme=sch)
+            inv_detections.append(rep_m)
+            if invisible_scheme == "auto" and rep_m.status in {"detected", "unverified"}:
+                break
+        if any(r.status == "detected" for r in inv_detections):
+            inv_status = "detected"
+        elif inv_detections and all(r.status == "not_detected" for r in inv_detections):
+            inv_status = "not_detected"
+    inv_tuple = tuple(inv_detections)
     claims_ai = _video_markers_claim_ai(markers)
-    has_signal = claims_ai or selected_mark is not None or any_audio_detected
-    invisible_hints = _video_invisible_watermark_hints(markers)
+    meta_platform = _platform_from_video_metadata(markers) if claims_ai else None
+    has_signal = claims_ai or selected_mark is not None or any_audio_detected or inv_status == "detected"
+    invisible_hints = _video_invisible_watermark_hints(markers, claims_ai=claims_ai, platform=meta_platform)
     caveats = ["No public local decoder can verify proprietary pixel watermarks such as video SynthID."]
+    if check_invisible:
+        caveats.append(
+            "Frame watermark checks cover pinned public VideoSeal/PixelSeal/ChunkySeal decoders only; "
+            "proprietary keys such as Meta Content Seal v4 or SynthID remain unverified locally."
+        )
     if invisible_hints:
         caveats.append(
             "Invisible watermark hints come from metadata declarations or provider policy, not a pixel detection. "
@@ -900,17 +897,14 @@ def identify_video(
         claims_ai=claims_ai,
         invisible_hints=invisible_hints,
         audio_streams=audio_tuple,
+        invisible_detected=(inv_status == "detected"),
     )
     return VideoProvenanceReport(
         source=source_path,
         is_ai_generated=True if has_signal else None,
         confidence="high" if has_signal else "unknown",
         platform=(
-            _VISIBLE_PLATFORM.get(selected_mark)
-            if selected_mark is not None
-            else _platform_from_video_metadata(markers)
-            if claims_ai
-            else None
+            _VISIBLE_PLATFORM.get(selected_mark) if selected_mark is not None else meta_platform if claims_ai else None
         ),
         visible_mark=selected_mark,
         visible_detected_frames=detected_frames,
@@ -922,6 +916,8 @@ def identify_video(
         audio_streams=audio_tuple,
         recommended_recipe=recipe,
         visible_marks=selected_marks_tuple,
+        invisible_watermark_status=inv_status,
+        invisible_detections=inv_tuple,
     )
 
 
@@ -1310,6 +1306,7 @@ def _resolve_video_invisible_profile(
     visible_mark: str | None = None,
     source_vendor: str | None = None,
     runtime: VideoVaeRuntime | VideoWanRuntime | None = None,
+    explicit_vendor: str | None = None,
 ) -> Literal["synthid", "seedance", "wan21-synthid", "wan21-seedance"]:
     if profile != "auto":
         return cast(
@@ -1333,6 +1330,8 @@ def _resolve_video_invisible_profile(
         can_wan = video_wan.can_run_wan_on_source(source_path, device=device, runtime=runtime, for_auto=True)
         if not can_wan and seed != 0:
             resolved = "synthid"
+        elif explicit_vendor == "bytedance":
+            resolved = "wan21-seedance" if can_wan else "seedance"
         else:
             from remove_ai_watermarks.metadata import get_ai_metadata
 
@@ -1402,20 +1401,27 @@ def video_invisible_target_cohort(
     and metadata/SEI-only AI models (Kling, Dreamina/BytePlus, Runway, Hailuo,
     Vidu, Wan, Grok, Sora) return None so ``all`` stays lossless on pixels.
     """
-    if explicit_vendor in {"google", "openai"}:
+    if explicit_vendor in {"google", "openai", "producer"}:
         return "synthid"
     if explicit_vendor == "bytedance":
         return "seedance"
     if explicit_vendor == "meta":
         return "meta"
+    if explicit_vendor in {"microsoft", "amazon", "bfl"}:
+        return "declared_watermark"
     if visible_mark == "veo":
         return "synthid"
     if "synthid_watermark" in detected_metadata:
         return "synthid"
     if _has_capcut_pixel_watermark_provenance(detected_metadata, visible_mark):
         return "seedance"
-    if detected_metadata and _video_invisible_watermark_hints(detected_metadata):
-        return "declared_watermark"
+    if detected_metadata:
+        claims_ai = _video_markers_claim_ai(detected_metadata)
+        plat = _platform_from_video_metadata(detected_metadata) if claims_ai else None
+        if plat == "Meta AI":
+            return "meta"
+        if _video_invisible_watermark_hints(detected_metadata, claims_ai=claims_ai, platform=plat):
+            return "declared_watermark"
     return None
 
 
@@ -1946,6 +1952,7 @@ def remove_video_all(
                 visible_mark=vis_mark,
                 source_vendor=source_vendor,
                 runtime=_invisible_runtime,
+                explicit_vendor=explicit_audio_vendor,
             )
             if require_gpu and resolved_invisible_profile == "synthid":
                 raise RuntimeError(
@@ -2113,7 +2120,11 @@ def remove_video_all(
                 log.warning("%s", UnknownVideoSourceError(source_path))
             if (
                 auto_invisible
-                and video_has_invisible_provenance(detected_metadata, detected_vis_mark)
+                and video_has_invisible_provenance(
+                    detected_metadata,
+                    detected_vis_mark,
+                    explicit_vendor=explicit_audio_vendor,
+                )
                 and current_source.suffix.lower() in _REGENERATED_VIDEO_EXTENSIONS
             ):
                 from remove_ai_watermarks import video_invisible as _video_inv_mod
@@ -2144,6 +2155,7 @@ def remove_video_all(
                     visible_mark=detected_vis_mark,
                     source_vendor=source_vendor,
                     runtime=_invisible_runtime,
+                    explicit_vendor=explicit_audio_vendor,
                 )
                 if require_gpu and resolved_invisible_profile == "synthid":
                     raise RuntimeError(
@@ -2216,9 +2228,8 @@ def remove_video_all(
                 progress_callback("audio", 0.8)
             from remove_ai_watermarks import video_audio
             from remove_ai_watermarks.audio import (
-                CERTIFIED_AUTO_AUDIO_VENDORS,
                 accepts_kwarg,
-                audio_metadata_vendor,
+                has_certified_auto_audio_target,
             )
 
             streams: list[dict[str, Any]] | None
@@ -2261,7 +2272,7 @@ def remove_video_all(
                 skip_inferred_non_synthid = (
                     inferred_audio_invisible
                     and audio_route.vendor is None
-                    and audio_metadata_vendor(detected_metadata) not in CERTIFIED_AUTO_AUDIO_VENDORS
+                    and not has_certified_auto_audio_target(detected_metadata)
                 )
                 if not skip_inferred_non_synthid:
                     audio_call_kwargs: dict[str, Any] = {
@@ -2683,9 +2694,8 @@ def remove_video_invisible(
     import shutil
 
     from remove_ai_watermarks.audio import (
-        CERTIFIED_AUTO_AUDIO_VENDORS,
         accepts_kwarg,
-        audio_metadata_vendor,
+        has_certified_auto_audio_target,
         normalize_audio_vendor,
     )
     from remove_ai_watermarks.audio import (
@@ -2885,11 +2895,7 @@ def remove_video_invisible(
             selected_ordinals=audio_streams,
             auto=auto_inv_audio,
         )
-        if (
-            auto_inv_audio
-            and route.vendor is None
-            and audio_metadata_vendor(pre_meta) not in CERTIFIED_AUTO_AUDIO_VENDORS
-        ):
+        if auto_inv_audio and route.vendor is None and not has_certified_auto_audio_target(pre_meta):
             vis_only = _run_visual_stage(clean_output)
             return (
                 replace(vis_only, audio_status=route.status("copied_if_present", "unverified"))

@@ -1569,6 +1569,8 @@ _C2PA_REPORT_KEYS: tuple[str, ...] = (
     "claim_generator",
     "ai_tool",
     "ai_model",
+    "ai_disclosure",
+    "human_oversight",
     "c2pa_spec",
     "issuer",
     "source_type",
@@ -1641,6 +1643,11 @@ def get_ai_metadata(image_path: Path) -> dict[str, str]:
         head = scan_head(image_path)
         if vendors := soft_binding_vendors_in(head):
             result["soft_binding"] = ", ".join(vendors)
+        if "soft_binding_algorithm" not in result:
+            from remove_ai_watermarks._internal.c2pa import soft_binding_registry_entries_in
+
+            if sb_entries := soft_binding_registry_entries_in(head):
+                result["soft_binding_algorithm"] = ", ".join(dict.fromkeys(entry.algorithm for entry in sb_entries))
 
     # China TC260 AI-content label (Doubao and other China-served generators).
     if (aigc := aigc_label(image_path)) is not None:
@@ -2878,6 +2885,59 @@ def xai_signature(image_path: Path) -> bool:
     if key is None:
         return _xai_signature_impl(image_path)
     return _xai_signature_cached(*key)
+
+
+def tc260_video_platform(producer: str) -> str | None:
+    """Name a registered TC260 producer, preserving multi-model organization labels."""
+    from remove_ai_watermarks._internal.tc260_producers import producer_for_code
+
+    row = producer_for_code(producer)
+    return row.video_platform if row else None
+
+
+def platform_from_container_metadata(markers: dict[str, str]) -> str | None:
+    """Map supported container/C2PA/TC260/audio marker text to its generating platform."""
+    if not markers:
+        return None
+    from remove_ai_watermarks._internal.c2pa import c2pa_vendor_platform, claim_generator_platform
+    from remove_ai_watermarks._internal.constants import C2PA_SIGNER_PLATFORM_BY_ORG
+
+    for key in ("claim_generator", "ai_tool", "ai_disclosure"):
+        if (val := markers.get(key, "")) and (platform := (claim_generator_platform(val) or c2pa_vendor_platform(val))):
+            return platform
+    if platform := (
+        c2pa_vendor_platform(markers.get("app_provenance", ""))
+        or c2pa_vendor_platform("\n".join(value for key, value in markers.items() if key != "ai_model"))
+    ):
+        return platform
+    issuer = markers.get("issuer", "")
+    if signer_platform := next(
+        (C2PA_SIGNER_PLATFORM_BY_ORG[org] for org in C2PA_SIGNER_PLATFORM_BY_ORG if org in issuer),
+        None,
+    ):
+        return signer_platform
+    if "aigc_label" in markers:
+        return tc260_video_platform(markers.get("aigc_producer", "")) or "China AIGC-labeled content (TC260 standard)"
+    app_aigc = markers.get("app_aigc", "").removesuffix(CAPCUT_NONVISUAL_SUFFIX)
+    if app_aigc.startswith("App AIGC disclosure (") and app_aigc.endswith(")"):
+        return app_aigc.removeprefix("App AIGC disclosure (").removesuffix(")")
+    if (app_provenance := markers.get("app_provenance", "")).startswith(
+        "App export provenance ("
+    ) and app_provenance.endswith(")"):
+        return app_provenance.removeprefix("App export provenance (").removesuffix(")")
+    if "kling_sei" in markers:
+        return tc260_video_platform("kling")
+    if "xai_signature" in markers:
+        return "xAI Grok Imagine"
+    if any(key.lower() in TOPAZ_VIDEO_METADATA_KEYS for key in markers) or (
+        markers.get("description", "").strip() == TOPAZ_AI_DESCRIPTION.decode("ascii")
+    ):
+        return "Topaz Labs"
+    if any(key.lower() in LOCAL_GENERATION_METADATA_KEYS for key in markers):
+        return "Stable Diffusion / local pipeline (Automatic1111, ComfyUI, InvokeAI)"
+    if audio_gen := markers.get("audio_generator", "").strip():
+        return claim_generator_platform(audio_gen) or audio_gen
+    return None
 
 
 # ── Shared with the portable metadata record ────────────────────────

@@ -3213,6 +3213,6 @@ class TestNov2026CorpusProvenanceAdditions:
         assert rep.integrity_clashes == []
 
     def test_workbuddy_tc260_attributes_video_platform(self):
-        from remove_ai_watermarks.video import _tc260_video_platform
+        from remove_ai_watermarks.metadata import tc260_video_platform
 
-        assert _tc260_video_platform("911101085636549482") == "Tencent WorkBuddy"
+        assert tc260_video_platform("911101085636549482") == "Tencent WorkBuddy"

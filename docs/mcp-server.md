@@ -79,7 +79,7 @@ Audio tools ship since 0.63.0. `stream` is a nonnegative audio-track ordinal (`v
 `audio_invisible` and `video_audio` accept `method: "auto"` (default), `"spectral"`, `"encodec"`,
 `"combined"`, `"dac"`, or `"snac"`.
 `audio_invisible` requires a compatible decoder extra such as `audio-detect` for default source-positive and
-saved-output-negative verification. A `vendor` other than `"auto"` (`google`, `elevenlabs`, `suno`, `udio`, `openai`, `cartesia`, `meta`, `resemble`, `microsoft`, `mirelo`) names a known source cohort for stripped files, selects a vendor-matched profile sequence, and implies `allow_unverified`. `allow_unverified: true` (for example with `method: "dac"`, or alongside `verify: false`) permits unverified processing with the `audio` extra while keeping the audio SNR/RMS/window integrity gate active (`force: true` also overrides final decoder and quality checks). Audio tools require ffmpeg and
+saved-output-negative verification. A `vendor` other than `"auto"` (`google`, `producer`, `elevenlabs`, `suno`, `udio`, `openai`, `cartesia`, `meta`, `resemble`, `microsoft`, `mirelo`, `inworld`, `bytedance`, `amazon`, `xai`, `alibaba`, `minimax`) names a known source cohort for stripped files, selects a vendor-matched profile sequence, and implies `allow_unverified`. `allow_unverified: true` (for example with `method: "dac"`, or alongside `verify: false`) permits unverified processing with the `audio` extra while keeping the audio SNR/RMS/window integrity gate active (`force: true` also overrides final decoder and quality checks). Audio tools require ffmpeg and
 ffprobe. `scheme: "auto"` (default; scans installed non-experimental decoders `audioseal`, `wavmark`, `perth` without failing on missing optional extras), `"audioseal"`, `"wavmark"`, `"perth"`, `"silentcipher"`, or `"all"` selects
 compatible public-model checks. WavMark needs `audio-wavmark`, Perth v1 needs `audio-perth`, and SilentCipher-44k needs
 `audio-silentcipher`; `all` needs every decoder extra. Auto tries spectral then combined for AudioSeal and Perth v1, neural then
@@ -91,7 +91,7 @@ streaming. Explicit `method: "snac"` uses the 44.1 kHz multi-scale SNAC backend
 from `audio-codec`. `vocoder_device` (`"auto"` default, `"cpu"`, `"mps"`, or
 `"cuda"`) applies to DAC, SNAC, EnCodec, and `combined`. Bandwidth applies only
 to EnCodec. `dac` is selected by `auto` when pre-strip metadata identifies
-ElevenLabs or Google SynthID, or `vendor` names a cohort. Neither DAC nor SNAC
+ElevenLabs, Producer.ai, or Google SynthID, or `vendor` names a cohort. Neither DAC nor SNAC
 provides a built-in provider verifier; both are exposed by legacy tools and the
 shared operation catalog.
 

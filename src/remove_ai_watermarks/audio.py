@@ -127,6 +127,32 @@ class AudioProvenanceReport:
     detections: tuple[AudioDetection, ...]
     caveats: tuple[str, ...]
     recommended_recipe: str | None = None
+    is_ai_generated: Literal[True] | None = None
+    confidence: Literal["high", "unknown"] = "unknown"
+    platform: str | None = None
+    has_ai_metadata: bool = False
+    resolved_vendor: str | None = None
+    invisible_watermark_hints: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        from remove_ai_watermarks._internal.c2pa import markers_claim_ai
+
+        has_meta = bool(self.metadata_markers)
+        claims_ai = markers_claim_ai(self.metadata_markers)
+        vendor = self.resolved_vendor or _canonical_audio_vendor(None, self.metadata_markers)
+        hints = self.invisible_watermark_hints or _audio_invisible_watermark_hints(self.metadata_markers, vendor=vendor)
+        has_signal = claims_ai or self.watermark_status == "detected"
+        is_ai: Literal[True] | None = True if (self.is_ai_generated or has_signal) else None
+        conf: Literal["high", "unknown"] = "high" if is_ai else "unknown"
+        plat = self.platform or (
+            metadata.platform_from_container_metadata(self.metadata_markers) if claims_ai else None
+        )
+        object.__setattr__(self, "has_ai_metadata", has_meta)
+        object.__setattr__(self, "is_ai_generated", is_ai)
+        object.__setattr__(self, "confidence", conf)
+        object.__setattr__(self, "platform", plat)
+        object.__setattr__(self, "resolved_vendor", vendor)
+        object.__setattr__(self, "invisible_watermark_hints", hints)
 
 
 @dataclass(frozen=True)
@@ -193,7 +219,7 @@ class AudioRemovalResult:
             outcome = "retained"
         else:
             outcome = "regenerated_unverified"
-        vendor = self.resolved_vendor or _canonical_audio_vendor(None, self.before.metadata_markers)
+        vendor = self.resolved_vendor or self.before.resolved_vendor
         object.__setattr__(self, "resolved_vendor", vendor)
         object.__setattr__(self, "source_detected", detected)
         object.__setattr__(self, "regenerated", regenerated)
@@ -933,13 +959,107 @@ def _scan_audio_multi(
     return tuple(all_detections), tuple(all_caveats)
 
 
-_SHORT_AUDIO_VENDOR_RE = re.compile(r"(?<![^\W_])(cartesia|mirelo|suno|udio)(?:ai)?\d*(?![^\W_])")
+_SHORT_AUDIO_VENDOR_RE = re.compile(r"(?<![^\W_])(cartesia|inworld|mirelo|suno|udio)(?:ai)?\d*(?![^\W_])")
 
 
-def _audio_metadata_vendor(
+def _audio_soft_binding_entries(markers: dict[str, str]) -> tuple[Any, ...]:
+    if not markers or not (alg := markers.get("soft_binding_algorithm")):
+        return ()
+    from remove_ai_watermarks._internal.c2pa import soft_binding_registry_entries_in
+
+    return soft_binding_registry_entries_in(alg.encode())
+
+
+def _has_proprietary_audio_soft_binding_watermark(markers: dict[str, str]) -> bool:
+    """Return True when AI-claiming C2PA declares a non-public watermark soft binding (never a fingerprint)."""
+    from remove_ai_watermarks._internal.c2pa import markers_claim_ai
+
+    if not markers_claim_ai(markers):
+        return False
+    entries = _audio_soft_binding_entries(markers)
+    watermark_algs = [e.algorithm.casefold() for e in entries if e.kind == "watermark"]
+    if not watermark_algs:
+        return False
+    public_tokens = ("audioseal", "wavmark", "perth", "silentcipher")
+    return any(not any(tok in alg for tok in public_tokens) for alg in watermark_algs)
+
+
+_AUDIO_VENDOR_WATERMARK_HINTS: dict[str, str] = {
+    "google": "SynthID",
+    "google_synthid": "SynthID",
+    "producer": "SynthID",
+    "elevenlabs": "ElevenLabs Audio Watermark",
+    "cartesia": "Cartesia Sonic Watermark",
+    "inworld": "Inworld TTS Watermark",
+    "mirelo": "AudioSeal (Mirelo)",
+    "amazon": "Amazon Nova Sonic Watermark",
+}
+
+
+def _audio_invisible_watermark_hints(
     markers: dict[str, str],
-) -> Literal["elevenlabs", "google_synthid", "cartesia", "mirelo", "openai", "suno", "udio"] | None:
-    """Identify AI-audio waveform vendors from pre-strip metadata.
+    *,
+    vendor: str | None = None,
+) -> tuple[str, ...]:
+    """Name metadata-declared audio watermark schemes and policy hints without decoding samples."""
+    if not markers:
+        return ()
+    from remove_ai_watermarks._internal.c2pa import c2pa_watermark_soft_binding_hints
+
+    hints = c2pa_watermark_soft_binding_hints(markers)
+    eff_vendor = _audio_metadata_vendor(markers) if vendor is None else vendor
+    if eff_vendor is not None and (vendor_hint := _AUDIO_VENDOR_WATERMARK_HINTS.get(eff_vendor)):
+        hints.add(vendor_hint)
+    return tuple(sorted(hints))
+
+
+AudioMetadataVendor = Literal[
+    "elevenlabs",
+    "google_synthid",
+    "producer",
+    "cartesia",
+    "mirelo",
+    "inworld",
+    "bytedance",
+    "amazon",
+    "xai",
+    "alibaba",
+    "minimax",
+    "meta",
+    "microsoft",
+    "resemble",
+    "openai",
+    "suno",
+    "udio",
+]
+
+_UNCONDITIONAL_AUDIO_VENDOR_TOKENS: tuple[tuple[tuple[str, ...], AudioMetadataVendor], ...] = (
+    (("elevenlabs", "eleven labs"), "elevenlabs"),
+    (("producer.ai", "producer_ai", "google flow music"), "producer"),
+    (("resemble", "chatterbox"), "resemble"),
+    (("vibevoice", "vibe voice"), "microsoft"),
+    (("seed audio", "seed-tts", "seed_audio", "byteplus", "volcengine", "dreamina"), "bytedance"),
+    (("cosyvoice", "cozyvoice", "qwen audio", "qwen-tts", "alibaba", "tongyi"), "alibaba"),
+    (("minimax", "hailuo", "speech-02"), "minimax"),
+)
+
+_CLAIMS_AI_AUDIO_VENDOR_TOKENS: tuple[tuple[tuple[str, ...], AudioMetadataVendor], ...] = (
+    (("amazon", "bedrock", "nova sonic"), "amazon"),
+    (("xai", "grok"), "xai"),
+    (("meta platforms", "meta ai", "meta_ai"), "meta"),
+    (("openai",), "openai"),
+    (("microsoft",), "microsoft"),
+)
+
+_TC260_AUDIO_VENDORS: dict[str, AudioMetadataVendor] = {
+    "ByteDance": "bytedance",
+    "Alibaba": "alibaba",
+    "MiniMax": "minimax",
+}
+
+
+def _audio_metadata_vendor(markers: dict[str, str]) -> AudioMetadataVendor | None:
+    """Identify AI-audio waveform vendors from pre-strip C2PA, TC260, or container metadata.
 
     An explicit Google SynthID marker wins over generator and editor names.
     """
@@ -947,39 +1067,74 @@ def _audio_metadata_vendor(
         return None
     from remove_ai_watermarks._internal.c2pa import markers_claim_ai
     from remove_ai_watermarks._internal.constants import SYNTHID_EDIT_SIGNERS
+    from remove_ai_watermarks._internal.tc260_producers import producer_for_code
 
     identity_text = " ".join(
         (
             markers.get("claim_generator", ""),
             markers.get("issuer", ""),
             markers.get("ai_tool", ""),
+            markers.get("ai_disclosure", ""),
             markers.get("audio_generator", ""),
+            markers.get("app_aigc", ""),
         )
     ).casefold()
     synthid_marker = markers.get("synthid_watermark", "").casefold()
     soft_binding_text = f"{markers.get('soft_binding_algorithm', '')} {markers.get('soft_binding', '')}".casefold()
     if "google" in synthid_marker or ("google" in soft_binding_text and "synthid" in soft_binding_text):
         return "google_synthid"
-    if "elevenlabs" in identity_text or "eleven labs" in identity_text:
-        return "elevenlabs"
     # Whole words only: "udio" is inside "audio" and "studio". A trailing "AI"
     # ("SunoAI") and digits ("Suno4") are part of the same name.
     if (name := _SHORT_AUDIO_VENDOR_RE.search(identity_text)) is not None:
-        return cast('Literal["cartesia", "mirelo", "suno", "udio"]', name[1])
-    if "openai" in identity_text and markers_claim_ai(markers):
-        return "openai"
+        return cast('Literal["cartesia", "inworld", "mirelo", "suno", "udio"]', name[1])
+    for tokens, vendor in _UNCONDITIONAL_AUDIO_VENDOR_TOKENS:
+        if any(t in identity_text for t in tokens):
+            return vendor
+    if "audioseal" in soft_binding_text:
+        return "mirelo"
+    if "perth" in soft_binding_text:
+        return "resemble"
+    if "wavmark" in soft_binding_text:
+        return "microsoft"
+    claims_ai = markers_claim_ai(markers)
+    if claims_ai:
+        if "xai_signature" in markers:
+            return "xai"
+        for tokens, vendor in _CLAIMS_AI_AUDIO_VENDOR_TOKENS:
+            if any(t in identity_text for t in tokens):
+                return vendor
+    tc260_row = producer_for_code(markers.get("aigc_producer", ""))
+    if tc260_row is not None and (tc_vendor := _TC260_AUDIO_VENDORS.get(tc260_row.vendor)):
+        return tc_vendor
     has_google_identity = "google" in identity_text and not any(
         signer.decode("utf-8", errors="ignore").casefold() in identity_text for signer in SYNTHID_EDIT_SIGNERS
     )
-    if has_google_identity and ("synthid_watermark" in markers or markers_claim_ai(markers)):
+    if has_google_identity and ("synthid_watermark" in markers or claims_ai):
         return "google_synthid"
     return None
 
 
 audio_metadata_vendor = _audio_metadata_vendor
 
-_CERTIFIED_AUTO_AUDIO_VENDORS: frozenset[str] = frozenset({"google_synthid", "elevenlabs"})
+_CERTIFIED_AUTO_AUDIO_VENDORS: frozenset[str] = frozenset({"google", "google_synthid", "elevenlabs", "producer"})
 CERTIFIED_AUTO_AUDIO_VENDORS = _CERTIFIED_AUTO_AUDIO_VENDORS
+
+
+def has_certified_auto_audio_target(
+    markers: dict[str, str],
+    *,
+    vendor: str | None = None,
+    watermark_status: AudioWatermarkStatus = "unverified",
+) -> bool:
+    """Return True when metadata names a certified auto-scrub audio vendor or proprietary watermark soft binding."""
+    eff_vendor = _audio_metadata_vendor(markers) if vendor is None else vendor
+    if eff_vendor in _CERTIFIED_AUTO_AUDIO_VENDORS:
+        return True
+    return watermark_status != "detected" and _has_proprietary_audio_soft_binding_watermark(markers)
+
+
+def _can_use_dac(info: audio_io.AudioStreamInfo) -> bool:
+    return (_is_mono_or_stereo(info) or _is_tagged_surround(info)) and audio_dac.is_available()
 
 
 def should_auto_scrub_audio(
@@ -988,12 +1143,16 @@ def should_auto_scrub_audio(
     method: AudioMethod,
     explicit_vendor: str | None,
 ) -> bool:
-    """Return True when pre-strip provenance identifies an oracle-certified proprietary AI-audio vendor."""
+    """Return True when provenance identifies a certified vendor or declared proprietary soft-binding watermark."""
     if method != "auto" or explicit_vendor is not None:
         return False
-    if _audio_metadata_vendor(before.metadata_markers) not in _CERTIFIED_AUTO_AUDIO_VENDORS:
+    if not has_certified_auto_audio_target(
+        before.metadata_markers,
+        vendor=before.resolved_vendor,
+        watermark_status=before.watermark_status,
+    ):
         return False
-    return (_is_mono_or_stereo(before.stream) or _is_tagged_surround(before.stream)) and audio_dac.is_available()
+    return _can_use_dac(before.stream)
 
 
 def resolve_audio_device(
@@ -1021,22 +1180,21 @@ def _recommend_audio_recipe(
     source: Path,
     *,
     info: audio_io.AudioStreamInfo,
-    markers: dict[str, str],
     watermark_status: AudioWatermarkStatus,
+    claims_ai: bool,
+    vendor: str | None,
 ) -> str | None:
     """Suggest an explicit read-only audio cleaning command without claiming hidden marks exist."""
-    from remove_ai_watermarks._internal.c2pa import markers_claim_ai
-
     in_ext = source.suffix.lower() or ".wav"
     out_ext = in_ext if in_ext in AUDIO_OUTPUT_EXTENSIONS else ".wav"
-    vendor = _audio_metadata_vendor(markers)
-    if vendor == "elevenlabs" or (vendor == "google_synthid" and _is_mono_or_stereo(info)):
+    is_synthid_vendor = vendor in {"google", "producer"} and _is_mono_or_stereo(info)
+    if vendor == "elevenlabs" or is_synthid_vendor:
         method = "auto" if vendor == "elevenlabs" else "dac"
         perm = "" if watermark_status == "detected" else " --allow-unverified"
         return f"remove-ai-watermarks audio all input{in_ext} -o clean{out_ext} --invisible --method {method}{perm}"
     if watermark_status == "detected":
         return f"remove-ai-watermarks audio all input{in_ext} -o clean{out_ext} --invisible"
-    if markers_claim_ai(markers):
+    if claims_ai:
         return f"remove-ai-watermarks audio metadata input{in_ext} --remove -o clean{in_ext}"
     return None
 
@@ -1084,7 +1242,8 @@ def identify_audio(
         if scheme == "all":
             requested: tuple[str, ...] = _NAMED_SCHEMES
         elif scheme == "auto":
-            requested = _AUTO_SCHEMES
+            sb_text = f"{markers.get('soft_binding_algorithm', '')} {markers.get('soft_binding', '')}".casefold()
+            requested = (*_AUTO_SCHEMES, "silentcipher") if "silentcipher" in sb_text else _AUTO_SCHEMES
         else:
             requested = (scheme,)
         skipped_auto: list[str] = []
@@ -1129,8 +1288,36 @@ def identify_audio(
     if sha256_file(path) != digest:
         raise RuntimeError("Audio source changed during inspection")
     status = _aggregate(detections)
-    recipe = _recommend_audio_recipe(path, info=info, markers=markers, watermark_status=status)
-    return AudioProvenanceReport(path, digest, info, markers, status, detections, tuple(caveats), recipe)
+    from remove_ai_watermarks._internal.c2pa import markers_claim_ai
+
+    claims_ai = markers_claim_ai(markers)
+    vendor = _canonical_audio_vendor(None, markers)
+    hints = _audio_invisible_watermark_hints(markers, vendor=vendor)
+    if not claims_ai and status != "detected" and ("issuer" in markers or "actions" in markers):
+        caveats.append(
+            f"A C2PA manifest signed by {markers.get('issuer', 'an unregistered signer')} records "
+            f"{markers.get('actions', 'no actions')} and no AI claim; "
+            "that is unknown, not proof that the audio is clean."
+        )
+    recipe = _recommend_audio_recipe(
+        path,
+        info=info,
+        watermark_status=status,
+        claims_ai=claims_ai,
+        vendor=vendor,
+    )
+    return AudioProvenanceReport(
+        path,
+        digest,
+        info,
+        markers,
+        status,
+        detections,
+        tuple(caveats),
+        recipe,
+        resolved_vendor=vendor,
+        invisible_watermark_hints=hints,
+    )
 
 
 def accepts_kwarg(fn: Callable[..., Any], name: str) -> bool:
@@ -1311,22 +1498,34 @@ def adaptive_auto_profiles(
 ) -> tuple[AudioProfile, ...]:
     """Select minimal-distortion candidate profiles matched to detected schemes and vendor cohorts."""
     explicit_vendor = _normalize_audio_vendor(vendor)
-    resolved_vendor = explicit_vendor or _audio_metadata_vendor(before.metadata_markers)
+    resolved_vendor = explicit_vendor or before.resolved_vendor
+    can_use_dac = _can_use_dac(before.stream)
     if resolved_vendor is not None:
-        can_use_dac = (
-            _is_mono_or_stereo(before.stream) or _is_tagged_surround(before.stream)
-        ) and audio_dac.is_available()
-        if resolved_vendor in {"google", "google_synthid"}:
+        if resolved_vendor in {"google", "producer"}:
             return ("dac", "combined") if can_use_dac else ("dac",)
-        if resolved_vendor in {"elevenlabs", "suno", "udio", "openai", "cartesia", "microsoft"}:
+        if resolved_vendor in {
+            "elevenlabs",
+            "suno",
+            "udio",
+            "openai",
+            "cartesia",
+            "microsoft",
+            "inworld",
+            "bytedance",
+            "amazon",
+            "alibaba",
+            "minimax",
+        }:
             return ("dac", "encodec", "combined") if can_use_dac else ("encodec", "combined")
-        if resolved_vendor == "meta":
+        if resolved_vendor in {"meta", "xai"}:
             return ("spectral", "dac", "combined") if can_use_dac else ("spectral", "combined")
-        # Mirelo's mark is public AudioSeal.
+        # Mirelo's mark (and C2PA AudioSeal soft bindings) is public AudioSeal.
         if resolved_vendor == "mirelo":
             return _AUTO_PROFILES["audioseal"]
         if resolved_vendor == "resemble":
             return ("dac", "spectral", "combined") if can_use_dac else ("spectral", "combined")
+    if before.watermark_status != "detected" and _has_proprietary_audio_soft_binding_watermark(before.metadata_markers):
+        return ("dac", "encodec", "combined") if can_use_dac else ("encodec", "combined")
     if scheme not in {"all", "auto"} or before.watermark_status != "detected":
         return _AUTO_PROFILES[scheme]
     detected = {item.scheme for item in before.detections if item.status == "detected"}
@@ -1480,7 +1679,7 @@ def remove_audio_invisible(
             raise ValueError(f"Audio duration {dur_s:.2f}s exceeds max_duration_seconds={max_duration_seconds:.2f}s")
         if method == "auto":
             profiles = adaptive_auto_profiles(scheme, before, vendor=explicit_vendor)
-        resolved_vendor = _canonical_audio_vendor(explicit_vendor, before.metadata_markers)
+        resolved_vendor = explicit_vendor or before.resolved_vendor
         if should_auto_scrub_audio(before, method=method, explicit_vendor=explicit_vendor):
             eff_allow_unverified = True
         eff_unverified = force or eff_allow_unverified

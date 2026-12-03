@@ -124,8 +124,8 @@ _WAN_WEAK_CONFIDENCE = 0.50
 _WAN_STRONG_CONFIDENCE = 0.56
 _JIMENG_WEAK_CONFIDENCE = 0.45
 _JIMENG_STRONG_CONFIDENCE = 0.52
-_JIMENG_PILL_WEAK_CONFIDENCE = 0.28
-_JIMENG_PILL_STRONG_CONFIDENCE = 0.31
+_JIMENG_PILL_WEAK_CONFIDENCE = 0.275
+_JIMENG_PILL_STRONG_CONFIDENCE = 0.295
 _YUANBAO_WEAK_CONFIDENCE = 0.40
 _YUANBAO_STRONG_CONFIDENCE = 0.46
 _QWEN_WEAK_CONFIDENCE = 0.40
@@ -627,6 +627,7 @@ def _template_sources() -> dict[str, NDArray[Any]]:
         "sync_labs": _sync_labs_template(),
         "tiktok_ai": _tiktok_ai_template(),
         "runway": _runway_template(),
+        "higgsfield": _asset_template("higgsfield_alpha.png"),
         "generic_ai_label": _asset_template("generic_ai_label_alpha.png"),
         "kling-logo": _kling_logo_template(),
         # The Doubao video mark is the same "豆包AI生成" run the image engine
@@ -1096,8 +1097,8 @@ def detect_wan_frame(
         tw = max(14, round(tmpl_base.shape[1] * th / tmpl_base.shape[0]))
         if th >= roi.shape[0] or tw >= roi.shape[1]:
             continue
-        kernel_size = max(3, round(th * 0.22) | 1)
-        _tmpl, t_feat = _resized_template_feature("wan", tw, th, kernel_size)
+        kernel_size = max(3, round(th * 0.45) | 1)
+        _tmpl, t_feat = _resized_template_feature("wan", tw, th, kernel_size, zero_border=True)
         feat = feat_cache.get(kernel_size)
         if feat is None:
             feat = cv2.morphologyEx(roi, cv2.MORPH_TOPHAT, np.ones((kernel_size, kernel_size), np.uint8))
@@ -1547,6 +1548,85 @@ def _template_contrast_masks(
     """Cache foreground (> 140) and surround (< 30) masks for raw-patch contrast checks."""
     template = _resized_raw_template(template_key, width, height)
     return template > 140, template < 30
+
+
+def detect_higgsfield_frame(
+    image_bgr: NDArray[Any],
+    *,
+    frame_index: int = 0,
+    prepared: _PreparedFrame | None = None,
+) -> FrameLocalization:
+    """Locate Higgsfield AI's bottom-right HIGGSFIELD wordmark and neon-lime AI badge."""
+    if image_bgr.size == 0:
+        return FrameLocalization(frame_index, 0.0, None)
+    frame_height, frame_width = image_bgr.shape[:2]
+    prep = prepared or _prepare_frame(image_bgr)
+    gray, scale = prep.normalized_gray, prep.normalized_scale
+    nh, nw = gray.shape[:2]
+    nshort = min(nh, nw)
+    roi_w = min(nw, max(64, round(nshort * 0.42)))
+    roi_h = min(nh, max(28, round(nshort * 0.14)))
+    sx, sy = nw - roi_w, nh - roi_h
+    roi = gray[sy:, sx:]
+    tmpl_base = _template_sources()["higgsfield"]
+    min_rx = round(nshort * 0.008)
+    max_rx = round(nshort * 0.055)
+    min_ry = round(nshort * 0.010)
+    max_ry = round(nshort * 0.065)
+    best_conf = 0.0
+    best_region: Region | None = None
+    for tw in dict.fromkeys(max(48, round(nshort * 0.2935 * mult)) for mult in (0.90, 0.96, 1.00, 1.06, 1.14)):
+        th = max(10, round(tmpl_base.shape[0] * tw / tmpl_base.shape[1]))
+        if th >= roi.shape[0] or tw >= roi.shape[1]:
+            continue
+        kernel_size = max(5, round(th * 0.45) | 1)
+        cache_key = ("higgsfield_tophat", sx, sy, kernel_size)
+        feat = prep.feature_cache.get(cache_key)
+        if feat is None:
+            feat = cv2.morphologyEx(roi, cv2.MORPH_TOPHAT, _morph_kernel(kernel_size))
+            prep.feature_cache[cache_key] = feat
+        _, t_feat = _resized_template_feature("higgsfield", tw, th, kernel_size, zero_border=True)
+        _, conf, _, loc = cv2.minMaxLoc(cv2.matchTemplate(feat, t_feat, cv2.TM_CCOEFF_NORMED))
+        if conf <= best_conf:
+            continue
+        lx, ly = loc
+        x, y = sx + lx, sy + ly
+        rm = nw - (x + tw)
+        bm = nh - (y + th)
+        if not (min_rx <= rm <= max_rx and min_ry <= bm <= max_ry):
+            continue
+        patch_feat = feat[ly : ly + th, lx : lx + tw]
+        if patch_feat.size == 0 or int(patch_feat.max()) < 10:
+            continue
+        raw_patch = roi[ly : ly + th, lx : lx + tw]
+        fg_mask, bg_mask = _template_contrast_masks("higgsfield", tw, th)
+        fg = raw_patch[fg_mask]
+        bg = raw_patch[bg_mask]
+        if fg.size == 0 or bg.size == 0:
+            continue
+        fg_mean = float(fg.mean())
+        if fg_mean < 115.0 or (fg_mean - float(bg.mean())) < 8.0:
+            continue
+        if conf >= 0.36 and any(
+            float(
+                cv2.matchTemplate(
+                    patch_feat,
+                    _resized_template_feature(r_key, tw, th, kernel_size)[1],
+                    cv2.TM_CCOEFF_NORMED,
+                )[0, 0]
+            )
+            >= conf - 0.02
+            for r_key in ("hailuo", "vidu", "runway")
+        ):
+            continue
+        best_conf = float(conf)
+        best_region = _restore_region(
+            (x, y, tw, th),
+            scale=scale,
+            frame_width=frame_width,
+            frame_height=frame_height,
+        )
+    return FrameLocalization(frame_index, best_conf, best_region)
 
 
 def detect_runway_frame(
@@ -2150,6 +2230,7 @@ class VisibleMarkPolicy:
     # relaxed band; metadata never creates a detection, it only lets a stable visual
     # run below the strict floor through.
     provenance_weak_floor: float | None = None
+    vendor_agnostic: bool = False
 
 
 VISIBLE_MARK_POLICIES: dict[str, VisibleMarkPolicy] = {
@@ -2397,6 +2478,17 @@ VISIBLE_MARK_POLICIES: dict[str, VisibleMarkPolicy] = {
         padding_fraction=0.22,
         mask_style="box",
     ),
+    "higgsfield": VisibleMarkPolicy(
+        weak_floor=0.50,
+        strong_floor=0.56,
+        transition_floor=0.38,
+        min_stable_frames=_MIN_FIXED_MARK_STABLE_FRAMES,
+        cover_after_confirmation=True,
+        anchor_iou=0.90,
+        padding_fraction=0.16,
+        mask_style="box",
+        vendor_agnostic=True,
+    ),
     "generic_ai_label": VisibleMarkPolicy(
         weak_floor=_GENERIC_AI_LABEL_WEAK_CONFIDENCE,
         strong_floor=_GENERIC_AI_LABEL_STRONG_CONFIDENCE,
@@ -2407,6 +2499,7 @@ VISIBLE_MARK_POLICIES: dict[str, VisibleMarkPolicy] = {
         padding_fraction=0.12,
         mask_style="box",
         accepts_provenance=False,
+        vendor_agnostic=True,
     ),
     "kling": VisibleMarkPolicy(
         weak_floor=_KLING_WEAK_CONFIDENCE,
@@ -2775,6 +2868,7 @@ def scan_video_marks(
         "sync_labs": detect_sync_labs_frame,
         "tiktok_ai": detect_tiktok_ai_frame,
         "runway": detect_runway_frame,
+        "higgsfield": detect_higgsfield_frame,
         "generic_ai_label": detect_generic_ai_label_frame,
         "kling": detect_kling_frame,
     }
@@ -3902,6 +3996,15 @@ def has_runway_video_provenance(markers: dict[str, str]) -> bool:
     return _has_valid_c2pa_video_provenance(markers, issuer_tokens=("runway",))
 
 
+def has_higgsfield_video_provenance(markers: dict[str, str]) -> bool:
+    """Whether C2PA or job metadata names Higgsfield."""
+    return (
+        "hf-job-id" in markers
+        or _has_valid_c2pa_video_provenance(markers, issuer_tokens=("higgsfield",))
+        or "higgsfield" in markers.get("claim_generator", "").casefold()
+    )
+
+
 # Tokens of the C2PA issuer each mark's own vendor signs with, compared casefolded.
 _VIDEO_MARK_ISSUER_TOKENS: dict[str, tuple[str, ...]] = {
     "sora": ("openai",),
@@ -3926,7 +4029,6 @@ _VIDEO_MARK_ISSUER_TOKENS: dict[str, tuple[str, ...]] = {
     "sync_labs": ("sync labs", "synchronicity"),
     "tiktok_ai": ("tiktok", "bytedance"),
     "runway": ("runway",),
-    "generic_ai_label": (),
     "kling": ("kling", "kuaishou"),
 }
 
@@ -3954,6 +4056,7 @@ def confirms_video_provenance(mark: str, markers: dict[str, str]) -> bool:
         "sync_labs": has_sync_labs_video_provenance,
         "tiktok_ai": has_tiktok_ai_video_provenance,
         "runway": has_runway_video_provenance,
+        "higgsfield": has_higgsfield_video_provenance,
     }.get(mark)
     return bool(confirms and confirms(markers))
 
@@ -3977,7 +4080,7 @@ def contradicts_video_provenance(mark: str, markers: dict[str, str]) -> bool:
     the mark's own vendor (a Sora claim generator under a Google issuer) confirms
     instead of vetoing.
     """
-    if mark == "generic_ai_label" or confirms_video_provenance(mark, markers):
+    if VISIBLE_MARK_POLICIES[mark].vendor_agnostic or confirms_video_provenance(mark, markers):
         return False
     producer = markers.get("aigc_producer", "").strip()
     if producer:

@@ -20,6 +20,12 @@ import pytest
 from remove_ai_watermarks import watermark_registry as wr
 from remove_ai_watermarks.image_io import imread
 from remove_ai_watermarks.video import VIDEO_VISIBLE_MARKS, identify_video
+from remove_ai_watermarks.video_encoding import (
+    VideoEncodeProfile,
+    finish_raw_video_encoder,
+    raw_video_command,
+    start_raw_video_encoder,
+)
 from remove_ai_watermarks.video_visible import detect_sora_frame
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -41,6 +47,18 @@ _VIDEO_PROVIDER_ORIGINALS = {
     "sora": "provider-original.mp4",
     "veo": "provider-original.mp4",
     "vidu": "provider-original.mp4",
+}
+_DREAMINA_PROVIDER_VIDEOS = (
+    _ROOT / "data" / "fixtures" / "provenance" / "dreamina-seedance-2-mini.mp4",
+    _ROOT / "data" / "captures" / "2026-09" / "dreamina" / "seedance-2-0.mp4",
+)
+_PROVIDER_RASTER_VIDEO_MARKS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "baidu": ("provider-original.jpeg", ("baidu",)),
+    "jimeng_pill": ("provider-published-example.jpg", ("jimeng", "jimeng_pill")),
+    "microsoft": ("provider-original.png", ("microsoft",)),
+    "qwen": ("provider-original.png", ("qwen",)),
+    "wan": ("provider-original.png", ("wan",)),
+    "yuanbao": ("provider-original.png", ("yuanbao",)),
 }
 
 
@@ -86,6 +104,31 @@ class TestVideoGallery:
     def test_selection_accepts_provider_original(self, key: str) -> None:
         rep = identify_video(_GALLERY / key / _VIDEO_PROVIDER_ORIGINALS[key], check_visible=True)
         assert rep.visible_mark == key, f"{key}: selection returned {rep.visible_mark!r}"
+
+    @pytest.mark.parametrize("clip_path", _DREAMINA_PROVIDER_VIDEOS, ids=lambda p: p.name)
+    def test_selection_accepts_dreamina_provider_videos(self, clip_path: Path) -> None:
+        rep = identify_video(clip_path, check_visible=True)
+        assert rep.visible_mark == "dreamina", f"{clip_path.name}: selection returned {rep.visible_mark!r}"
+
+    @pytest.mark.parametrize("key", sorted(_PROVIDER_RASTER_VIDEO_MARKS))
+    def test_selection_accepts_encoded_provider_corner_rasters(self, key: str, tmp_path: Path) -> None:
+        filename, expected_marks = _PROVIDER_RASTER_VIDEO_MARKS[key]
+        img = imread(str(_GALLERY / key / filename))
+        assert img is not None, key
+        height, width = img.shape[:2]
+        height -= height % 2
+        width -= width % 2
+        cropped = img[:height, :width]
+        clip = tmp_path / f"{key}_provider.mp4"
+        encoder = start_raw_video_encoder(
+            raw_video_command(clip, width=width, height=height, fps=12.0, crf=14, profile=VideoEncodeProfile())
+        )
+        raw_frame = cropped.tobytes()
+        for _ in range(18):
+            encoder.stdin.write(raw_frame)
+        finish_raw_video_encoder(encoder, clip, operation="provider raster video test")
+        rep = identify_video(clip, check_visible=True)
+        assert rep.visible_marks == expected_marks, f"{key}: expected {expected_marks}, got {rep.visible_marks}"
 
     def test_sora_frame_localizer_accepts_provider_frame(self) -> None:
         img = imread(str(_GALLERY / "sora" / "provider-frame.jpg"))

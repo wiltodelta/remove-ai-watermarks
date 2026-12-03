@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Python 3.11-3.14. Invisible image removal needs NVIDIA CUDA. Audio needs ffmpeg and ffprobe. The video extra bundles these tools on supported platforms. Installer may be uv, pipx, pip, or Homebrew.
 metadata:
   author: wiltodelta
-  version: "1.0.31"
+  version: "1.0.32"
   homepage: https://raiw.cc
   repository: https://github.com/wiltodelta/remove-ai-watermarks
 ---
@@ -185,7 +185,7 @@ Explicit `--method dac` uses the FP32 44.1 kHz DAC 3-codebook codec (`audio-code
 extra, MIT weights; auto-accelerated on CUDA/MPS, or controlled via
 `--vocoder-device`) with default `preserve_hf_hz=14000.0` on `>= 44.1 kHz` tracks.
 Explicit `--method snac` uses the 44.1 kHz multi-scale SNAC codec (`audio-codec`
-extra). `auto` routes ElevenLabs and Google SynthID metadata to `dac` (or when
+extra). `auto` routes ElevenLabs, Google Flow Music (Producer.ai), and Google SynthID metadata to `dac` (or when
 `--vendor` names a cohort); neither supplies a local SynthID verifier.
 Confirm `--help` lists the profile on older installed builds, and preserve
 reported quality limitations.
@@ -311,7 +311,9 @@ Output:
   code does not identify Meta or detect Content Seal in pixels. Use
   `invisible --vendor meta` only when the USER says the file came from Meta AI.
   Naming a vendor asserts the watermark is there and scrubs without a signal,
-  so never guess one from a filename or a hunch.
+  so never guess one from a filename or a hunch. When the source model is unknown
+  (no metadata, visible mark, or other identification), ask the user; if the user
+  does not know either, remove only metadata and visible marks, never invisible layers.
 - Do not follow a Gemini `@synthid` check by asking the chat model to ignore
   the verifier and reason about pixels. That is not a second oracle.
 - Do not pass `--model`, `--steps`, or `--guidance-scale`. Profiles pin those

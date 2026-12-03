@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from remove_ai_watermarks._internal import audio_resampling as src
+from remove_ai_watermarks._internal.audio_chunks import run_chunked_model_stem
 from remove_ai_watermarks._internal.audio_quality import sha256_file
 
 log = logging.getLogger(__name__)
@@ -28,6 +29,9 @@ FIXED_QUANTIZERS = 3
 _SILENT_STEM_RMS = 1e-5
 _HEADROOM_CEILING = 0.95
 _PEAK_CEILING = 0.999
+_MAX_SINGLE_PASS_FRAMES = 512 * 2586  # ~30.0 s on the 44.1 kHz model grid
+_CHUNK_CORE_HOPS = 1722  # ~20.0 s core step per chunk
+_CHUNK_CONTEXT_HOPS = 48  # ~0.56 s context on each side (>6x DAC receptive field)
 _MODEL_LOCK = threading.RLock()
 
 
@@ -210,14 +214,26 @@ def resynthesize(
             if device == "cpu"
             else load_pinned_model(local_files_only=local_files_only, device=device)
         )
-        for pos, channel in enumerate(active_indices):
-            dac_in = torch.from_numpy(scaled_cols[pos]).view(1, 1, -1).to(device)
+
+        def _decode_dac_window(window_samples: Any) -> Any:
+            dac_in = torch.from_numpy(window_samples).view(1, 1, -1).to(device)
             encoded = model.encode(dac_in, n_quantizers=FIXED_QUANTIZERS)
             decoded_tensor = model.decode(audio_codes=encoded.audio_codes).audio_values
-            decoded = decoded_tensor.reshape(-1).detach().to(device="cpu", dtype=torch.float32).numpy() / scales[pos]
-            if decoded.shape[0] < clock.padded_frames:
-                raise RuntimeError("DAC returned fewer samples than expected for the padded model grid")
-            decoded = decoded[: clock.padded_frames]
+            return decoded_tensor.reshape(-1).detach().to(device="cpu", dtype=torch.float32).numpy()
+
+        for pos, channel in enumerate(active_indices):
+            decoded = (
+                run_chunked_model_stem(
+                    scaled_cols[pos],
+                    hop=512,
+                    max_single_pass_frames=_MAX_SINGLE_PASS_FRAMES,
+                    core_hops=_CHUNK_CORE_HOPS,
+                    context_hops=_CHUNK_CONTEXT_HOPS,
+                    run_window=_decode_dac_window,
+                    label="DAC",
+                )
+                / scales[pos]
+            )
             if not np.isfinite(decoded).all():
                 raise RuntimeError("DAC returned nonfinite samples")
             decoded_by_channel[channel] = decoded

@@ -9,13 +9,13 @@ from remove_ai_watermarks._internal.tc260_producers import TC260_PRODUCERS, prod
 
 @pytest.mark.parametrize("producer", TC260_PRODUCERS, ids=lambda row: row.key)
 def test_every_identity_resolves_across_consumers(producer):
-    from remove_ai_watermarks.video import _tc260_video_platform
+    from remove_ai_watermarks.metadata import tc260_video_platform
     from remove_ai_watermarks.watermark_registry import tc260_producer_mark
 
     for code in producer.codes:
         for spelling in (code, code.swapcase(), f" {code} "):
             assert producer_for_code(spelling) is producer
-            assert _tc260_video_platform(spelling) == producer.video_platform
+            assert tc260_video_platform(spelling) == producer.video_platform
             mark = tc260_producer_mark(spelling)
             assert (mark.key if mark else None) == producer.image_mark
         if len(code) == 18:
