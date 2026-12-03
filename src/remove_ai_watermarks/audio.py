@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import re
+import shutil
 from contextlib import closing
 from dataclasses import dataclass, replace
 from importlib import import_module
 from math import gcd
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from remove_ai_watermarks import metadata
 from remove_ai_watermarks._internal import (
@@ -365,10 +367,14 @@ def _read_prepared_model(
     raw_len: int,
     rate: int,
     scheme: str,
+    *,
+    tonal_mask: NDArray[Any] | None = None,
 ) -> tuple[AudioModelReading | None, str | None, bool]:
     if scheme in {"wavmark", "perth"} and len(prepared) < 16000:
         return None, "Audio is shorter than one complete model window", True
     try:
+        if scheme == "audioseal" and tonal_mask is not None and accepts_kwarg(audioseal.read, "mask"):
+            return audioseal.read(model, prepared, mask=tonal_mask), None, False
         decoder = {"audioseal": audioseal.read, "wavmark": wavmark.read, "perth": perth.read}[scheme]
         return decoder(model, prepared), None, False
     except RuntimeError as exc:
@@ -704,8 +710,10 @@ def _scan_audio_multi(
                 if _stop_on_detected and r.detected:
                     raise _EarlyDetectedStop
         except RuntimeError:
-            for target_d, ck, ch_list, s_f, e_f, r_len, arr, _mask in batch_items:
-                r, err, inapp = _read_prepared_model(models["audioseal"], arr, r_len, info.sample_rate, "audioseal")
+            for target_d, ck, ch_list, s_f, e_f, r_len, arr, mask in batch_items:
+                r, err, inapp = _read_prepared_model(
+                    models["audioseal"], arr, r_len, info.sample_rate, "audioseal", tonal_mask=mask
+                )
                 win_r = _window_reading(s_f, e_f, r, err, inapp)
                 for ch in ch_list:
                     target_d[ck][ch].append(win_r)
@@ -925,10 +933,16 @@ def _scan_audio_multi(
     return tuple(all_detections), tuple(all_caveats)
 
 
+_SHORT_AUDIO_VENDOR_RE = re.compile(r"(?<![^\W_])(cartesia|mirelo|suno|udio)(?:ai)?\d*(?![^\W_])")
+
+
 def _audio_metadata_vendor(
     markers: dict[str, str],
 ) -> Literal["elevenlabs", "google_synthid", "cartesia", "mirelo", "openai", "suno", "udio"] | None:
-    """Identify AI-audio waveform vendors from pre-strip metadata."""
+    """Identify AI-audio waveform vendors from pre-strip metadata.
+
+    An explicit Google SynthID marker wins over generator and editor names.
+    """
     if not markers:
         return None
     from remove_ai_watermarks._internal.c2pa import markers_claim_ai
@@ -942,22 +956,18 @@ def _audio_metadata_vendor(
             markers.get("audio_generator", ""),
         )
     ).casefold()
-    if "elevenlabs" in identity_text or "eleven labs" in identity_text:
-        return "elevenlabs"
-    if "cartesia" in identity_text:
-        return "cartesia"
-    if "mirelo" in identity_text:
-        return "mirelo"
-    if "suno" in identity_text:
-        return "suno"
-    if "udio" in identity_text:
-        return "udio"
-    if "openai" in identity_text and markers_claim_ai(markers):
-        return "openai"
     synthid_marker = markers.get("synthid_watermark", "").casefold()
     soft_binding_text = f"{markers.get('soft_binding_algorithm', '')} {markers.get('soft_binding', '')}".casefold()
     if "google" in synthid_marker or ("google" in soft_binding_text and "synthid" in soft_binding_text):
         return "google_synthid"
+    if "elevenlabs" in identity_text or "eleven labs" in identity_text:
+        return "elevenlabs"
+    # Whole words only: "udio" is inside "audio" and "studio". A trailing "AI"
+    # ("SunoAI") and digits ("Suno4") are part of the same name.
+    if (name := _SHORT_AUDIO_VENDOR_RE.search(identity_text)) is not None:
+        return cast('Literal["cartesia", "mirelo", "suno", "udio"]', name[1])
+    if "openai" in identity_text and markers_claim_ai(markers):
+        return "openai"
     has_google_identity = "google" in identity_text and not any(
         signer.decode("utf-8", errors="ignore").casefold() in identity_text for signer in SYNTHID_EDIT_SIGNERS
     )
@@ -1174,14 +1184,48 @@ def verification_failure_reason(report: AudioProvenanceReport) -> str | None:
     return None
 
 
+def _tonal_gap_bounds(detection: AudioDetection) -> set[tuple[str, int, int]]:
+    return {
+        (kind, item.start_frame, item.end_frame)
+        for kind, items in (("whole", detection.whole_segments), ("window", detection.windows))
+        for item in items
+        if item.unverified
+    }
+
+
+def _is_preexisting_tonal_gap(before: list[AudioDetection], after: AudioDetection) -> bool:
+    """Whether ``after`` is unverified only in tonal AudioSeal spans already unverified in the source."""
+    if after.scheme != "audioseal" or not after.windows or not after.whole_segments or after.whole_clip_error:
+        return False
+    if not all(item.reading is not None for item in (*after.whole_segments, *after.windows)):
+        return False
+    return any(
+        source.status == "unverified" and _tonal_gap_bounds(after) <= _tonal_gap_bounds(source) for source in before
+    )
+
+
 def verification_outcome(before: AudioProvenanceReport, after: AudioProvenanceReport) -> bool | None:
-    """Return True only when every source-positive check has complete negative output coverage."""
+    """Return True only when every source-positive check has complete negative output coverage.
+
+    Checks that were not source-positive must be negative too, except an AudioSeal
+    check left open only by tonal spans that were already unverified in the source.
+    ``after.watermark_status`` then stays ``unverified`` with its tonal caveat.
+    """
     if after.watermark_status == "detected" or any(d.status == "detected" for d in after.detections):
         return False
-    if before.watermark_status != "detected" or after.watermark_status != "not_detected":
+    if before.watermark_status != "detected":
         return None
+    before_by_key: dict[tuple[str, int | Literal["mix"], int | None], list[AudioDetection]] = {}
+    for det in before.detections:
+        before_by_key.setdefault((det.scheme, det.channel, det.decoder_sample_rate), []).append(det)
     applicable_after = [d for d in after.detections if not d.inapplicable]
-    if not applicable_after or any(d.status != "not_detected" for d in applicable_after):
+    open_checks = [d for d in applicable_after if d.status != "not_detected"]
+    if not applicable_after or (after.watermark_status != "not_detected" and not open_checks):
+        return None
+    if not all(
+        _is_preexisting_tonal_gap(before_by_key.get((d.scheme, d.channel, d.decoder_sample_rate), []), d)
+        for d in open_checks
+    ):
         return None
     after_by_key: dict[tuple[str, int | Literal["mix"], int | None], list[AudioDetection]] = {}
     for det in applicable_after:
@@ -1664,8 +1708,7 @@ def _remove_audio_profile(
         if accepts_kwarg(identify_audio, "_stop_on_detected"):
             after_kwargs["_stop_on_detected"] = not eff_positive
         after = identify_audio(staged, **after_kwargs)
-        if after.metadata_markers:
-            raise RuntimeError(f"AI metadata remains in the processed audio: {sorted(after.metadata_markers)}")
+        _require_no_ai_metadata(after.metadata_markers)
         verified = verification_outcome(before, after)
         enforce_audio_publication_gates(
             before,
@@ -1991,18 +2034,31 @@ def remove_audio_metadata(
 
     The default output is ``<source_stem>_clean<source_suffix>``. A separate
     output path is required so the operation never overwrites the original file.
+    A source without AI metadata is copied byte-for-byte unless ``keep_standard`` is
+    off. Nothing is written to the output path when AI metadata survives.
     """
     source_path = _audio_source(source)
     output_path = _audio_metadata_output(source_path, output)
     detected = metadata.get_ai_metadata(source_path) if _detected_metadata is None else _detected_metadata
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    written, remaining = metadata.strip_and_verify(source_path, output_path, keep_standard=keep_standard)
+    with staged_sibling(output_path) as staged:
+        if detected or not keep_standard:
+            _, remaining = metadata.strip_and_verify(source_path, staged, keep_standard=keep_standard)
+        else:
+            shutil.copyfile(source_path, staged)
+            remaining = metadata.get_ai_metadata(staged)
+        _require_no_ai_metadata(remaining)
     return AudioMetadataResult(
         source=source_path,
-        output=written,
+        output=output_path,
         detected=detected,
         remaining=remaining,
     )
+
+
+def _require_no_ai_metadata(remaining: dict[str, str]) -> None:
+    if remaining:
+        raise RuntimeError(f"AI metadata remains in the processed audio: {sorted(remaining)}")
 
 
 def _transcode_clean_audio(source: Path, target: Path, *, stream: int = 0) -> None:
@@ -2011,6 +2067,7 @@ def _transcode_clean_audio(source: Path, target: Path, *, stream: int = 0) -> No
     target.parent.mkdir(parents=True, exist_ok=True)
     with staged_sibling(target) as staged, closing(audio_io.read_audio(source, info)) as reader:
         audio_io.write_audio(info, staged, reader)
+        _require_no_ai_metadata(metadata.get_ai_metadata(staged))
 
 
 def remove_audio_all(
@@ -2126,7 +2183,7 @@ def remove_audio_all(
         delivered = meta_res.output
     else:
         _transcode_clean_audio(source_path, target, stream=stream)
-        remaining = metadata.get_ai_metadata(target)
+        remaining = {}
         delivered = target
     return AudioAllResult(
         source=source_path,

@@ -125,25 +125,30 @@ def _detect_cover_detailed(
     *,
     variant: TrustMarkVariant = _MODEL_TYPE,
 ) -> TrustMarkDetection | None:
-    """Decode one RGB cover after availability and image loading are resolved."""
+    """Decode one RGB cover best-effort: a decoder failure reads as no detection."""
     resolved = _validate_variant(variant)
     try:
-        decoder = _decoder_for_variant(resolved)
-        wm_secret, wm_present, wm_schema = decoder.decode(cover, "binary")
-        if not wm_present:
-            return None
-        if wm_schema not in _SUPPORTED_SCHEMAS:
-            logger.debug(
-                "TrustMark decode for %s used weak schema %s; treating as false positive",
-                source,
-                wm_schema,
-            )
-            return None
-        if not _survives_reencode(decoder, cover, wm_secret, wm_schema):
-            logger.debug("TrustMark decode for %s did not survive re-encode; treating as false positive", source)
-            return None
+        return _decode_cover(cover, source, resolved)
     except Exception as exc:  # model download / decode failure
-        logger.debug("TrustMark decode failed for %s: %s", source, exc)
+        logger.warning("TrustMark decode failed for %s: %s", source, exc)
+        return None
+
+
+def _decode_cover(cover: Image.Image, source: object, resolved: TrustMarkVariant) -> TrustMarkDetection | None:
+    """Decode one RGB cover, letting a decoder failure raise instead of reading as clean."""
+    decoder = _decoder_for_variant(resolved)
+    wm_secret, wm_present, wm_schema = decoder.decode(cover, "binary")
+    if not wm_present:
+        return None
+    if wm_schema not in _SUPPORTED_SCHEMAS:
+        logger.debug(
+            "TrustMark decode for %s used weak schema %s; treating as false positive",
+            source,
+            wm_schema,
+        )
+        return None
+    if not _survives_reencode(decoder, cover, wm_secret, wm_schema):
+        logger.debug("TrustMark decode for %s did not survive re-encode; treating as false positive", source)
         return None
     return TrustMarkDetection(variant=resolved, schema=int(wm_schema), payload=str(wm_secret))
 
@@ -226,7 +231,8 @@ def remove_trustmark(
     No output is written unless ``detect_trustmark_detailed`` first confirms a
     durable mark for ``variant`` and the encoded output no longer decodes as
     watermarked under that variant. Alpha channels and display tags are
-    preserved via ``image_io.write_bgr_with_alpha``.
+    preserved via ``image_io.write_bgr_with_alpha``. Raises ``RuntimeError`` when
+    the input or output cannot be checked, because a failed check is not a clean one.
     """
     resolved = _validate_variant(variant)
     if not is_available():
@@ -244,7 +250,10 @@ def remove_trustmark(
     except Exception as exc:
         raise ValueError(f"Could not read image: {source}") from exc
 
-    detection = _detect_cover_detailed(cover, source_path, variant=resolved)
+    try:
+        detection = _decode_cover(cover, source_path, resolved)
+    except Exception as exc:
+        raise RuntimeError(f"TrustMark could not check {source_path}: {exc}") from exc
     if detection is None:
         return None
 
@@ -274,7 +283,13 @@ def remove_trustmark(
             orientation_applied=False,
         ):
             raise OSError(f"failed to write output (is the destination writable?): {output_path}")
-        if detect_trustmark_detailed(temporary_path, variant=resolved) is not None:
+        try:
+            with Image.open(temporary_path) as written:
+                surviving = _decode_cover(written.convert("RGB"), output_path, resolved)
+        except Exception as exc:
+            logger.warning("TrustMark removal could not be verified for %s: %s", output_path, exc)
+            raise RuntimeError(f"could not verify TrustMark removal, nothing was written: {output_path}") from exc
+        if surviving is not None:
             return None
         os.replace(temporary_path, output_path)
     finally:

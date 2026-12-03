@@ -76,12 +76,12 @@ cohort.
 
 The first frozen native Veo audio pass subsequently produced an explicit
 Google SynthID-negative for the saved BigVGAN L/R output, with an explicit
-source-positive in the same Gemini account/pass. The EnCodec6 output remained
+source-positive in the same Gemini pass. The EnCodec6 output remained
 explicitly SynthID-positive there. Independent-channel vocoding changed stereo
 coherence; a separate fixed M/S quality arm improved measured channel
 correlation and side/mid power on Veo and the two retained speech recordings.
 Once Chrome transport recovered, the frozen native Veo M/S file received
-explicit SynthID-negative replies in separate configured accounts, with exact
+explicit SynthID-negative replies in separate sessions, with exact
 source and resampling-only files positive in those same passes, whereas a
 different native Veo Lite generation and an independent speech pass retained
 SynthID after the same fixed BigVGAN M/S processing. Thus plain BigVGAN M/S has
@@ -242,7 +242,7 @@ In Wave 6 (2026-11-21):
     `AudioSeal = (0.2955, 0.3054)` (unchanged removal).
   - Kept as an explicit opt-in (`preserve_hf_hz`) so oracle-certified full-band `DAC`
     defaults for Google SynthID, ElevenLabs, and `SilentCipher-44k` remain untouched.
-- **Official `synthid.com` Live Audio Oracle Checks (2026-11-22, signed-in Chrome direct route)**:
+- **Official `synthid.com` Live Audio Oracle Checks (2026-11-22)**:
   - `SNAC 44.1 kHz` (`q=3`, `hubertsiuzdak/snac_44khz`): **`2/2` `not_detected`** (`SynthID was not detected`)
     on both source-positive Google audio tracks:
     - `higgsfield-veo-3-1-lite_snac_q3.wav` (`sha256:08457e6fa490a9cc394a9890588020afddbbdd5f5898b3841d213e2ce4e424a0`)
@@ -276,7 +276,7 @@ In Wave 9 (2026-11-22, `v0.70.0`):
     `0.0139` (`frac=0.0008`, lower `RMS err 0.05277 -> 0.04990`).
 
 In Wave 11 (2026-11-22, `v0.73.0`):
-- **Live Google Gemini SynthID oracle checks (`gemini.google.com/u/1/app`, `2/2` `not_detected`)**:
+- **Live Google Gemini SynthID oracle checks (`gemini-web`, `2/2` `not_detected`)**:
   - `higgsfield-veo-3-1-lite_dac_hf14k_v071.wav`
     (`sha256:94215d0981e47778dc38db06aae9c4cbde2627e972fedeea691c15a72cf11f0b`,
     `DAC 44.1 kHz` `q=3` + `preserve_hf_hz=14000.0`, `quality_passed=True`):
@@ -301,7 +301,7 @@ In Wave 11 (2026-11-22, `v0.73.0`):
 
 In Wave 12 (2026-11-23, `v0.74.0`):
 - **Live Google Gemini SynthID oracle check on `SNAC 44.1 kHz + preserve_hf_hz=14000.0`**
-  (`gemini.google.com/u/1/app/e7c5c997ababf122` & `/u/1/app/a334f969227f34ff`):
+  (`gemini-web`; hash rows in `data/evaluations/audio-synthid-oracle.csv`):
   - `veo_snac_hf14k.wav` (`sha256:16aba611ab22c73df45995035169234a0d08effaad01b2cca69c13656edffe2c`,
     `hubertsiuzdak/snac_44khz@873ebef9718b89660340c6f55a2b515e98cfa1d9`, `q=3`, `preserve_hf_hz=14000.0`,
     `quality_passed=True` on `higgsfield-veo-3-1-lite.mp4`): **`not_detected`**
@@ -371,7 +371,7 @@ In Wave 13 (2026-11-24, `v0.75.0`):
 
 In Wave 14 (2026-11-26, `v0.76.0`):
 - **Live Google Gemini SynthID oracle certification of native-resolution + native-FPS guided 2D `synthid`**
-  (`gemini.google.com/u/1/app/78a7b2439b97f3e1` & `/u/1/app/279dc48d99564bf2`):
+  (`gemini-web`; hash rows in `data/evaluations/video-synthid-oracle.csv`):
   - `gemini_omni_flash_synthid_2d_native.mp4` (`sha256:701d93cc378ffba1ef4ede332289b5516b96420d1578b5cc4ccdbc80f0f6e898`,
     derived from silent video stream of `data/fixtures/provenance/google-gemini-omni-flash-api.mp4`,
     `1280x720 @ 24.0 fps`, `240` frames, `vae=stabilityai/sd-vae-ft-mse`, `noise_std=0.15`, `long_side=512`,

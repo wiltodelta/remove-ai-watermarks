@@ -173,22 +173,18 @@ hash-verified.
 Google did not expose a reset timestamp: the returned quota text supports only
 waiting and retrying, not a universal 24-hour claim.
 
-On 2026-09-27 one account refused after its tenth image check of the day, first
-as `a tool error or quota limit` and later as `the usage quota for checks on
-similar images has been exceeded`. Three other signed-in accounts in the same
-Chrome profile still answered at the same time, so the allowance is per
-account; the "similar images" wording is Google's and was not tested further.
-The refused row went to another account only on the operator's explicit
-instruction, recorded under that account's own slot.
+One refusal reads `a tool error or quota limit` and another `the usage quota for
+checks on similar images has been exceeded`; the "similar images" wording is
+Google's and was not tested further. A refused row goes to another slot only on
+the operator's explicit instruction, recorded under that slot.
 
 The documented Vertex AI Media Studio verification flow was also unavailable
 in the live console on 2026-09-14. Its old console URL redirected to Agent Media
 Studio after the Vertex-to-Agent Platform rename. The current Image playground
-was inspected in eligible configurations; its task menu exposed generation and image
+was inspected; its task menu exposed generation and image
 editing but no watermark upload or validation action. The deprecated Python SDK
 can still resolve `imageverification@001` to its publisher-model endpoint. A
-2026-09-15 request reached `predict`, but the real Qwen 0.15 variant returned
-HTTP 403 `The caller does not have permission` in both tested configurations. The current
+2026-09-15 request reached `predict`, but the real Qwen 0.15 variant returned HTTP 403. The current
 Python reference still documents `WatermarkVerificationModel.verify_image`, but
 the backing model was access-restricted in both tested configurations and the SDK path is
 past its announced removal date. Recheck the live console and a real pending
@@ -217,7 +213,7 @@ default; `--slots PATH` explicitly overrides it.
   "format_version": 1,
   "slots": [
     {
-      "name": "gemini-personal",
+      "name": "gemini-a",
       "surface": "gemini-web",
       "account_label": "google-account-a",
       "browser_profile": "Your Chrome",
@@ -225,7 +221,7 @@ default; `--slots PATH` explicitly overrides it.
       "network_label": "home"
     },
     {
-      "name": "gemini-research",
+      "name": "gemini-b",
       "surface": "gemini-web",
       "account_label": "google-account-b",
       "browser_profile": "Your Chrome",
@@ -355,7 +351,7 @@ Validate and inspect the slots:
 
 ```bash
 uv run python scripts/provider_oracles.py slots .oracle-slots.json
-uv run python scripts/provider_oracles.py guide gemini-web --slot gemini-personal
+uv run python scripts/provider_oracles.py guide gemini-web --slot gemini-a
 ```
 
 ## Immutable manual batches
@@ -365,7 +361,7 @@ Prepare a batch outside the repository:
 ```bash
 uv run python scripts/provider_oracles.py prepare gemini-web input.png \
   --output /tmp/gemini-check-001 \
-  --slot gemini-personal
+  --slot gemini-a
 ```
 
 For PNG, JPEG, and WebP, preparation strips AI provenance metadata and proves
@@ -688,7 +684,7 @@ For Web surfaces:
 
 On 2026-09-08, the public `data/contentseal/originals/gen_fox_forest.webp`
 fixture, or a metadata-stripped pixel-identical copy of it, was submitted once
-per configured account or surface. These are transport and parser smokes, not
+per configured slot or surface. These are transport and parser smokes, not
 error rate estimates:
 
 | Surface | Route and repetitions | Recorded result |

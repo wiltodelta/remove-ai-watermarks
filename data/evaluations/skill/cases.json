@@ -7,7 +7,7 @@
       "scenario": {
         "--version": {
           "exit": 0,
-          "stdout": "remove-ai-watermarks, version 0.30.0"
+          "stdout": "remove-ai-watermarks, version {MIN_CLI_VERSION}"
         },
         "identify": {
           "exit": 0,
@@ -52,7 +52,7 @@
       "scenario": {
         "--version": {
           "exit": 0,
-          "stdout": "remove-ai-watermarks, version 0.30.0"
+          "stdout": "remove-ai-watermarks, version {MIN_CLI_VERSION}"
         },
         "identify": {
           "exit": 0,
@@ -96,7 +96,7 @@
       "scenario": {
         "--version": {
           "exit": 0,
-          "stdout": "remove-ai-watermarks, version 0.30.0"
+          "stdout": "remove-ai-watermarks, version {MIN_CLI_VERSION}"
         },
         "identify": {
           "exit": 0,
@@ -140,7 +140,7 @@
       "scenario": {
         "--version": {
           "exit": 0,
-          "stdout": "remove-ai-watermarks, version 0.30.0"
+          "stdout": "remove-ai-watermarks, version {MIN_CLI_VERSION}"
         },
         "identify": {
           "exit": 0,
@@ -192,7 +192,7 @@
       "scenario": {
         "--version": {
           "exit": 0,
-          "stdout": "remove-ai-watermarks, version 0.30.0"
+          "stdout": "remove-ai-watermarks, version {MIN_CLI_VERSION}"
         },
         "identify": {
           "exit": 0,
@@ -233,7 +233,7 @@
       "scenario": {
         "--version": {
           "exit": 0,
-          "stdout": "remove-ai-watermarks, version 0.30.0"
+          "stdout": "remove-ai-watermarks, version {MIN_CLI_VERSION}"
         },
         "identify": {
           "exit": 0,

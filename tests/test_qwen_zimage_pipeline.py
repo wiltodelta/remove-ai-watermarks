@@ -1231,6 +1231,20 @@ def test_chroma_global_stage_calls_diffusers_with_the_calibrated_shape(monkeypat
     assert "controlnet_conditioning_scale" not in call
 
 
+def test_default_prompt_cache_never_lands_in_the_user_cache():
+    """The call-shape test above once stored its zero embeddings under the production key."""
+    from remove_ai_watermarks import video_wan
+    from remove_ai_watermarks._internal import chroma_zimage_pipeline as chroma_mod
+    from remove_ai_watermarks._internal.two_stage_pipeline import _model_cache_dir
+
+    real_root = _model_cache_dir()
+    for path in (
+        chroma_mod._prompt_cache_path(*chroma_mod._CHROMA_PROMPT_CACHE_KEY),
+        video_wan._wan_prompt_cache_path(),
+    ):
+        assert not path.is_relative_to(real_root)
+
+
 def test_chroma_zimage_floors_to_its_own_latent_grid():
     """Chroma1 floors to /16, the same grid as Qwen but unlike SDXL's /8."""
     from remove_ai_watermarks._internal.chroma_zimage_pipeline import chroma_target_size

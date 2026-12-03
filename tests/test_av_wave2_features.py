@@ -483,7 +483,7 @@ class TestSinglePassStreamingWebmAndEncoders:
 
         monkeypatch.setattr(video_invisible, "is_available", lambda: True)
         monkeypatch.setattr(video_invisible, "regenerate_video_candidate", fake_webm_regen)
-        res = remove_video_invisible(webm_src, tmp_path / "clip_clean.webm")
+        res = remove_video_invisible(webm_src, tmp_path / "clip_clean.webm", allow_unknown_source=True)
         assert res.total_frames == 4
         assert res.output == tmp_path / "clip_clean.webm"
 

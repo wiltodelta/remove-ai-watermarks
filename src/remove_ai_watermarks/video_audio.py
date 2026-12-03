@@ -28,6 +28,11 @@ _CAVEATS = (
     "Metadata is not intentionally stripped; container conversion can change it. "
     "Verification covers the named decoder.",
 )
+INFERRED_MULTI_TRACK_CAVEAT = (
+    "The audio vendor was inferred from the whole video, which does not say which of its several audio tracks "
+    "is watermarked. Tracks without a locally detected mark were copied unchanged and stay unverified; "
+    "select tracks explicitly to process them."
+)
 _PCM_CAVEAT = "The selected track is stored as uncompressed float PCM, which can increase file size."
 
 
@@ -594,7 +599,7 @@ def remove_video_audio(
     raise last
 
 
-def _resolve_selected_ordinals(streams: Sequence[int] | None, count: int) -> list[int]:
+def resolve_selected_ordinals(streams: Sequence[int] | None, count: int) -> list[int]:
     """Normalize and bounds-check zero-based audio stream ordinals."""
     ordinals = list(range(count)) if streams is None else sorted({int(o) for o in streams})
     for ordinal in ordinals:
@@ -641,7 +646,7 @@ def preflight_video_audio_workload(
     audio_streams = [s for s in container_streams if s.get("codec_type") == "audio"]
     if not audio_streams:
         return ()
-    selected_ordinals = _resolve_selected_ordinals(streams, len(audio_streams))
+    selected_ordinals = resolve_selected_ordinals(streams, len(audio_streams))
     audio.resolve_audio_profiles(
         method=method,
         scheme=scheme,
@@ -681,36 +686,39 @@ def preflight_video_audio_workload(
             audio.validate_audio_stream_for_profile(info, target_profile)
         return ()
     for ordinal in range(len(audio_streams)):
+        id_kwargs: dict[str, Any] = {"check_invisible": verify, "stream": ordinal, "scheme": scheme}
+        if _metadata_markers is not None and audio.accepts_kwarg(audio.identify_audio, "_metadata_markers"):
+            id_kwargs["_metadata_markers"] = _metadata_markers
         try:
-            id_kwargs: dict[str, Any] = {"check_invisible": verify, "stream": ordinal, "scheme": scheme}
-            if _metadata_markers is not None and audio.accepts_kwarg(audio.identify_audio, "_metadata_markers"):
-                id_kwargs["_metadata_markers"] = _metadata_markers
             rep = audio.identify_audio(source_path, **id_kwargs)
-            if _metadata_markers and not rep.metadata_markers:
-                rep = replace(rep, metadata_markers=dict(_metadata_markers))
-            inspected.append(rep)
         except Exception:
+            # Delivery inspects every track too, so the failure surfaces here. An unsupported
+            # layout of a track that would be processed is the clearer reason.
             if eff_unverified and ordinal in selected_set:
                 info = _preflight_stream_info(source_path, audio_streams, ordinal)
                 synth_rep = audio.AudioProvenanceReport(
                     source_path, "", info, _preflight_markers(), "unverified", (), ()
                 )
-                fallback_profile = (
+                audio.validate_audio_stream_for_profile(
+                    info,
                     audio.adaptive_auto_profiles(scheme, synth_rep, vendor=explicit_vendor)[0]
                     if method == "auto"
-                    else method
+                    else method,
                 )
-                audio.require_audio_profile_runtime(fallback_profile)
-                audio.validate_audio_stream_for_profile(info, fallback_profile)
-                continue
             raise
+        if _metadata_markers and not rep.metadata_markers:
+            rep = replace(rep, metadata_markers=dict(_metadata_markers))
+        inspected.append(rep)
         if ordinal not in selected_set:
             continue
         if not (
             eff_unverified
             or allow_positive
             or rep.watermark_status == "detected"
-            or audio.should_auto_scrub_audio(rep, method=method, explicit_vendor=explicit_vendor)
+            or (
+                (streams is not None or len(audio_streams) == 1)
+                and audio.should_auto_scrub_audio(rep, method=method, explicit_vendor=explicit_vendor)
+            )
         ):
             continue
         selected = audio.adaptive_auto_profiles(scheme, rep, vendor=explicit_vendor)[0] if method == "auto" else method
@@ -784,16 +792,7 @@ def remove_video_audio_all_streams(
     audio_global_indices = [int(s["index"]) for s in container_streams if s.get("codec_type") == "audio"]
     if not audio_global_indices:
         raise ValueError("Source has no audio stream")
-    selected_set = set(_resolve_selected_ordinals(streams, len(audio_global_indices)))
-    caveats = (
-        "All source-positive audio tracks are processed; clean tracks and video marks remain unchanged.",
-        "Metadata is not intentionally stripped; container conversion can change it. "
-        "Verification covers the named decoder.",
-        f"Processed tracks use lossy {codec_label} with a target bitrate of 192 kbps; "
-        "verification and fidelity cover the delivered decoded audio."
-        if lossy
-        else "Processed tracks are stored as uncompressed float PCM, which can increase file size.",
-    )
+    selected_set = set(resolve_selected_ordinals(streams, len(audio_global_indices)))
     source_sha = sha256_file(source_path)
     if _befores is not None and len(_befores) == len(audio_global_indices):
         befores = [replace(rep, source=source_path, sha256=source_sha) for rep in _befores]
@@ -814,17 +813,37 @@ def remove_video_audio_all_streams(
         ]
     eff_unverified = force or eff_allow_unverified
     eff_positive = force or allow_positive
+    auto_scrub = {
+        ordinal
+        for ordinal, rep in enumerate(befores)
+        if audio.should_auto_scrub_audio(rep, method=method, explicit_vendor=explicit_vendor)
+    }
+    # Container provenance cannot say which of several unselected tracks carries the mark.
+    ambiguous_tracks = streams is None and len(befores) > 1
+    eligible_auto_scrub: set[int] = set() if ambiguous_tracks else auto_scrub
     to_process = [
         ordinal
         for ordinal, rep in enumerate(befores)
         if ordinal in selected_set
-        and (
-            eff_unverified
-            or eff_positive
-            or rep.watermark_status == "detected"
-            or audio.should_auto_scrub_audio(rep, method=method, explicit_vendor=explicit_vendor)
-        )
+        and (eff_unverified or eff_positive or rep.watermark_status == "detected" or ordinal in eligible_auto_scrub)
     ]
+    if eff_unverified or eff_positive or eligible_auto_scrub:
+        scope_caveat = (
+            "Every selected audio track is processed, including tracks without a detected watermark; "
+            "other tracks and video marks remain unchanged."
+        )
+    else:
+        scope_caveat = "All source-positive audio tracks are processed; clean tracks and video marks remain unchanged."
+    caveats = (
+        scope_caveat,
+        "Metadata is not intentionally stripped; container conversion can change it. "
+        "Verification covers the named decoder.",
+        f"Processed tracks use lossy {codec_label} with a target bitrate of 192 kbps; "
+        "verification and fidelity cover the delivered decoded audio."
+        if lossy
+        else "Processed tracks are stored as uncompressed float PCM, which can increase file size.",
+        *((INFERRED_MULTI_TRACK_CAVEAT,) if auto_scrub - set(to_process) and ambiguous_tracks else ()),
+    )
     if not to_process:
         first = profiles[0]
         skipped_items = tuple(
@@ -968,8 +987,7 @@ def remove_video_audio_all_streams(
                 verified=verified,
                 quality_ok=q_ok,
                 force=force,
-                allow_unverified=eff_allow_unverified
-                or audio.should_auto_scrub_audio(before_rep, method=method, explicit_vendor=explicit_vendor),
+                allow_unverified=eff_allow_unverified or ordinal in auto_scrub,
                 allow_positive=allow_positive,
                 allow_quality_override=allow_quality_override,
             )

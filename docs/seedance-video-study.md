@@ -588,12 +588,17 @@ outside the repository.
 
 ## Experimental library entry point
 
+Canonical names are now `remove_video_seedance`, `remove_video_wan`, `seedance`,
+`wan21-synthid`, and `wan21-seedance`. Older records elsewhere in this study may use
+the `-experimental` spellings, which remain compatibility aliases in the CLI and
+Python API only.
+
 The fixed label-free texture-transfer recipe is available through
-`remove_video_seedance_experimental` in the package's lazy Python API. The
+`remove_video_seedance` in the package's lazy Python API. The
 implementation is `src/remove_ai_watermarks/video_seedance.py`, with explicit
 `delivery` and `master` modes. It uses no research-script imports and performs
 no provider requests. The common video invisible/all/batch pipeline also
-accepts the explicit `seedance-experimental` profile. In all mode, the existing
+accepts the explicit `seedance` profile. In all mode, the existing
 visible-removal stage precedes it; the standalone function still expects a
 label-cleaned source. Batch processing reuses a matching VAE runtime.
 See [Python API](python-api.md#seedance-and-3d-wan-21-video-reconstruction).
@@ -606,7 +611,7 @@ fidelity. Synthetic video tests additionally exercise variable timestamps,
 nonzero start offsets, copied audio tails, and atomic failure behavior.
 
 A subsequent replay through `remove_video_all` with
-`include_invisible=True` and `invisible_profile="seedance-experimental"`
+`include_invisible=True` and `invisible_profile="seedance"`
 reproduced the checked delivery file byte for byte as well. Synthetic integration
 tests cover visible-stage ordering, profile validation before processing,
 shared batch runtimes, and CLI forwarding. The built wheel exposes the same
@@ -659,20 +664,20 @@ supported-signal checker with offline-verified receipts:
   alone retains the Seedance watermark just as zero-noise CogVideoX did.
 - Adding mild 3D `Wan 2.1` flow-matching diffusion at `strength=0.12` produced a
   verified CapCut **not_detected** receipt while improving delivered visual
-  quality over the CPU/MPS `seedance-experimental` sigma-1 texture-transfer
+  quality over the CPU/MPS `seedance` sigma-1 texture-transfer
   recipe across every primary metric (`PSNR 28.06 dB` vs `26.88 dB`, `RGB SSIM
   0.8389` vs `0.8294`, `temporal_residual_ratio 0.9342` vs `1.1531`, `SIFT
   matches 361` vs `174`, and `edge p95 displacement 3.89 px` vs `8.05 px`).
   Stronger `Wan 2.1` arms (`0.25`, `0.45`), noisy `AutoencoderKLWan` (`s=0.25`),
   and the hybrid arm were also **not_detected** at lower PSNR (`22.83-25.45 dB`).
 
-This operating point is exposed on CUDA hosts as `remove_video_wan_experimental(...,
-profile="wan21-seedance-experimental")` and `--profile wan21-seedance-experimental`,
-while `seedance-experimental` remains available for CPU and Apple Silicon hosts.
+This operating point is exposed on CUDA hosts as `remove_video_wan(...,
+profile="wan21-seedance")` and `--profile wan21-seedance`,
+while `seedance` remains available for CPU and Apple Silicon hosts.
 Passing `profile="auto"` (`--profile auto`) inspects pre-strip container metadata
 and visible-mark signals to select the Seedance family automatically (preferring
-CUDA `wan21-seedance-experimental` when available and falling back to
-`seedance-experimental`), and clips longer than `193` frames are processed via
+CUDA `wan21-seedance` when available and falling back to
+`seedance`), and clips longer than `193` frames are processed via
 `4k+1` 3D causal windows (`chunk_frames=193`, `overlap_frames=17`) with
 raised-cosine temporal crossfades.
 
@@ -684,9 +689,9 @@ offline-verified CapCut receipts:
 - **Consumer CapCut `bottle` (`121` frames)**: Both the stream-copy
   metadata-stripped control and the matched H.264 CRF 18 control (`PSNR 38.12 dB`)
   remained **detected** (`CapCut AI`), establishing a second positive pixel-marked
-  scene independent of `forest`. CUDA 3D `Wan 2.1` (`wan21-seedance-experimental`,
+  scene independent of `forest`. CUDA 3D `Wan 2.1` (`wan21-seedance`,
   `strength=0.12`) returned **not_detected** at `PSNR 34.42 dB` and
-  `temporal_residual_ratio 1.0682`, outperforming `seedance-experimental`
+  `temporal_residual_ratio 1.0682`, outperforming `seedance`
   (**not_detected** at `PSNR 31.85 dB`, `temporal_residual_ratio 1.3854`) by
   `+2.57 dB` with `5.6x` smaller temporal residual drift (`+0.068` vs `+0.385`).
 - **Metadata-only surfaces and uniform-background control**: Stream-copy C2PA

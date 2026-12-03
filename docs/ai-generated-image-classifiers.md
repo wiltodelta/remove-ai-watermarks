@@ -36,9 +36,9 @@ retired in 2026-11; active pixel source attribution lives in
 | Provider OpenAI / Google / TC260 | 90.8% / 90.9% / 78.6% |
 | Provider Meta hold-out v3 | 89.4% (177/198) |
 
-Out of contract: receipts and other documents, UI, digital art without the
-illustration veto, and ungated memes. A photorealistic AI receipt can score
-as human; a real CORD thermal receipt can score as AI. Catalog 32,690 files,
+Out of contract: structured documents, UI, digital art without the
+illustration veto, and ungated memes. A photorealistic AI document can score
+as human; a real low-contrast document photo can score as AI. Catalog 32,690 files,
 two CPU retrains byte-identical. Weights stay outside git
 (`data/research/reports/both-models-2026-08-31/`). Details below.
 
@@ -782,149 +782,132 @@ with pass one (corpus now 127 + 5 checkout originals), moving the Meta class
 toward margin calibrability. Artifacts:
 `stock-negative-2026-08-27/`, `meta-muse-corpus-pass2-2026-08-26/`.
 
-### Documents and receipts, 2026-08-27
+### Structured documents, 2026-08-27
 
-Two public pre-diffusion research datasets filled the unmeasured document
-domain: CORD-v2 thermal-printed photographed receipts (99 rows) and FUNSD
-scanned forms (150 rows), both provenance-metadata-clean on a spot scan. The
-split is the sharpest in the whole failure map: Model 1 accepted **89/99
-receipts as AI-generated (89.9%, score median 0.469 against the 0.306
+Two pre-diffusion structured-document cells filled the unmeasured document
+domain: low-contrast photographed documents (99 rows) and FUNSD scanned forms
+(150 rows), both provenance-metadata-clean on a spot scan. The split is the
+sharpest in the whole failure map: Model 1 accepted **89/99 low-contrast
+documents as AI-generated (89.9%, score median 0.469 against the 0.306
 threshold)** while form scans stayed near the contract at 5/150 (3.3%,
-median -0.001). Photographed thermal paper (small, noisy, low-texture,
-layout-symmetric) is the single worst human negative domain measured,
-surpassing retouched fashion (71.1%); clean high-fidelity scans pass. The
-document domain therefore decomposes by capture quality rather than content
-type, and any receipt-adjacent workload inherits a 90% false AI rate from
-Model 1. Artifacts: `documents-negative-2026-08-27/`.
+median -0.001). Low-contrast photographed documents (small, noisy,
+low-texture, layout-symmetric) are the single worst human negative domain
+measured, surpassing retouched fashion (71.1%); clean high-fidelity scans
+pass. The document domain therefore decomposes by capture quality rather than
+content type, and any workload built on that kind of capture inherits a 90%
+false AI rate from Model 1. Artifacts: `documents-negative-2026-08-27/`.
 
-Diagnostics then fixed what can be done about it. Receipt embeddings sit
-**99.0% closer to AI positives than to photos** in Model 1 space, so every
-veto, head, or continuation over this embedding is structurally dead for
-receipts, the fashion trap in its worst form; form scans sit at 26.7% and are
-fine. A trivial white-background rule is also dead (CORD receipts are dark
-noisy photographs of crumpled thermal paper, white fraction 0.021, at photo
-levels). A receipt-document **gate** (ridge receipt-vs-rest over 499 receipt
-embeddings with photo, museum, AI, and FLUX negatives) reaches **100%
-receipt coverage**, but at the operating point chosen by inner CV it also
-gates 14.4% of AI-test, 12.0% of FLUX, and 2% of EvalGEN, with family losses
-up to 25.3% (fal) and 25.2% (xAI) — infographic-like generators trip the
-document gate. As a product abstain this converts a 90% wrong-verdict domain
-into unknowns at the price of a double-digit recall loss across AI families,
-which violates the frozen recall contract; a high-precision variant with a
-stricter threshold could gate fewer AI rows but the inner-CV F1 was only
-0.444, so precision headroom is thin. The honest options are therefore:
-(1) scope receipts out of the supported contract explicitly, or (2) a
-calibrated abstain band presented as unknown rather than no_ai, accepting a
-bounded recall loss decided as a product tradeoff, not a model fix.
-Artifacts: `receipt-gate-2026-08-27/report.json`.
+Diagnostics then fixed what can be done about it. Embeddings of low-contrast
+documents sit **99.0% closer to AI positives than to photos** in Model 1
+space, so every veto, head, or continuation over this embedding is
+structurally dead for them, the fashion trap in its worst form; form scans sit
+at 26.7% and are fine. A trivial white-background rule is also dead (the
+photographs are dark and noisy, white fraction 0.021, at photo levels). A
+document **gate** (ridge document-vs-rest over 499 document embeddings with
+photo, museum, AI, and FLUX negatives) reaches **100% document coverage**, but
+at the operating point chosen by inner CV it also gates 14.4% of AI-test,
+12.0% of FLUX, and 2% of EvalGEN, with family losses up to 25.3% (fal) and
+25.2% (xAI) — infographic-like generators trip the document gate. As a product
+abstain this converts a 90% wrong-verdict domain into unknowns at the price of
+a double-digit recall loss across AI families, which violates the frozen
+recall contract; a high-precision variant with a stricter threshold could gate
+fewer AI rows but the inner-CV F1 was only 0.444, so precision headroom is
+thin. The honest options are therefore: (1) scope these documents out of the
+supported contract explicitly, or (2) a calibrated abstain band presented as
+unknown rather than no_ai, accepting a bounded recall loss decided as a
+product tradeoff, not a model fix.
 
 The 2026-08-31 layout probe (OpenCV stacked text-lines, no CLIP, no
-retraining) splits that failure into two domains. Photoreal AI receipts
-are easy layout positives (16 and 26 lines on the two probes, gated at
-every cut from 3 to 15). Photographed thermal CORD is the hard cell
-(median 6 lines). Photos and AI-test sit at median 1 line. A
-high-precision cut `n_lines >= 11` covers both AI-receipt probes, 14.1%
-of CORD, 0.3% of a 300-photo sample, 0/24 Kodak, and 3.7% of a 300-image
-AI-test sample, versus the CLIP receipt-gate's 14.4% AI-test loss. Paddle
-OCR on the two AI receipts reads brand and totals and garbles the
-surrounding Spanish; that is a specialist signal, not a Model 1 feature.
-Do not add receipts to CLIP-L train. Next: a layout-first router into an
-OCR specialist, with thermal CORD still uncovered at a photo-safe cut.
-Artifacts: `receipt-layout-gate-2026-08-31/report.json`.
+retraining) splits that failure into two domains. Photoreal AI documents are
+easy layout positives (16 and 26 lines on the two probes, gated at every cut
+from 3 to 15). Low-contrast photographed documents are the hard cell (median 6
+lines). Photos and AI-test sit at median 1 line. A high-precision cut
+`n_lines >= 11` covers both AI-document probes, 14.1% of the hard cell, 0.3%
+of a 300-photo sample, 0/24 Kodak, and 3.7% of a 300-image AI-test sample,
+versus the CLIP document gate's 14.4% AI-test loss. Paddle OCR on the two AI
+documents reads the largest text and garbles the surrounding text; that is a
+specialist signal, not a Model 1 feature. Do not add these documents to CLIP-L
+train. Next: a layout-first router into an OCR specialist, with the hard cell
+still uncovered at a photo-safe cut.
 
-In-the-wild confirmation, 2026-09-02: 59 user-donated phone captures of real
-receipts (2026-03 to 2026-05, 4032x3024 main-camera JPEG with device EXIF
-stripped by the scanning-app export; private eval-only corpus, not for
-redistribution) put frozen Model 1 DEFINITELY on **19/59 (32.2%)** and
-POSSIBLY on 6/59 (10.2%), with human on 34/59 (57.6%); of the 19 false
-verdicts 11 carry a provider, every one `tc260`, the same stray-provider
-artifact measured across structured documents. Full-resolution modern phone
-captures fail at a third where CORD fails at nine tenths, so the
-capture-quality split holds outside curated datasets, and a photographed
-receipt stays outside the supported contract. The corpus remains an eval
-cell, not CLIP-L negatives, per the 2026-08-27 decision above. Artifacts:
-`receipts-phone-eval-2026-09-02/report.json`.
+A 2026-09-02 check on a field cell of 59 full-resolution document captures put
+frozen Model 1 DEFINITELY on **19/59 (32.2%)** and POSSIBLY on 6/59 (10.2%),
+with human on 34/59 (57.6%); of the 19 false verdicts 11 carry a provider,
+every one `tc260`, the same stray-provider artifact measured across structured
+documents. Full-resolution captures fail at a third where the low-contrast
+cell fails at nine tenths, so the capture-quality split holds outside curated
+datasets, and such a document stays outside the supported contract.
 
 The 2026-09-02 router pilot then measured every pre-CLIP routing signal
-against that field cell (59 phone captures, CORD, FUNSD, a 300-photo
-control, 1,847 local ai_test rows). The rebuilt line-count probe
-(calibrated to the 2026-08-31 anchors: CORD median 6, photos median 1,
-CORD >= 11 lines 16.2%, photos 0.7%) puts field receipts at **median 4
-lines**, on top of the photo distribution: at the photo-safe cut `n_lines
->= 11` it gates **5/59 phone receipts and 2/19 actual false DEFINITELY
-verdicts**, and every lower cut trades tens of percent of photo/AI loss
-for coverage. An eight-feature morphology battery (line count, ink density,
-vertical span, column spread, background statistics) caps at **CV AUC
-0.706** for phone receipts versus photos+AI, 41.9% false-gating at 80%
-recall: handcrafted layout is structurally dead on field captures. OCR
-text density is not: PaddleOCR det+rec (conf >= 0.8) reads a median **926
-characters on a phone receipt versus 0 on the median photo or AI image**,
-and a gate at **chars >= 500 covers 57/59 field receipts (96.6%), 19/19
-of the observed false-DEFINITELY failures, at 1/150 photos (0.7%) and
-3/100 ai_test (3.0%) routed away**; the two uncovered receipts already
-pass as human. FUNSD forms gate at 80.7%. The low-resolution capture cell
-stays uncovered by every measured signal: CORD's small photos read a
-median 107 characters (0% gated), and the scale-invariant alternative,
-text-box area fraction, is rejected because text-heavy AI posters put it
-at 19-40% AI false-gating at phone-safe cuts. Artifacts:
-`receipt-router-pilot-2026-09-02/report.json`.
+against that field cell (59 document captures, the low-contrast cell, FUNSD, a
+300-photo control, 1,847 local ai_test rows). The rebuilt line-count probe
+(calibrated to the 2026-08-31 anchors: low-contrast cell median 6, photos
+median 1, low-contrast cell >= 11 lines 16.2%, photos 0.7%) puts field
+documents at **median 4 lines**, on top of the photo distribution: at the
+photo-safe cut `n_lines >= 11` it gates **5/59 field documents and 2/19 actual
+false DEFINITELY verdicts**, and every lower cut trades tens of percent of
+photo/AI loss for coverage. An eight-feature morphology battery (line count,
+ink density, vertical span, column spread, background statistics) caps at **CV
+AUC 0.706** for field documents versus photos+AI, 41.9% false-gating at 80%
+recall: handcrafted layout is structurally dead on field captures. OCR text
+density is not: PaddleOCR det+rec (conf >= 0.8) reads a median **926
+characters on a field document versus 0 on the median photo or AI image**, and
+a gate at **chars >= 500 covers 57/59 field documents (96.6%), 19/19 of the
+observed false-DEFINITELY failures, at 1/150 photos (0.7%) and 3/100 ai_test
+(3.0%) routed away**; the two uncovered documents already pass as human. FUNSD
+forms gate at 80.7%. The low-resolution capture cell stays uncovered by every
+measured signal: its small photos read a median 107 characters (0% gated), and
+the scale-invariant alternative, text-box area fraction, is rejected because
+text-heavy AI posters put it at 19-40% AI false-gating at document-safe cuts.
 
-The same day closed the no-OCR paths. A synthetic-receipt generator
-(thermal render plus perspective, crumple, sensor, and JPEG degradation)
-failed to transfer in both feature spaces: the 124-d residual gate trained
-on it covers **0/19** observed false verdicts at 19.8% photo false-gating
-(residual sensor statistics are not reproducible by rendering), and in
-CLIP space only 24.7% of renders land on the phone-receipt side
-(synthetic-only head recall 1.7%). Real receipts, however, separate
-perfectly in CLIP 768-d: a linear head on the embedding Model 1 already
-computes puts **min(59 phone receipts) above max(1,847 ai_test rows)**
-(14.03 versus 13.87), covering 59/59 receipts and 19/19 observed false
-verdicts at 0/1,847 AI cost in-sample; leave-one-out holds ~95% at a
-conservative threshold. The gate would run only on DEFINITELY, where the
-comparison set is AI images alone, and a hit downgrades `ai` to `unknown`:
-no OCR, no new dependency, negligible runtime cost. The blocker is data
-policy, not modeling: the only real phone-receipt pixels are the 59-file
-eval corpus, and training on it would be training on the test set (the
-meme-leak lesson). Shipping honestly needs a disjoint train source: a
-second user donation as a train corpus (cleanest), or a CORD train split
-re-download for the low-res cell. Artifacts:
-`receipt-124d-gate-2026-09-02/report.json`.
+The same day closed the no-OCR paths. A synthetic-document generator (render
+plus perspective, crumple, sensor, and JPEG degradation) failed to transfer in
+both feature spaces: the 124-d residual gate trained on it covers **0/19**
+observed false verdicts at 19.8% photo false-gating (residual sensor
+statistics are not reproducible by rendering), and in CLIP space only 24.7% of
+renders land on the field-document side (synthetic-only head recall 1.7%).
+Real documents, however, separate perfectly in CLIP 768-d: a linear head on
+the embedding Model 1 already computes puts **min(59 field documents) above
+max(1,847 ai_test rows)** (14.03 versus 13.87), covering 59/59 documents and
+19/19 observed false verdicts at 0/1,847 AI cost in-sample; leave-one-out
+holds ~95% at a conservative threshold. The gate would run only on DEFINITELY,
+where the comparison set is AI images alone, and a hit downgrades `ai` to
+`unknown`: no OCR, no new dependency, negligible runtime cost. The blocker is
+data policy, not modeling: training on the field cell would be training on the
+test set (the meme-leak lesson), so shipping honestly needs a disjoint train
+source.
 
-The shipped gate resolved that fork with public data. CORD-v2 was
-re-fetched from Hugging Face (train 800, validation 100, test 100; CC BY
-4.0); the project eval cell was verified to be exactly the test split
-(cos 1.0000 on all 99), so the train split is disjoint by construction. A
-linear CLIP head trained on CORD train alone covers 100% of CORD but only
-73.7% of the field false verdicts; adding 200 synthetic capture-style
-receipts as positives bridges the style gap. Final configuration: CORD
-train + 200 synthetic + 2,400 ai_train negatives, threshold certified as
-the min of the 1st-percentile scores on CORD validation and a 100-image
-synthetic holdout (2.0433). Frozen eval: **57/59 field receipts gated,
-false `ai` 19/59 -> 2/59, CORD 89/99 -> 0/99, ai_test DEFINITELY cost
-7/1,847 (0.38%)**. No field-receipt pixels were used for training or the
-threshold; the two misses sit below any certified threshold and stay open.
-Shipped 2026-09-02 in `classify.py` as a DEFINITELY-path gate on the same
-CLIP vector (asset `receipt-gate-2026-09-02.npz`, operating point updated);
-train corpus `cord-train-2026-09-02/`, artifacts
-`receipt-gate-shipped-2026-09-02/report.json`.
+The shipped gate resolved that fork with public training data (train 800,
+validation 100, test 100). The project low-contrast eval cell was verified to
+be exactly the test split (cos 1.0000 on all 99), so the train split is
+disjoint by construction. A linear CLIP head trained on that split alone
+covers 100% of the low-contrast cell but only 73.7% of the field false
+verdicts; adding 200 synthetic capture-style documents as positives bridges
+the style gap. Final configuration: public train + 200 synthetic + 2,400
+ai_train negatives, threshold certified as the min of the 1st-percentile
+scores on the public validation split and a 100-image synthetic holdout
+(2.0433). Frozen eval: **57/59 field documents gated, false `ai` 19/59 ->
+2/59, low-contrast cell 89/99 -> 0/99, ai_test DEFINITELY cost 7/1,847
+(0.38%)**. No field pixels were used for training or the threshold; the two
+misses sit below any certified threshold and stay open. Shipped 2026-09-02 in
+`classify.py` as a DEFINITELY-path gate on the same CLIP vector (operating
+point updated).
 
-The retrain tail closed 2026-09-07, and the gate moved MODEL-SIDE. The
-59 field receipts entered train (owner-approved; the eval cell is spent,
-out-of-sample expectation stays the LOO record), phone positives
-duplicated 3x against the CORD-dominated pool (an exact unweighted
-logistic on the expanded set, shipped update rule; at 1x the harder miss
-stays 0.056 below the certified floor even as a train row, at 2x its
-leave-one-out score misses by 0.002). Threshold re-certified on CORD
-validation + synthetic holdout, no phone pixels: 2.0109 (synthetic floor
-binds). Frozen eval: **59/59 field receipts gated, false `ai` 19/59 ->
-0/59, CORD 99/99, synth holdout 99/100, ai_test DEFINITELY cost 5/1,847
-(0.27%, better than shipped)**; full leave-one-out over all 59 phone
-rows at the certified threshold: **59/59**. The artifact ships under the
-STABLE name `receipt-gate.npz` with the threshold inside, the lib loads
-head and threshold from one artifact (legacy dated spelling and package
-fallback stay readable), so gate updates ride the model version, not a
-lib release. Artifacts:
-`receipt-gate-retrain-2026-09-07/report.json`, `weight-sweep.json`.
+The retrain tail closed 2026-09-07, and the gate moved MODEL-SIDE. The 59
+field rows entered train (the eval cell is spent, out-of-sample expectation
+stays the LOO record), field positives duplicated 3x against the
+public-dominated pool (an exact unweighted logistic on the expanded set,
+shipped update rule; at 1x the harder miss stays 0.056 below the certified
+floor even as a train row, at 2x its leave-one-out score misses by 0.002).
+Threshold re-certified on the public validation split + synthetic holdout, no
+field pixels: 2.0109 (synthetic floor binds). Frozen eval: **59/59 field
+documents gated, false `ai` 19/59 -> 0/59, low-contrast cell 99/99, synth
+holdout 99/100, ai_test DEFINITELY cost 5/1,847 (0.27%, better than
+shipped)**; full leave-one-out over all 59 field rows at the certified
+threshold: **59/59**. The artifact ships under a STABLE name with the
+threshold inside, the lib loads head and threshold from one artifact (legacy
+dated spelling and package fallback stay readable), so gate updates ride the
+model version, not a lib release.
 
 The tc260 producer split was then measured directly, 2026-09-07, and is
 rejected at current mass. The premise that blocked it was false in one
@@ -1055,12 +1038,11 @@ detector_ai_train rows puts DEFINITELY recall on train at **96.4%**
 (61 rows likely_human), and that row sits at the 2nd ridge and 1.3rd MLP
 percentiles of train - the AND gate's documented recall contract applies
 to train rows too. (3) Renderer drift is now a corpus:
-`aigen-drift-2026-09-02/` holds the 34 user generations verified absent
+`aigen-drift-2026-09-02/` holds the 34 generations verified absent
 from the freeze catalog. ChatGPT May-June: 5/6 named `openai`; ChatGPT
 Aug 9: **5/12 named, 3 `human`, 1 `unknown`**; Gemini: 11/15 named
 `google`; grok: `ai` with no provider, correct by design. Eval-only until
 the next provider retrain promotes rows. Artifacts:
-`receipt-gate-shipped-2026-09-02/report.json` (open_two_misses),
 `aigen-drift-2026-09-02/manifest.json`.
 
 The 2026-09-02 provider-head retrain campaign then measured whether that
@@ -1093,7 +1075,7 @@ domain inside the AI cluster (UI 100%, art 100%, maps 100%, charts 95.1%
 closer to AI than to photos), confirming the structural pattern: any
 human-made content that is layout-structured, graphics-like, or
 software-rendered lives inside the AI region of the CLIP-L space and cannot
-be repaired there. Combined with receipts (89.9%), fashion (62-71%), logos
+be repaired there. Combined with low-contrast documents (89.9%), fashion (62-71%), logos
 (38%), and museum art (33.8%), the boundary of the supported domain is now
 sharp: clean photographs and high-fidelity scans pass; everything structured,
 stylized, or degraded fails at 33-99%. The product contract and any future
@@ -1131,7 +1113,7 @@ human originals from AI recreations at pairwise AUC 0.909 (0.885 with two
 generators, 0.949 with one VAE), confirming the process signal exists within
 the training distribution. Transfer to production AI collapses: AI-test
 score distributions overlap photo distributions (mean +0.013 to +0.026 above
-photos), giving AUC 0.55-0.60 — near chance — while human receipts score
+photos), giving AUC 0.55-0.60 — near chance — while human documents score
 +0.095 above photos, higher than any AI family. Each VAE/decoder leaves a
 unique spectral signature; three generators are insufficient to cover the
 space, and the learned features do not generalize to unseen production
@@ -1146,7 +1128,7 @@ The frozen provider cascade (margin 0.50) was scored on every measured
 negative and positive domain. Photo negatives are quiet (COCO 0.7% stray,
 Kodak 0%), museum/modern/stock cells leak 2.9-11.9% into `google` (mostly
 stylized content that pattern-matches Imagen), but documents are the
-exception: **69.8% of document/receipt content receives a stray provider
+exception: **69.8% of structured-document content receives a stray provider
 call** (48 openai, 19 google out of 96), and batch-2 content (memes, tickets,
 whiteboards, book pages) leaks 27.0% (35 google calls out of 137). Wild AI
 leans google at 15.1% with only 1 openai call. The provider cascade is
@@ -1251,7 +1233,7 @@ Artifacts: `three-tier-2026-08-27/`, `ensemble-v8-m1-2026-08-27/`.
 
 Applying the same diversity-training insight to the provider cascade (adding
 3,769 structured negative features to training alongside 1,936 photo
-negatives) produced dramatic improvements. **Document/receipt leakage dropped
+negatives) produced dramatic improvements. **Structured-document leakage dropped
 from 69.8% to 5.1%**, UI from 10% to 4.3%, fashion from 5-15% to 0-3%. AI
 recall improved for OpenAI (84%, from 75%) and Google (88.8%, from 79%).
 Photo leakage remained at 1.4%. The worst regression is memes at 47.9%
@@ -1288,7 +1270,7 @@ Artifacts: `universal-v11-2026-08-30/`, `massive-collection-2026-08-27/`,
 Fine-tuning the CLIP tower on the full 19,518-image dataset (6x the data
 that failed in v5) achieved 95.1% standalone AI-test recall at 2.9% photo
 FPR — but destroyed structured-content discrimination: 100% FP on digital
-art and UI screenshots, 80% on receipts, 14/59 domains at zero FP. This
+art and UI screenshots, 80% on low-contrast documents, 14/59 domains at zero FP. This
 confirms that the v5 failure was not a data-volume issue but a fundamental
 property: fine-tuning the CLIP embedding space causes the model to lose the
 structured-content separation that frozen embeddings provide. The frozen

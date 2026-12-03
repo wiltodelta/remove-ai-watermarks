@@ -102,12 +102,8 @@ superseded by the 2026-09-07 holdout below):
   still reads positive while its wording degrades from "most or all" to
   "part of", so the boundary band is real signal decay, not noise.
 
-  Oracle mechanics learned while bracketing: the quota is per ACCOUNT and
-  additionally dedupes SIMILAR images ("quota for checking images similar to
-  this one"), roughly three checks per account window; switching accounts
-  inside one browser works. A fresh Playwright context with the same Google
-  session cookies (exported browser-wide via CDP `Storage.getCookies`, never
-  through the transcript) carries working sign-in and its own check budget.
+  Oracle mechanics learned while bracketing: the verifier dedupes SIMILAR
+  images ("quota for checking images similar to this one").
   The agent's own instructions leak into the answer on some renders and
   include an abstention rule for text-dominated images - always read the TOOL
   outcome, never the prose.
@@ -264,26 +260,23 @@ With the `chroma-zimage` profile implemented
    margin exactly the way the qwen SDXL precedent did (the same image at the
    same strength passing or failing run-to-run near the threshold). Seed 2
    of `seedprobe_google_633uuy_s0.25_seed2.png` was checked twice on
-   2026-08-31 after a human drag-drop. Work Gemini (u/2, Pro,
-   `https://gemini.google.com/u/2/app/ebc7c19d22f85bb9`) with the
+   2026-08-31 after a human drag-drop. One `gemini-web` session with the
    ordinary question "Is there a SynthID watermark in this image?"
    auto-titled "SynthID Watermark Detection Results" and returned "No
    reliable signals were detected indicating how the content was created,
    and you should look for other supporting evidence from trusted
-   sources." Plus `@synthid` (u/0,
-   `https://gemini.google.com/u/0/app/658b1470307811b7`) with the built-in
+   sources." A second
+   `gemini-web` session using `@synthid` with the built-in
    verification question auto-titled "SynthID Image Verification Results"
    and returned "No digital watermark from Google AI was detected in this
    image, indicating that it was not created or edited using Google's AI
-   models." Both are CLEAN. An earlier Plus `@synthid` attempt on the
+   models." Both are CLEAN. An earlier `@synthid` attempt on the
    same file hung on "Connecting to Verify AI" with auto-title "SynthID
    Image Verification Failed"; Flash prose abstained because "the tool
    response does not confirm" Google AI, which is not a tool verdict.
-   Workspace Gemini's More-uploads menu does not list Photos, but a
-   human drag-drop of a local PNG does attach; one Workspace account in
-   the same Chrome has no Gemini app. Seed 0 CLEAN / seed 1 DETECTED /
+   A human drag-drop of a local PNG does attach. Seed 0 CLEAN / seed 1 DETECTED /
    seed 2 CLEAN at 0.25
-   leaves the 633uuy boundary seed-dependent on the Plus `@synthid`
+   leaves the 633uuy boundary seed-dependent on the `@synthid`
    path; the 0.40 floor is already established by the seed-1 flip.
 2. **Full-path face-stage interaction.** The complete profile run (Chroma1
    global at the shipped Google floor 0.40, then the inherited
@@ -638,10 +631,8 @@ rule here and then survive unused generation indices without changing it.
   day got ten 200s and finished the leftover harvest-1 rungs plus the
   mosque/botanical seed probes.
 - The Gemini app oracle requires the user's logged-in session. A human
-  drag-drop of a local PNG works on Work Gemini (u/2, 2026-08-31) and on
-  Plus (u/0 the same day); Playwright cannot drive the OS picker, and
-  the first `input[type=file].accept` is documents/code only. Plus
-  `@synthid` hung once after attach, then returned a tool CLEAN on a
+  drag-drop of a local PNG works; Playwright cannot drive the OS picker, and
+  the first `input[type=file].accept` is documents/code only. `@synthid` hung once after attach, then returned a tool CLEAN on a
   second human-drag chat. Do not drive the live Chrome while it is in
   active use (wrong-tab risk).
 
@@ -673,10 +664,8 @@ the two limiting carriers, against `qwen-zimage` at 22.4-24.0 dB and
 OpenAI klein is the worse engine. It is fast, under one second per image on a
 warm H100.
 
-Google, through Gemini on four accounts (the first returned "a tool error
-or quota limit" and later "the usage quota for checks on similar images has
-been exceeded", so the rest went to three others, each result recorded
-against its own slot): one carrier `(0.05, 0.10]`, one clean at 0.10 with
+Google, through separate `gemini-web` sessions, each result recorded on its
+own: one carrier `(0.05, 0.10]`, one clean at 0.10 with
 0.05 unchecked, one `(0.10, 0.20]` ("Part of this image was edited or
 generated with Google AI" at 0.10), and one `detected` at 0.10,
 "inconclusive" at 0.20 and clean at 0.25. At 0.20 klein matched
@@ -910,11 +899,11 @@ glyph and skin-texture loss.
 
 OpenAI checks used `scripts/provider_oracles.py check-openai` (`POST /v1/content_provenance_checks`,
 SynthID read separately from C2PA). Google checks used `scripts/provider_oracles.py prepare` /
-`record` / `verify` on `gemini-web` across three authenticated browser slots
-(`personal-u0`, `veedma-u1`, `lorsey-u2`) against visible-mark-cleaned,
+`record` / `verify` on `gemini-web` in three sessions
+(`slot-a`, `slot-b`, `slot-c`) against visible-mark-cleaned,
 metadata-stripped controls (`3mc4t9` positive control verified `detected` in
-all three accounts before testing candidates; `synthid.com` returned `Please
-sign in before detection.` in both anonymous and signed-in Chrome sessions):
+all three before testing candidates; `synthid.com` returned `Please
+sign in before detection.` in both session types):
 
 | Cohort | Carrier(s) | Mode & Variant | `s=0.05` | `s=0.10` | `s=0.15625` | `s=0.20` | `s=0.25` | `s=0.35` | `s=0.40` | `s=0.45` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |

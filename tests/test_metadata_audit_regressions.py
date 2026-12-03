@@ -143,6 +143,8 @@ def test_failed_remux_does_not_publish_partial_output(tmp_path, monkeypatch, in_
     previous = output.read_bytes()
 
     def fail(cmd, **kwargs):
+        if "-show_format" in cmd:  # The tag probe only reads its last argument.
+            return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"synthetic failure")
         Path(cmd[-1]).write_bytes(b"partial remux")
         return subprocess.CompletedProcess(cmd, 1, stderr="synthetic failure")
 

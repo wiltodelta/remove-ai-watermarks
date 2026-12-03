@@ -251,6 +251,9 @@ def _is_ai_key(key: str) -> bool:
     return any(kw in key_lower for kw in AI_KEYWORDS)
 
 
+is_ai_key = _is_ai_key
+
+
 def _is_ai_value(value: str) -> bool:
     """True if a metadata VALUE carries a known AI-generator token.
 
@@ -1127,14 +1130,19 @@ _APP_PRODUCT_RE = re.compile(r'"product"\s*:\s*"([a-z0-9_]+)"', re.IGNORECASE)
 _APP_EXPORT_TYPE_RE = re.compile(r'"exportType"\s*:\s*"([a-z0-9_]+)"', re.IGNORECASE)
 _APP_AIGC_LABEL_RE = re.compile(r'"aigc_label_type"\s*:\s*[12](?=\s*[,}])', re.IGNORECASE)
 _APP_AIGC_TYPE_RE = re.compile(r'"aigc_type"\s*:\s*1(?=\s*[,}])', re.IGNORECASE)
-_CAPCUT_AI_FLAG_RE = re.compile(
-    r'"(?:'
-    r"is_ai_lyric|is_aimusic_mv|is_use_ai_image_generation|is_use_ai_video_generation|"
-    r"is_use_aimusic_bgm|is_use_aimusic_vocal|is_use_jichuang_mode_in_ai_writer|"
-    r"is_use_voice_clone"
-    r')"\s*:\s*(?:1|"1"|true)(?=\s*[,}])',
-    re.IGNORECASE,
+
+
+def _capcut_flag_re(names: str) -> re.Pattern[str]:
+    return re.compile(rf'"(?:{names})"\s*:\s*(?:1|"1"|true)(?=\s*[,}}])', re.IGNORECASE)
+
+
+_CAPCUT_VISUAL_AI_FLAG_RE = _capcut_flag_re("is_aimusic_mv|is_use_ai_image_generation|is_use_ai_video_generation")
+# AI sound or words over footage that may be camera-shot: an AI disclosure, but no
+# evidence that the pixels were generated.
+_CAPCUT_NONVISUAL_AI_FLAG_RE = _capcut_flag_re(
+    "is_ai_lyric|is_use_aimusic_bgm|is_use_aimusic_vocal|is_use_jichuang_mode_in_ai_writer|is_use_voice_clone"
 )
+CAPCUT_NONVISUAL_SUFFIX = " audio/text tools only"
 
 
 _APP_METADATA_BYTES_HINT_RE = re.compile(
@@ -1169,10 +1177,13 @@ def _app_metadata_evidence(value: object) -> tuple[str | None, str | None]:
     export_types = {match.group(1).lower() for match in _APP_EXPORT_TYPE_RE.finditer(normalized)}
 
     generator = None
+    is_capcut = not set(products).isdisjoint({"vicut", "lv"})
     if set(products).intersection({"dreamina", "dreamina_oversea"}) and "generation" in export_types:
         generator = "ByteDance Dreamina"
-    elif set(products).intersection({"vicut", "lv"}) and _CAPCUT_AI_FLAG_RE.search(normalized):
+    elif is_capcut and _CAPCUT_VISUAL_AI_FLAG_RE.search(normalized):
         generator = "ByteDance CapCut AI"
+    elif is_capcut and _CAPCUT_NONVISUAL_AI_FLAG_RE.search(normalized):
+        generator = f"ByteDance CapCut AI{CAPCUT_NONVISUAL_SUFFIX}"
     elif '"aigc_info"' in normalized.lower():
         if "aweme" in products and _APP_AIGC_TYPE_RE.search(normalized):
             generator = "ByteDance Aweme AI"
@@ -1553,6 +1564,28 @@ def _scrub_ai_exif(exif_dict: dict[str, Any]) -> list[str]:
     return removed
 
 
+_C2PA_REPORT_KEYS: tuple[str, ...] = (
+    "c2pa_manifest",
+    "claim_generator",
+    "ai_tool",
+    "ai_model",
+    "c2pa_spec",
+    "issuer",
+    "source_type",
+    "actions",
+    "synthid_watermark",
+    "soft_binding",
+    "soft_binding_algorithm",
+    "soft_binding_value",
+    "c2pa_validation_source",
+    "c2pa_validation_state",
+    "c2pa_integrity",
+    "c2pa_signature",
+    "c2pa_signer_trust",
+    "c2pa_signer_validity",
+)
+
+
 def get_ai_metadata(image_path: Path) -> dict[str, str]:
     """Extract supported AI declarations from an image, video, or audio file.
 
@@ -1595,26 +1628,7 @@ def get_ai_metadata(image_path: Path) -> dict[str, str]:
 
     # C2PA manifest fields from the single canonical parser (_internal/c2pa.py).
     c2pa = extract_c2pa_info(image_path)
-    for key in (
-        "c2pa_manifest",
-        "claim_generator",
-        "ai_tool",
-        "ai_model",
-        "c2pa_spec",
-        "issuer",
-        "source_type",
-        "actions",
-        "synthid_watermark",
-        "soft_binding",
-        "soft_binding_algorithm",
-        "soft_binding_value",
-        "c2pa_validation_source",
-        "c2pa_validation_state",
-        "c2pa_integrity",
-        "c2pa_signature",
-        "c2pa_signer_trust",
-        "c2pa_signer_validity",
-    ):
+    for key in _C2PA_REPORT_KEYS:
         if key in c2pa:
             result.setdefault(key, str(c2pa[key]))
 
@@ -1647,7 +1661,9 @@ def get_ai_metadata(image_path: Path) -> dict[str, str]:
     if app_provenance:
         result.setdefault("app_provenance", f"App export provenance ({app_provenance})")
     if app_generator:
-        result.setdefault("app_aigc", f"App AIGC disclosure ({app_generator})")
+        # Consumers match the suffix at the end of the whole value.
+        label = app_generator.removesuffix(CAPCUT_NONVISUAL_SUFFIX)
+        result.setdefault("app_aigc", f"App AIGC disclosure ({label}){app_generator.removeprefix(label)}")
 
     # Kling's encoder tag, an H.264/HEVC SEI user_data_unregistered message.
     from remove_ai_watermarks._internal import isobmff
@@ -1677,9 +1693,9 @@ def get_ai_metadata(image_path: Path) -> dict[str, str]:
             for blob in c2pa_blobs:
                 mkv_c2pa: dict[str, Any] = {}
                 parse_c2pa_chunk(blob, mkv_c2pa)
-                for key, val in mkv_c2pa.items():
-                    if key not in {"timestamps", "timestamp"}:
-                        result.setdefault(key, str(val))
+                for key in _C2PA_REPORT_KEYS:
+                    if key in mkv_c2pa:
+                        result.setdefault(key, str(mkv_c2pa[key]))
         if scan_ebml_av1_ai_obus(image_path, stop_on_first=True):
             result.setdefault("ai_obu", "AI provenance payload in AV1 OBU_METADATA")
 
@@ -1717,7 +1733,113 @@ def get_ai_metadata(image_path: Path) -> dict[str, str]:
     return result
 
 
-def _strip_with_ffmpeg(source_path: Path, output_path: Path) -> Path:
+# Ordinary container tags that survive an ffmpeg strip, under ffmpeg's canonical names.
+_STANDARD_MEDIA_TAGS: frozenset[str] = frozenset(
+    {
+        "album",
+        "album_artist",
+        "artist",
+        "bpm",
+        "comment",
+        "composer",
+        "copyright",
+        "date",
+        "description",
+        "disc",
+        "genre",
+        "grouping",
+        "isrc",
+        "language",
+        "lyrics",
+        "performer",
+        "publisher",
+        "title",
+        "track",
+    }
+)
+
+
+# A free-text tag that names AI or a voice/music generator is not ordinary.
+_AI_MENTION_RE = re.compile(
+    r"\b(?:ai|a\.i|aigc|artificial intelligence|suno|udio|elevenlabs|cartesia|mirelo|resemble|synthid|c2pa)"
+    r"(?:ai)?\d*\b",
+    re.IGNORECASE,
+)
+
+
+def _ordinary_media_tag(key: str, value: object, *, xai_pair_present: bool) -> bool:
+    from remove_ai_watermarks._internal.audio_creation import creation_tool
+
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and "\x00" not in value
+        and not _is_ai_key(key)
+        and _AI_MENTION_RE.search(value) is None
+        and creation_tool(value) is None
+        and not payload_carries_ai_metadata(value.encode("utf-8", "replace"))
+        and not (xai_pair_present and _xai_text_pair_member(key, value))
+    )
+
+
+def _ordinary_media_metadata_args(source_path: Path) -> list[str]:
+    """ffmpeg arguments that re-add the source's ordinary tags and chapters."""
+    import json
+    import subprocess
+
+    from remove_ai_watermarks.video_tools import find_video_tool
+
+    ffprobe = find_video_tool("ffprobe")
+    if ffprobe is None:
+        logger.warning("ffprobe is unavailable; ordinary tags and chapters of %s are dropped", source_path)
+        return []
+    command = [ffprobe, "-v", "error", "-show_format", "-show_streams", "-show_chapters", "-of", "json"]
+    result = subprocess.run(  # noqa: S603
+        [*command, str(source_path)], capture_output=True, check=False
+    )
+    document: dict[str, Any] = {}
+    if result.returncode == 0:
+        with contextlib.suppress(ValueError):
+            document = json.loads(result.stdout)
+    if not document:
+        logger.warning("Could not read ordinary tags and chapters of %s; they are dropped", source_path)
+        return []
+
+    xai_pair_present = xai_signature(source_path)
+    # Ogg keeps the file's tags on its audio stream; elsewhere stream tags describe one
+    # stream, and only its language and title are ordinary.
+    streams: list[dict[str, Any]] = document.get("streams", [])
+    groups: list[dict[str, Any]] = [document.get("format", {}).get("tags", {})]
+    args: list[str] = []
+    if "ogg" in str(document.get("format", {}).get("format_name", "")).split(","):
+        groups += [stream.get("tags", {}) for stream in streams if stream.get("codec_type") == "audio"][:1]
+    else:
+        for index, stream in enumerate(streams):
+            if stream.get("codec_type") in {"attachment", "data"}:
+                continue
+            for key, value in stream.get("tags", {}).items():
+                if key.lower() in {"language", "title"} and _ordinary_media_tag(
+                    key, value, xai_pair_present=xai_pair_present
+                ):
+                    args += [f"-metadata:s:{index}", f"{key.lower()}={value}"]
+    for group in groups:
+        for key, value in group.items():
+            if key.lower() in _STANDARD_MEDIA_TAGS and _ordinary_media_tag(
+                key, value, xai_pair_present=xai_pair_present
+            ):
+                args += ["-metadata", f"{key.lower()}={value}"]
+    chapters: list[dict[str, Any]] = document.get("chapters", [])
+    titles: list[dict[str, str]] = [chapter.get("tags", {}) for chapter in chapters]
+    if chapters and all(
+        _ordinary_media_tag(key, value, xai_pair_present=xai_pair_present)
+        for tags in titles
+        for key, value in tags.items()
+    ):
+        args += ["-map_chapters", "0"]
+    return args
+
+
+def _strip_with_ffmpeg(source_path: Path, output_path: Path, *, keep_standard: bool = False) -> Path:
     """Strip container metadata from a non-ISOBMFF audio/video file via ffmpeg.
 
     Uses a lossless stream copy (``-c copy``), so codec data is untouched and only
@@ -1725,6 +1847,9 @@ def _strip_with_ffmpeg(source_path: Path, output_path: Path) -> Path:
     Matroska (EBML), MP3 (ID3), WAV / FLAC / OGG (RIFF / Vorbis comments) that the
     ISOBMFF box walker cannot reach. Uses system FFmpeg or the video extra bundle.
     The output extension should match the source so ``-c copy`` can re-mux.
+
+    ``keep_standard`` re-adds ordinary tags and chapters. If any AI marker is then
+    still readable, the strip is repeated without them.
     """
     import subprocess
 
@@ -1749,22 +1874,37 @@ def _strip_with_ffmpeg(source_path: Path, output_path: Path) -> Path:
         "-map",
         "0",
         *attachment_exclusions,
-        "-map_metadata",
-        "-1",
-        *kept_attachment_tags,
-        "-map_chapters",
-        "-1",
-        "-c",
-        "copy",
     ]
+    # The bare form also blanks chapter titles, which only kept chapters need.
+    drop_all = ["-map_metadata", "-1", *kept_attachment_tags, "-map_chapters", "-1"]
+    drop_file_and_streams = ["-map_metadata:g", "-1", "-map_metadata:s", "-1", *kept_attachment_tags]
+    kept = _ordinary_media_metadata_args(source_path) if keep_standard else []
     with atomic_video_output(output_path) as temporary_output:
-        result = subprocess.run(  # noqa: S603
-            [*cmd, str(temporary_output)], capture_output=True, text=True, check=False
-        )
+
+        def run(extra: list[str]) -> subprocess.CompletedProcess[str]:
+            completed = subprocess.run(  # noqa: S603
+                [
+                    *cmd,
+                    *(drop_file_and_streams if "-map_chapters" in extra else drop_all),
+                    *extra,
+                    "-c",
+                    "copy",
+                    str(temporary_output),
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if completed.returncode == 0 and temporary_output.suffix.lower() in {".mkv", ".webm"}:
+                scrub_ebml_av1_ai_obus(temporary_output)
+            return completed
+
+        result = run(kept)
+        if kept and (result.returncode != 0 or get_ai_metadata(temporary_output)):
+            logger.warning("Ordinary tags could not be kept for %s; retrying without them", source_path)
+            result = run([])
         if result.returncode != 0:
             raise RuntimeError(f"ffmpeg failed to strip metadata from {source_path}: {result.stderr.strip()[:300]}")
-        if temporary_output.suffix.lower() in {".mkv", ".webm"}:
-            scrub_ebml_av1_ai_obus(temporary_output)
     logger.info("Stripped container metadata via ffmpeg -> %s", output_path)
     return output_path
 
@@ -2046,6 +2186,66 @@ def _strip_png_metadata_lossless(source_path: Path, output_path: Path, keep_stan
     return True
 
 
+_WEBP_FRAME_CHUNKS = frozenset({b"ALPH", b"VP8 ", b"VP8L"})
+
+
+def _riff_chunks(data: bytes, start: int, end: int) -> list[tuple[bytes, bytes]] | None:
+    """Split a RIFF chunk list, or None when a chunk overruns ``end``."""
+    chunks: list[tuple[bytes, bytes]] = []
+    while start + 8 <= end:
+        (size,) = struct.unpack_from("<I", data, start + 4)
+        payload_end = start + 8 + size
+        if payload_end > end:
+            return None
+        chunks.append((data[start : start + 4], data[start + 8 : payload_end]))
+        start = payload_end + (size & 1)
+    return chunks if start >= end else None
+
+
+def _riff_bytes(kind: bytes, payload: bytes) -> bytes:
+    return kind + struct.pack("<I", len(payload)) + payload + b"\x00" * (len(payload) & 1)
+
+
+def _strip_webp_metadata_lossless(source_path: Path, output_path: Path, keep_standard: bool) -> bool:
+    """Remove metadata from an animated WebP by rewriting its chunks, frames untouched.
+
+    Keeps the canvas, animation and frame chunks, plus the colour profile and AI-scrubbed
+    EXIF when ``keep_standard``; XMP, C2PA and unknown chunks go. Returns False when the
+    bytes are not a walkable WebP.
+    """
+    data = source_path.read_bytes()
+    if data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return False
+    end = 8 + int.from_bytes(data[4:8], "little")
+    chunks = _riff_chunks(data, 12, end) if end <= len(data) else None
+    if not chunks or chunks[0][0] != b"VP8X" or len(chunks[0][1]) < 10:
+        return False
+    kept: list[tuple[bytes, bytes]] = []
+    for kind, payload in chunks[1:]:
+        if kind == b"ANMF":
+            frame = _riff_chunks(payload, 16, len(payload)) if len(payload) >= 16 else None
+            if frame is None:
+                return False
+            payload = payload[:16] + b"".join(_riff_bytes(k, v) for k, v in frame if k in _WEBP_FRAME_CHUNKS)
+        elif kind == b"EXIF":
+            scrubbed = _scrubbed_png_exif(payload) if keep_standard else None
+            if scrubbed is None:
+                continue
+            payload = scrubbed
+        elif kind not in {b"ANIM", *_WEBP_FRAME_CHUNKS} and not (kind == b"ICCP" and keep_standard):
+            continue
+        kept.append((kind, payload))
+    kinds = {kind for kind, _ in kept}
+    header = bytearray(chunks[0][1])
+    for flag, kind in ((0x20, b"ICCP"), (0x08, b"EXIF"), (0x04, b"XMP ")):
+        if kind not in kinds:
+            header[0] &= ~flag & 0xFF
+    body = b"WEBP" + _riff_bytes(b"VP8X", bytes(header)) + b"".join(_riff_bytes(k, v) for k, v in kept)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_bytes(b"RIFF" + struct.pack("<I", len(body)) + body)
+    return True
+
+
 def _scrubbed_png_exif(payload: bytes) -> bytes | None:
     """Scrub AI tags from a PNG ``eXIf`` payload, returning the bytes to keep.
 
@@ -2256,6 +2456,8 @@ def strip_and_verify(
     container is too malformed for the metadata-preserving decoder.
 
     Returns ``(output_path, surviving_markers)``; an empty mapping means a real strip.
+    When a marker survives nothing is written: an in-place source keeps its original
+    bytes, and a separate output is not created or replaced.
     """
     if (reason := unreadable_reason(source_path)) is not None:
         raise ValueError(f"cannot read {source_path.name}: {reason}")
@@ -2278,10 +2480,40 @@ def _strip_and_rescan(
     *,
     keep_standard: bool,
 ) -> tuple[Path, dict[str, str]]:
-    out = remove_ai_metadata(source_path, output_path, keep_standard=keep_standard)
+    """Strip and verify on a staged sibling; publish it only when no marker survives."""
+    import shutil
+
+    from remove_ai_watermarks._internal.utils import staged_sibling
+
+    out = source_path if output_path is None else output_path
+    # Keep a symlinked destination pointing at its file, as a direct write would.
+    target = out.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with staged_sibling(target) as staged:
+            if leftover := _strip_staged(source_path, staged, keep_standard=keep_standard):
+                raise _MarkersSurvived(leftover)
+            if target.exists():
+                shutil.copymode(target, staged)
+    except _MarkersSurvived as exc:
+        return out, exc.markers
+    return out, {}
+
+
+class _MarkersSurvived(Exception):
+    """Abandon a staged strip whose re-scan still finds AI metadata."""
+
+    def __init__(self, markers: dict[str, str]) -> None:
+        super().__init__(", ".join(sorted(markers)))
+        self.markers = markers
+
+
+def _strip_staged(source_path: Path, out: Path, *, keep_standard: bool) -> dict[str, str]:
+    """Strip ``source_path`` into ``out`` and return the markers that survived."""
+    remove_ai_metadata(source_path, out, keep_standard=keep_standard)
     remaining = get_ai_metadata(out)
     if not remaining:
-        return out, {}
+        return {}
 
     try:
         import cv2
@@ -2292,20 +2524,31 @@ def _strip_and_rescan(
         # default package ships without the pixel stack. Reporting the survivors is the
         # documented outcome of "could not normalize"; crashing here made a metadata-only
         # install fail on exactly the files this branch exists to rescue.
-        logger.warning("AI metadata survived stripping and the pixel stack is absent: path=%s", out)
-        return out, remaining
+        logger.warning("AI metadata survived stripping and the pixel stack is absent: path=%s", source_path)
+        return remaining
 
-    image = image_io.imread(out, cv2.IMREAD_UNCHANGED)
+    image = None if _frame_count(out) > 1 else image_io.imread(out, cv2.IMREAD_UNCHANGED)
     if image is None:
-        return out, remaining
+        return remaining
     logger.warning(
         "AI metadata survived stripping; normalizing decodable raster: path=%s fields=%s",
-        out,
+        source_path,
         ",".join(sorted(remaining)),
     )
     if not image_io.imwrite(out, image):
-        raise OSError(f"Failed to normalize image after incomplete metadata stripping: {out}")
-    return out, get_ai_metadata(out)
+        raise OSError(f"Failed to normalize image after incomplete metadata stripping: {source_path}")
+    return get_ai_metadata(out)
+
+
+def _frame_count(path: Path) -> int:
+    """Count the frames Pillow sees; an unreadable file counts as one."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as image:
+            return int(getattr(image, "n_frames", 1))
+    except Exception:
+        return 1
 
 
 def remove_ai_metadata(
@@ -2317,8 +2560,8 @@ def remove_ai_metadata(
 
     Strips EXIF AI tags, PNG text chunks, and C2PA provenance manifests
     while optionally preserving standard image metadata (Author, Title, etc.).
-    ISOBMFF uses targeted patches; the ffmpeg stream-copy route drops all
-    container tags and chapters, including ordinary ones.
+    ISOBMFF uses targeted patches; the ffmpeg stream-copy route re-adds ordinary
+    tags and chapters when ``keep_standard`` is set.
 
     Args:
         source_path: Path to the source media file.
@@ -2380,9 +2623,9 @@ def remove_ai_metadata(
     # Non-ISOBMFF audio/video (WebM/Matroska EBML, AVI/FLV, MP3 ID3,
     # WAV/FLAC/OGG): the
     # box walker can't reach these, so strip container metadata losslessly via
-    # ffmpeg (-c copy -- codec data untouched, only tags/chapters dropped).
+    # ffmpeg (-c copy -- codec data untouched).
     if source_path.suffix.lower() in _FFMPEG_STRIP_EXTS:
-        return _strip_with_ffmpeg(source_path, output_path)
+        return _strip_with_ffmpeg(source_path, output_path, keep_standard=keep_standard)
 
     # Route on the actual content format, not the extension. PNG content may be served
     # as .jpg, and trusting the extension would push a
@@ -2445,6 +2688,17 @@ def remove_ai_metadata(
             output_path.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source_path, output_path)
         return output_path
+
+    # Pillow's save below keeps one frame. Animated PNG and WebP keep theirs through a
+    # chunk walk; any other animation is refused rather than flattened. JPEG is exempt:
+    # an MPO's extra images are previews and gain maps of the same photo.
+    if true_fmt != "JPEG" and _frame_count(source_path) > 1:
+        animated_fmt = _EXT_TO_PIL_FORMAT.get(output_path.suffix.lower(), true_fmt)
+        same_format = animated_fmt == true_fmt or _EXT_TO_PIL_FORMAT.get(source_path.suffix.lower()) != true_fmt
+        walker = {"PNG": _strip_png_metadata_lossless, "WEBP": _strip_webp_metadata_lossless}.get(true_fmt or "")
+        if walker is not None and same_format and walker(source_path, output_path, keep_standard):
+            return output_path
+        raise ValueError(f"metadata removal would drop animation frames: {source_path.name}")
 
     # Read image and filter metadata
     with Image.open(source_path) as source_image:

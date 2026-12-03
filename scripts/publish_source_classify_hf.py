@@ -234,12 +234,22 @@ def sync_github_checkout(
     checkout: Path,
     *,
     github_release_tag: str | None = None,
+    dry_run: bool = False,
 ) -> None:
     """Stage the GitHub repository bundle and synchronize ``checkout`` in place (preserving ``.git``)."""
-    checkout.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="raiw-source-gh-stage-") as tmp:
         stage = Path(tmp)
         stage_github_repo(stage, github_release_tag=github_release_tag)
+        if dry_run:
+            removed = sorted(p.name for p in checkout.iterdir() if p.name != ".git") if checkout.is_dir() else []
+            log.info(
+                "dry-run: would replace %s with %s in %s",
+                removed,
+                [str(rel) for rel in GITHUB_TRACKED_FILES],
+                checkout,
+            )
+            return
+        checkout.mkdir(parents=True, exist_ok=True)
         _sync_staged_tree_to_checkout(stage, checkout)
 
 
@@ -421,6 +431,7 @@ def ensure_github_release(
     target_sha: str | None = None,
     metrics_path: Path | None = None,
     token: str | None = None,
+    dry_run: bool = False,
 ) -> None:
     """Ensure ``GITHUB_REPO`` has a non-prerelease Latest release carrying the SHA-256-verified `.npz`."""
     metrics = json.loads((metrics_path or (CARD_DIR / "metrics.json")).read_text(encoding="utf-8"))
@@ -464,6 +475,16 @@ def ensure_github_release(
 
     if rel_data is not None and has_verified_asset and meta_matches:
         log.info("GitHub Release %s@%s (%s) already verified", GITHUB_REPO, resolved_tag, matching_digest)
+        return
+
+    if dry_run:
+        actions = ["create"] if rel_data is None else []
+        if rel_data is not None and not meta_matches:
+            actions.append("edit")
+        if rel_data is not None and not has_verified_asset:
+            actions.append("upload --clobber")
+        for action in actions:
+            log.info("dry-run: gh release %s %s@%s (%s)", action, GITHUB_REPO, resolved_tag, artifact_name)
         return
 
     with tempfile.TemporaryDirectory(prefix="raiw-source-gh-rel-") as tmp:
@@ -691,19 +712,20 @@ def publish_github(
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--src", type=Path, default=None, help="Directory holding the frozen .npz artifact.")
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
         "--stage-github-only",
         type=Path,
         default=None,
         help="Stage the lightweight GitHub repository tree to this path and exit.",
     )
-    parser.add_argument(
+    modes.add_argument(
         "--sync-github-checkout",
         type=Path,
         default=None,
         help="Synchronize an existing GitHub checkout directory in place (preserving .git) and exit.",
     )
-    parser.add_argument(
+    modes.add_argument(
         "--ensure-github-release",
         action="store_true",
         help="Ensure the GitHub Release and SHA-256-verified .npz asset exist on wiltodelta/raiw-source-classify.",
@@ -738,6 +760,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     if args.stage_github_only is not None:
+        if args.dry_run:
+            parser.error("--stage-github-only writes only the named local directory and has no dry run")
         stage_github_repo(args.stage_github_only.expanduser().resolve(), github_release_tag=args.github_release_tag)
         log.info("staged GitHub tree into %s", args.stage_github_only)
         return 0
@@ -746,8 +770,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         sync_github_checkout(
             args.sync_github_checkout.expanduser().resolve(),
             github_release_tag=args.github_release_tag,
+            dry_run=args.dry_run,
         )
-        log.info("synchronized GitHub checkout %s", args.sync_github_checkout)
+        if not args.dry_run:
+            log.info("synchronized GitHub checkout %s", args.sync_github_checkout)
         return 0
 
     if args.ensure_github_release:
@@ -757,6 +783,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             release_tag=args.github_release_tag,
             target_sha=args.target_sha,
             metrics_path=args.metrics_file.expanduser().resolve() if args.metrics_file is not None else None,
+            dry_run=args.dry_run,
         )
         return 0
 

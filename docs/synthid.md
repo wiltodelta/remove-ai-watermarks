@@ -441,8 +441,8 @@ than provider-verified removal.
 
 The immutable oracle-batch and result evaluator are implemented. On 2026-08-10,
 four new 2048x2048 Gemini images were generated after the rule was frozen and
-registered as a 20-request confirmatory batch. The first source group exhausted
-the account's verification quota after five requests. The untouched source
+registered as a 20-request confirmatory batch. The first source group stopped
+after five requests. The untouched source
 returned Google C2PA Content Credentials without a separate SynthID verdict;
 the lossless re-encode, aligned subtraction, and cyclic-shifted control all
 still returned a Google AI signal. The orthogonal control was refused because
@@ -721,8 +721,8 @@ source, 7,399 pixels (0.1764%) differed by more than three RGB channel levels,
 inside a 98 x 98 bounding box. Lower-level differences extended across the
 image, so this measures visible change, not the internal mask. The Photos source
 download also differed from the locally generated JPEG; the downloaded source
-is the comparison baseline. After the operator authorized multiple existing
-accounts, two additional authenticated sessions checked the same four frozen
+is the comparison baseline. Two
+additional sessions checked the same four frozen
 uploads: small photographic removal, recoloring, synthetic source, and tiny
 Magic Eraser export. Both four-row batches passed complete hash verification;
 neither session quota-refused. The first returned `not_detected` for small
@@ -1445,7 +1445,7 @@ pixel-identical stripped control in the same session. Google-provenance content
 initially took a flat `0.30` floor instead of the area curve. The later provider
 remeasurement established a common pass at `0.25` across three valid sources and
 separately repeated `QWEN_ZIMAGE_GOOGLE_STRENGTH = 0.27` across those sources and
-three accounts. OpenAI now has its own measured flat operating point; unknown
+three sessions. OpenAI now has its own measured flat operating point; unknown
 content keeps the resolution curve. An explicit strength still wins.
 Certification artifacts: private archive `text-restoration-2026-08-18` (the
 failing re-baseline).

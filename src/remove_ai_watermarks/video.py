@@ -54,7 +54,8 @@ if TYPE_CHECKING:
 _VIDEO_EXTENSIONS_EXPORT: frozenset[str] = VIDEO_EXTENSIONS
 _VIDEO_VISIBLE_MARKS_EXPORT: tuple[str, ...] = VIDEO_VISIBLE_MARKS
 _EXPECTED_VIDEO_MARKS = f"{', '.join(('auto', *VIDEO_VISIBLE_MARKS[:-1]))}, or {VIDEO_VISIBLE_MARKS[-1]}"
-_NON_GOOGLE_GENERATOR_MARKS: frozenset[str] = frozenset(VIDEO_VISIBLE_MARKS) - {"veo", "generic_ai_label", "tiktok_ai"}
+_NON_GOOGLE_GENERATOR_MARKS: frozenset[str] = frozenset(VIDEO_VISIBLE_MARKS) - {"veo"}
+_SYNTHID_VIDEO_PROFILES: frozenset[str] = frozenset({"synthid", "wan21-synthid"})
 _ISOBMFF_VIDEO_EXTENSIONS: frozenset[str] = ISOBMFF_VIDEO_EXTENSIONS
 _EBML_VIDEO_EXTENSIONS: frozenset[str] = frozenset({".webm", ".mkv"})
 _RIFF_VIDEO_EXTENSIONS: frozenset[str] = frozenset({".avi"})
@@ -91,6 +92,7 @@ class VideoAudioStatus:
 
     stream_action: Literal["copied_if_present", "not_written", "processed", "absent"] = "copied_if_present"
     watermark_status: Literal["unverified", "not_detected", "detected"] = "unverified"
+    caveats: tuple[str, ...] = ()
 
 
 class _VideoAudioBoundary:
@@ -674,11 +676,15 @@ def _video_markers_claim_ai(markers: dict[str, str]) -> bool:
     return markers_claim_ai(markers)
 
 
+_UNNAMED_TC260_PLATFORM = "China AIGC-labeled content (TC260 standard)"
+
+
 def _platform_from_video_metadata(markers: dict[str, str]) -> str | None:
     """Map supported C2PA-derived marker text to its generating platform."""
     from remove_ai_watermarks._internal.c2pa import c2pa_vendor_platform, claim_generator_platform
     from remove_ai_watermarks._internal.constants import C2PA_SIGNER_PLATFORM_BY_ORG
     from remove_ai_watermarks.metadata import (
+        CAPCUT_NONVISUAL_SUFFIX,
         LOCAL_GENERATION_METADATA_KEYS,
         TOPAZ_AI_DESCRIPTION,
         TOPAZ_VIDEO_METADATA_KEYS,
@@ -702,10 +708,9 @@ def _platform_from_video_metadata(markers: dict[str, str]) -> str | None:
     ):
         return signer_platform
     if "aigc_label" in markers:
-        return _tc260_video_platform(markers.get("aigc_producer", "")) or (
-            "China AIGC-labeled content (TC260 standard)"
-        )
-    if (app_aigc := markers.get("app_aigc", "")).startswith("App AIGC disclosure (") and app_aigc.endswith(")"):
+        return _tc260_video_platform(markers.get("aigc_producer", "")) or _UNNAMED_TC260_PLATFORM
+    app_aigc = markers.get("app_aigc", "").removesuffix(CAPCUT_NONVISUAL_SUFFIX)
+    if app_aigc.startswith("App AIGC disclosure (") and app_aigc.endswith(")"):
         return app_aigc.removeprefix("App AIGC disclosure (").removesuffix(")")
     if (app_provenance := markers.get("app_provenance", "")).startswith(
         "App export provenance ("
@@ -777,7 +782,9 @@ def _recommend_video_recipe(
     audio_streams: tuple[AudioProvenanceReport, ...],
 ) -> str | None:
     """Suggest an explicit read-only command recipe without claiming hidden marks exist."""
-    if _is_bytedance_video_provenance(markers, selected_mark):
+    if "synthid_watermark" not in markers and (
+        selected_mark in _BYTEDANCE_VISIBLE_MARKS or (claims_ai and _is_bytedance_video_provenance(markers))
+    ):
         if selected_mark is None:
             return (
                 "remove-ai-watermarks video metadata input.mp4 --remove -o clean.mp4 "
@@ -1300,6 +1307,7 @@ def _resolve_video_invisible_profile(
     temporal_stabilize: bool,
     detected_metadata: dict[str, str] | None = None,
     visible_mark: str | None = None,
+    source_vendor: str | None = None,
     runtime: VideoVaeRuntime | VideoWanRuntime | None = None,
 ) -> Literal["synthid", "seedance", "wan21-synthid", "wan21-seedance"]:
     if profile != "auto":
@@ -1332,13 +1340,27 @@ def _resolve_video_invisible_profile(
                 if detected_metadata is not None
                 else ({} if visible_mark in _BYTEDANCE_VISIBLE_MARKS else get_ai_metadata(source_path))
             )
-            if _is_bytedance_video_provenance(markers, visible_mark):
+            named_cohort = video_invisible_target_cohort({}, explicit_vendor=source_vendor)
+            if named_cohort == "seedance" or (
+                named_cohort is None
+                and "synthid_watermark" not in markers
+                and _is_bytedance_video_provenance(_pixel_evidence_markers(markers), visible_mark)
+            ):
                 resolved = "wan21-seedance" if can_wan else "seedance"
             else:
                 resolved = "wan21-synthid" if can_wan else "synthid"
     if quality != "delivery" and resolved == "synthid":
         raise ValueError("quality=master requires the enabled seedance, wan21-synthid, or wan21-seedance profile")
     return resolved
+
+
+def _pixel_evidence_markers(metadata_markers: dict[str, str]) -> dict[str, str]:
+    """Drop the CapCut disclosure that covers only audio or lyric tools."""
+    from remove_ai_watermarks.metadata import CAPCUT_NONVISUAL_SUFFIX
+
+    if CAPCUT_NONVISUAL_SUFFIX not in metadata_markers.get("app_aigc", ""):
+        return metadata_markers
+    return {key: value for key, value in metadata_markers.items() if key != "app_aigc"}
 
 
 def _has_capcut_pixel_watermark_provenance(
@@ -1348,6 +1370,7 @@ def _has_capcut_pixel_watermark_provenance(
     """Return True only for consumer CapCut Seedance surfaces that carry a pixel watermark."""
     if visible_mark == "seedance":
         return True
+    metadata_markers = _pixel_evidence_markers(metadata_markers)
     if not metadata_markers:
         return False
     app_aigc = metadata_markers.get("app_aigc", "").casefold()
@@ -1386,14 +1409,51 @@ def video_invisible_target_cohort(
         return "meta"
     if visible_mark == "veo":
         return "synthid"
+    if "synthid_watermark" in detected_metadata:
+        return "synthid"
     if _has_capcut_pixel_watermark_provenance(detected_metadata, visible_mark):
         return "seedance"
-    if detected_metadata:
-        if "synthid_watermark" in detected_metadata:
-            return "synthid"
-        if _video_invisible_watermark_hints(detected_metadata):
-            return "declared_watermark"
+    if detected_metadata and _video_invisible_watermark_hints(detected_metadata):
+        return "declared_watermark"
     return None
+
+
+class UnknownVideoSourceError(ValueError):
+    """No metadata, visible mark or caller names the model, so no invisible route applies."""
+
+    def __init__(self, source: Path) -> None:
+        super().__init__(
+            f"The model that made {source.name} is unknown, so its invisible watermarks were left alone. "
+            "Name it with an explicit profile (synthid, seedance, wan21-synthid or wan21-seedance)."
+        )
+
+
+def video_source_is_known(detected_metadata: dict[str, str], visible_mark: str | None = None) -> bool:
+    """Return whether metadata or a visible mark names the model that made the video."""
+    if visible_mark is not None and visible_mark != "generic_ai_label":
+        return True
+    if not detected_metadata:
+        return False
+    if video_invisible_target_cohort(detected_metadata, visible_mark) is not None:
+        return True
+    if not _video_markers_claim_ai(detected_metadata):
+        return False
+    platform = _platform_from_video_metadata(detected_metadata)
+    return platform is not None and platform != _UNNAMED_TC260_PLATFORM
+
+
+def video_vendor_is_known(source_vendor: str | None) -> bool:
+    """Return whether the caller named a vendor with a video-pixel route; audio-only vendors have none."""
+    return video_invisible_target_cohort({}, explicit_vendor=source_vendor) is not None
+
+
+def _stable_visible_mark(source_path: Path, markers: dict[str, str]) -> str | None:
+    """Return the primary stable visible mark, scanning every registered one."""
+    scans, _base = _scan_or_probe_video_marks(
+        source_path, _non_contradicted_marks(VIDEO_VISIBLE_MARKS, markers), collect_timestamps=False
+    )
+    selected = _select_stable_visible_marks(scans, markers, VIDEO_VISIBLE_MARKS)
+    return selected[0][0] if selected else None
 
 
 def video_has_invisible_provenance(
@@ -1485,7 +1545,9 @@ def _streams_support_dac_scrub(
     if not audio_items:
         return False
     chosen = (
-        [audio_items[o] for o in selected_ordinals if 0 <= o < len(audio_items)] if selected_ordinals else audio_items
+        audio_items
+        if selected_ordinals is None
+        else [audio_items[o] for o in selected_ordinals if 0 <= o < len(audio_items)]
     )
     if not chosen:
         return False
@@ -1493,6 +1555,93 @@ def _streams_support_dac_scrub(
         ("channels" not in s or int(s["channels"]) <= 0)
         or can_dac_scrub_stream_layout(int(s["channels"]), s.get("channel_layout"))
         for s in chosen
+    )
+
+
+def _has_google_synthid_audio(
+    metadata_markers: dict[str, str],
+    visible_marks: Sequence[str] = (),
+    *,
+    synthid_profile_applied: bool = False,
+    explicit_profile: bool = False,
+) -> bool:
+    """Return whether the Google SynthID audio route applies to a video without a named vendor.
+
+    Only direct Google evidence or an explicitly requested SynthID profile is enough.
+    An ``auto`` profile that merely fell back to SynthID is not evidence, so the audio of
+    a clip whose model nobody named stays unchanged.
+    """
+    from remove_ai_watermarks.audio import audio_metadata_vendor
+
+    if (explicit_profile and synthid_profile_applied) or "veo" in visible_marks:
+        return True
+    is_google = audio_metadata_vendor(metadata_markers) == "google_synthid"
+    if is_google and "synthid_watermark" in metadata_markers:
+        return True
+    if not synthid_profile_applied or any(mark in _NON_GOOGLE_GENERATOR_MARKS for mark in visible_marks):
+        return False
+    if _is_bytedance_video_provenance(metadata_markers):
+        return False
+    return is_google
+
+
+@dataclass(frozen=True)
+class _AudioRoute:
+    """One audio decision shared by preflight and delivery."""
+
+    vendor: AudioVendor | None
+    verify: bool
+    allow_unverified: bool
+    inferred_google: bool = False
+    caveats: tuple[str, ...] = ()
+
+    def call_kwargs(self) -> dict[str, Any]:
+        return {"verify": self.verify, "allow_unverified": self.allow_unverified, "vendor": self.vendor}
+
+    def status(
+        self,
+        stream_action: Literal["copied_if_present", "processed", "absent"],
+        watermark_status: Literal["unverified", "not_detected", "detected"],
+    ) -> VideoAudioStatus:
+        # A public-decoder negative says nothing about the proprietary mark this route targets.
+        if watermark_status == "not_detected" and (self.inferred_google or self.caveats):
+            watermark_status = "unverified"
+        return VideoAudioStatus(stream_action, watermark_status, () if stream_action == "absent" else self.caveats)
+
+
+def _resolve_audio_route(
+    google_source: bool,
+    metadata_markers: dict[str, str],
+    streams: Sequence[dict[str, Any]],
+    *,
+    audio_vendor: AudioVendor | None,
+    selected_ordinals: Sequence[int] | None,
+    auto: bool,
+    verify: bool | None = None,
+    method: AudioMethod = "auto",
+    scheme: AudioScheme = "auto",
+    force: bool = False,
+    allow_unverified: bool = False,
+) -> _AudioRoute:
+    from remove_ai_watermarks.audio import CERTIFIED_AUTO_AUDIO_VENDORS, audio_metadata_vendor, normalize_audio_vendor
+    from remove_ai_watermarks.video_audio import INFERRED_MULTI_TRACK_CAVEAT
+
+    vendor_inferable = (
+        normalize_audio_vendor(audio_vendor) is None
+        and method == "auto"
+        and (google_source or audio_metadata_vendor(metadata_markers) in CERTIFIED_AUTO_AUDIO_VENDORS)
+        and _streams_support_dac_scrub(streams, selected_ordinals)
+    )
+    multi_track = sum(s.get("codec_type") == "audio" for s in streams) > 1
+    ambiguous = vendor_inferable and multi_track and selected_ordinals is None and not (force or allow_unverified)
+    infer_google = vendor_inferable and google_source and not ambiguous
+    eff_verify = verify if verify is not None else not (infer_google and auto and scheme == "auto")
+    return _AudioRoute(
+        vendor="google" if infer_google else audio_vendor,
+        verify=eff_verify,
+        allow_unverified=allow_unverified or (infer_google and not eff_verify),
+        inferred_google=infer_google,
+        caveats=(INFERRED_MULTI_TRACK_CAVEAT,) if ambiguous else (),
     )
 
 
@@ -1513,9 +1662,16 @@ def _reuse_preflight_audio_reports(
             return None
         for sa, da in zip(src_a, dst_a, strict=True):
             video_audio.verify_stream_packets(source_path, stage_path, sa, output_index=da)
-        return preflight_befores
+        # The remux renumbers streams, so each report must name its staged index.
+        return tuple(
+            replace(rep, stream=replace(rep.stream, index=da)) for rep, da in zip(preflight_befores, dst_a, strict=True)
+        )
     except Exception:
         return None
+
+
+def _surviving_metadata_error(remaining: dict[str, str]) -> RuntimeError:
+    return RuntimeError(f"{len(remaining)} AI metadata marker(s) survived the complete pipeline: {sorted(remaining)}")
 
 
 def remove_video_all(
@@ -1543,7 +1699,7 @@ def remove_video_all(
     audio_bandwidth_kbps: float = 24.0,
     audio_vocoder_device: AudioDevice = "auto",
     audio_force: bool = False,
-    audio_verify: bool = True,
+    audio_verify: bool | None = None,
     audio_allow_unverified: bool = False,
     audio_allow_positive: bool = False,
     audio_allow_quality_override: bool = False,
@@ -1555,6 +1711,8 @@ def remove_video_all(
     require_gpu: bool = False,
     low_memory: bool = False,
     progress_callback: Callable[[str, float], None] | None = None,
+    source_vendor: str | None = None,
+    allow_unknown_source: bool = False,
     _invisible_runtime: VideoVaeRuntime | VideoWanRuntime | None = None,
     _detected_metadata: dict[str, str] | None = None,
     _runtime_getter: Callable[[Literal["vae", "wan"]], VideoVaeRuntime | VideoWanRuntime] | None = None,
@@ -1620,6 +1778,7 @@ def remove_video_all(
                 )
     explicit_invisible = include_invisible is True
     auto_invisible = include_invisible == "auto"
+    named_source = invisible_profile != "auto" or video_vendor_is_known(source_vendor) or allow_unknown_source
     if explicit_invisible and source_path.suffix.lower() not in _REGENERATED_VIDEO_EXTENSIONS:
         raise ValueError(f"Video invisible regeneration requires one of: {_EXPECTED_REGENERATED_VIDEO_EXTENSIONS}")
     from remove_ai_watermarks import audio as _audio_mod
@@ -1648,11 +1807,14 @@ def remove_video_all(
     eff_audio_vocoder_device: AudioDevice = (
         "cpu" if (device == "cpu" and audio_vocoder_device == "auto") else audio_vocoder_device
     )
-    if bool(resolved_audio_invisible) or explicit_audio_vendor is not None:
+    want_audio_stage = include_audio_invisible is not False and (
+        bool(resolved_audio_invisible) or explicit_audio_vendor is not None
+    )
+    if want_audio_stage:
         _audio_mod.validate_audio_arguments(
             method=audio_method,
             scheme=audio_scheme,
-            verify=audio_verify,
+            verify=audio_verify is not False,
             force=audio_force,
             bandwidth_kbps=audio_bandwidth_kbps,
             vocoder_device=eff_audio_vocoder_device,
@@ -1664,8 +1826,19 @@ def remove_video_all(
         audio_stack_missing_in_auto = True
         eff_include_audio_invisible = False
     else:
-        eff_include_audio_invisible = bool(resolved_audio_invisible) or explicit_audio_vendor is not None
+        eff_include_audio_invisible = want_audio_stage
     pre_metadata: dict[str, str] | None = _detected_metadata
+    src_streams: list[dict[str, Any]] | None = None
+    audio_route_kwargs: dict[str, Any] = {
+        "audio_vendor": audio_vendor,
+        "selected_ordinals": audio_streams,
+        "auto": auto_audio_invisible,
+        "verify": audio_verify,
+        "method": audio_method,
+        "scheme": audio_scheme,
+        "force": audio_force,
+        "allow_unverified": audio_allow_unverified,
+    }
     if eff_include_audio_invisible:
         if source_path.suffix.lower() not in _REGENERATED_VIDEO_EXTENSIONS:
             raise ValueError(
@@ -1675,37 +1848,52 @@ def remove_video_all(
 
         if pre_metadata is None:
             pre_metadata = get_ai_metadata(source_path)
-        skip_auto_synthid_preflight = (
-            auto_audio_invisible
-            and audio_scheme == "auto"
-            and (
-                invisible_profile in {"synthid", "wan21-synthid"}
-                or video_invisible_target_cohort(pre_metadata, None) == "synthid"
+        try:
+            src_streams = _video_audio_mod.stream_inventory(source_path)
+        except _video_audio_mod.VideoStreamProbeError:
+            if not auto_audio_invisible:
+                raise
+        audio_track_count = sum(s.get("codec_type") == "audio" for s in src_streams or ())
+        if src_streams is not None and audio_track_count:
+            _video_audio_mod.resolve_selected_ordinals(audio_streams, audio_track_count)
+            runs_explicit_synthid = _normalize_video_profile(invisible_profile) in _SYNTHID_VIDEO_PROFILES and (
+                explicit_invisible or (auto_invisible and video_has_invisible_provenance(pre_metadata))
             )
-        )
-        if not inferred_audio_invisible and not skip_auto_synthid_preflight:
-            try:
-                preflight_befores = _video_audio_mod.preflight_video_audio_workload(
-                    source_path,
-                    force=audio_force,
-                    verify=audio_verify,
-                    method=audio_method,
-                    bandwidth_kbps=audio_bandwidth_kbps,
-                    scheme=audio_scheme,
-                    vocoder_device=eff_audio_vocoder_device,
-                    allow_unverified=audio_allow_unverified,
-                    allow_positive=audio_allow_positive,
-                    allow_quality_override=audio_allow_quality_override,
-                    vendor=audio_vendor,
-                    streams=audio_streams,
-                    _metadata_markers=pre_metadata,
-                )
-            except _video_audio_mod.VideoStreamProbeError:
-                if not auto_audio_invisible:
-                    raise
-                preflight_befores = ()
+            early_route = _resolve_audio_route(
+                _has_google_synthid_audio(
+                    pre_metadata,
+                    synthid_profile_applied=runs_explicit_synthid,
+                    explicit_profile=runs_explicit_synthid,
+                ),
+                pre_metadata,
+                src_streams,
+                **audio_route_kwargs,
+            )
+            # The unverified Google route has nothing for the public decoders to check up front;
+            # the route itself already proved the method, DAC support and stream ordinals.
+            if not (early_route.inferred_google and not early_route.verify) and (
+                not inferred_audio_invisible
+                or early_route.inferred_google
+                or _audio_mod.audio_metadata_vendor(pre_metadata) in _audio_mod.CERTIFIED_AUTO_AUDIO_VENDORS
+            ):
+                preflight_kwargs: dict[str, Any] = {
+                    "force": audio_force,
+                    "method": audio_method,
+                    "bandwidth_kbps": audio_bandwidth_kbps,
+                    "scheme": audio_scheme,
+                    "vocoder_device": eff_audio_vocoder_device,
+                    "allow_positive": audio_allow_positive,
+                    "allow_quality_override": audio_allow_quality_override,
+                    "streams": audio_streams,
+                    "_metadata_markers": pre_metadata,
+                    "_container_streams": src_streams,
+                    **early_route.call_kwargs(),
+                }
+                preflight_befores = _video_audio_mod.preflight_video_audio_workload(source_path, **preflight_kwargs)
     _require_video_runtime()
     detected_metadata = pre_metadata if pre_metadata is not None else get_ai_metadata(source_path)
+    # With no model named by the caller or the metadata, only a visible mark can still name it.
+    needs_visible_source = explicit_invisible and not named_source and not video_source_is_known(detected_metadata)
     audio_status: VideoAudioStatus | None = None
     audio_processed_streams: tuple[int, ...] = ()
     audio_verification_scope: tuple[str, ...] = ()
@@ -1722,6 +1910,7 @@ def remove_video_all(
         invisible_applied = False
         can_fuse = (
             explicit_invisible
+            and not needs_visible_source
             and not trim_bumper
             and remove_video_visible is _ORIG_REMOVE_VIDEO_VISIBLE
             and remove_video_invisible is _ORIG_REMOVE_VIDEO_INVISIBLE
@@ -1754,6 +1943,7 @@ def remove_video_all(
                 temporal_stabilize=temporal_stabilize,
                 detected_metadata=detected_metadata,
                 visible_mark=vis_mark,
+                source_vendor=source_vendor,
                 runtime=_invisible_runtime,
             )
             if require_gpu and resolved_invisible_profile == "synthid":
@@ -1915,7 +2105,11 @@ def remove_video_all(
             visible_result = remove_video_visible(source_path, visible_output, **vis_kwargs)
             current_source = visible_result.output or source_path
             detected_vis_mark = visible_result.mark if visible_result.output is not None else None
-            run_invisible_now = explicit_invisible
+            run_invisible_now = explicit_invisible and (
+                not needs_visible_source or video_source_is_known(detected_metadata, detected_vis_mark)
+            )
+            if explicit_invisible and not run_invisible_now:
+                log.warning("%s", UnknownVideoSourceError(source_path))
             if (
                 auto_invisible
                 and video_has_invisible_provenance(detected_metadata, detected_vis_mark)
@@ -1947,6 +2141,7 @@ def remove_video_all(
                     temporal_stabilize=temporal_stabilize,
                     detected_metadata=detected_metadata,
                     visible_mark=detected_vis_mark,
+                    source_vendor=source_vendor,
                     runtime=_invisible_runtime,
                 )
                 if require_gpu and resolved_invisible_profile == "synthid":
@@ -1982,6 +2177,9 @@ def remove_video_all(
                 )
                 remaining_metadata = invisible_result.remaining_metadata
                 invisible_applied = True
+            elif visible_result.output is None and not detected_metadata:
+                shutil.copyfile(source_path, stage_target)
+                remaining_metadata = {}
             elif visible_result.output is None:
                 metadata_result = remove_video_metadata(
                     source_path,
@@ -1989,6 +2187,9 @@ def remove_video_all(
                     _detected_metadata=detected_metadata,
                 )
                 remaining_metadata = metadata_result.remaining
+                if remaining_metadata:
+                    # Nothing was staged, so the pipeline has no file to carry on with.
+                    raise _surviving_metadata_error(remaining_metadata)
             else:
                 if visible_result.output != stage_target:
                     shutil.move(str(visible_result.output), str(stage_target))
@@ -2029,6 +2230,7 @@ def remove_video_all(
             has_audio = streams is not None and any(s.get("codec_type") == "audio" for s in streams)
             published_by_audio = False
             wm_state: Literal["unverified", "not_detected", "detected"] = "unverified"
+            audio_route = _AudioRoute(audio_vendor, True, audio_allow_unverified)
             if streams is not None and has_audio:
                 reusable_befores = _reuse_preflight_audio_reports(
                     source_path,
@@ -2036,56 +2238,41 @@ def remove_video_all(
                     preflight_befores,
                     streams,
                 )
-                effective_audio_vendor: AudioVendor | None = audio_vendor
-                vis_primary = visible_result.mark if visible_result.output is not None else None
-                vis_marks_all = getattr(visible_result, "marks", ()) if visible_result.output is not None else ()
-                meta_audio_vendor = audio_metadata_vendor(detected_metadata)
-                is_google_synthid_video = (
-                    "veo" in vis_marks_all
-                    or video_invisible_target_cohort(detected_metadata, vis_primary) == "synthid"
-                    or (
-                        invisible_applied
-                        and resolved_invisible_profile in {"synthid", "wan21-synthid"}
-                        and (
-                            invisible_profile != "auto"
-                            or (
-                                vis_primary not in _NON_GOOGLE_GENERATOR_MARKS
-                                and meta_audio_vendor in {None, "google_synthid"}
-                                and not _is_bytedance_video_provenance(detected_metadata, vis_primary)
-                            )
-                        )
+                vis_marks = tuple(
+                    dict.fromkeys(
+                        mark
+                        for mark in (visible_result.mark, *getattr(visible_result, "marks", ()))
+                        if visible_result.output is not None
                     )
                 )
-                if (
-                    explicit_audio_vendor is None
-                    and audio_method == "auto"
-                    and is_google_synthid_video
-                    and _streams_support_dac_scrub(streams, audio_streams)
-                ):
-                    effective_audio_vendor = "google"
+                audio_route = _resolve_audio_route(
+                    _has_google_synthid_audio(
+                        detected_metadata,
+                        vis_marks,
+                        synthid_profile_applied=invisible_applied
+                        and resolved_invisible_profile in _SYNTHID_VIDEO_PROFILES,
+                        explicit_profile=invisible_profile != "auto",
+                    ),
+                    detected_metadata,
+                    src_streams if src_streams is not None else streams,
+                    **audio_route_kwargs,
+                )
                 skip_inferred_non_synthid = (
                     inferred_audio_invisible
-                    and effective_audio_vendor is None
-                    and meta_audio_vendor not in CERTIFIED_AUTO_AUDIO_VENDORS
+                    and audio_route.vendor is None
+                    and audio_metadata_vendor(detected_metadata) not in CERTIFIED_AUTO_AUDIO_VENDORS
                 )
                 if not skip_inferred_non_synthid:
-                    eff_verify = (
-                        False
-                        if (auto_audio_invisible and effective_audio_vendor == "google" and audio_scheme == "auto")
-                        else audio_verify
-                    )
                     audio_call_kwargs: dict[str, Any] = {
                         "force": audio_force,
-                        "verify": eff_verify,
                         "method": audio_method,
                         "bandwidth_kbps": audio_bandwidth_kbps,
                         "scheme": audio_scheme,
                         "vocoder_device": eff_audio_vocoder_device,
-                        "allow_unverified": audio_allow_unverified or not eff_verify,
                         "allow_positive": audio_allow_positive,
                         "allow_quality_override": audio_allow_quality_override,
-                        "vendor": effective_audio_vendor,
                         "streams": audio_streams,
+                        **audio_route.call_kwargs(),
                         "_befores": reusable_befores,
                         "_metadata_markers": detected_metadata,
                     }
@@ -2105,23 +2292,14 @@ def remove_video_all(
                     ) = _summarize_audio_multi_stream(audio_res)
                     if published_by_audio:
                         remaining_metadata = get_ai_metadata(staged_final)
-                        audio_status = VideoAudioStatus(stream_action="processed", watermark_status=wm_state)
+                        audio_status = audio_route.status("processed", wm_state)
             if not published_by_audio:
-                if stage_target != source_path:
-                    shutil.move(str(stage_target), str(staged_final))
-                else:
-                    shutil.copyfile(stage_target, staged_final)
+                shutil.move(str(stage_target), str(staged_final))
                 if streams is not None:
-                    audio_status = VideoAudioStatus(
-                        stream_action="copied_if_present" if has_audio else "absent",
-                        watermark_status=wm_state,
-                    )
+                    audio_status = audio_route.status("copied_if_present" if has_audio else "absent", wm_state)
 
         if remaining_metadata:
-            raise RuntimeError(
-                f"{len(remaining_metadata)} AI metadata marker(s) survived the complete pipeline: "
-                f"{sorted(remaining_metadata)}"
-            )
+            raise _surviving_metadata_error(remaining_metadata)
     if low_memory:
         release_models()
 
@@ -2173,7 +2351,7 @@ def remove_video_batch(
     audio_bandwidth_kbps: float = 24.0,
     audio_vocoder_device: AudioDevice = "auto",
     audio_force: bool = False,
-    audio_verify: bool = True,
+    audio_verify: bool | None = None,
     audio_allow_unverified: bool = False,
     audio_allow_positive: bool = False,
     audio_allow_quality_override: bool = False,
@@ -2181,6 +2359,8 @@ def remove_video_batch(
     audio_streams: Sequence[int] | None = None,
     trim_bumper: bool | Literal["auto"] = False,
     low_memory: bool = False,
+    source_vendor: str | None = None,
+    allow_unknown_source: bool = False,
 ) -> VideoBatchResult:
     """Process every supported video in one directory.
 
@@ -2226,7 +2406,9 @@ def remove_video_batch(
         include_invisible=include_invisible,
     )
     explicit_batch_vendor = normalize_audio_vendor(audio_vendor)
-    eff_batch_audio_invisible = bool(resolved_batch_audio_invisible) or explicit_batch_vendor is not None
+    eff_batch_audio_invisible = include_audio_invisible is not False and (
+        bool(resolved_batch_audio_invisible) or explicit_batch_vendor is not None
+    )
     if include_invisible and mode != "all":
         raise ValueError("The invisible video stage is available only in all mode")
     if eff_batch_audio_invisible and mode != "all":
@@ -2237,7 +2419,7 @@ def remove_video_batch(
         _audio_mod.validate_audio_arguments(
             method=audio_method,
             scheme=audio_scheme,
-            verify=audio_verify,
+            verify=audio_verify is not False,
             force=audio_force,
             bandwidth_kbps=audio_bandwidth_kbps,
             vocoder_device=audio_vocoder_device,
@@ -2333,6 +2515,8 @@ def remove_video_batch(
                     audio_streams=audio_streams,
                     trim_bumper=trim_bumper,
                     low_memory=low_memory,
+                    source_vendor=source_vendor,
+                    allow_unknown_source=allow_unknown_source,
                     _invisible_runtime=selected_runtime,
                     _runtime_getter=lazy_getter,
                 )
@@ -2478,12 +2662,18 @@ def remove_video_invisible(
     encoder: str = "software",
     include_audio_invisible: bool | Literal["auto"] = "auto",
     audio_vendor: AudioVendor | None = None,
+    audio_streams: Sequence[int] | None = None,
     low_memory: bool = False,
+    source_vendor: str | None = None,
+    allow_unknown_source: bool = False,
     _runtime: VideoVaeRuntime | VideoWanRuntime | None = None,
     _frame_stream: Iterable[Any] | None = None,
     _compute_metrics: bool = True,
 ) -> VideoInvisibleResult:
     """Regenerate video pixels through SynthID, Seedance, or CUDA Wan 2.1 profiles.
+
+    ``profile="auto"`` needs a named model: metadata, a visible mark, ``source_vendor``, or
+    ``allow_unknown_source``. Otherwise it raises :class:`UnknownVideoSourceError`.
 
     The function also strips source metadata during the transcode and, by default
     (``include_audio_invisible="auto"``), cleans Google SynthID or compatible
@@ -2531,7 +2721,15 @@ def remove_video_invisible(
             cached_pre_meta = get_ai_metadata(source_path)
         return cached_pre_meta
 
+    found_visible_mark: str | None = None
     if profile == "auto":
+        visible_mark: str | None = None
+        if not (
+            video_vendor_is_known(source_vendor) or allow_unknown_source or video_source_is_known(_source_metadata())
+        ):
+            visible_mark = found_visible_mark = _stable_visible_mark(source_path, _source_metadata())
+            if not video_source_is_known(_source_metadata(), visible_mark):
+                raise UnknownVideoSourceError(source_path)
         has_2d_overrides = _has_2d_vae_overrides(
             noise_std=noise_std,
             long_side=long_side,
@@ -2558,6 +2756,8 @@ def remove_video_invisible(
             model=model,
             temporal_stabilize=temporal_stabilize,
             detected_metadata=auto_meta,
+            visible_mark=visible_mark,
+            source_vendor=source_vendor,
             runtime=_runtime,
         )
     else:
@@ -2578,7 +2778,11 @@ def remove_video_invisible(
                 _runtime=cast("VideoVaeRuntime | None", _runtime),
                 **sub_extra,
             )
-            return replace(res_sd, experimental=True) if is_legacy_experimental else res_sd
+            if is_legacy_experimental:
+                from remove_ai_watermarks.video_seedance import SEEDANCE_EXPERIMENTAL_PROFILE
+
+                return replace(res_sd, profile=SEEDANCE_EXPERIMENTAL_PROFILE, experimental=True)
+            return res_sd
         if profile in WAN_PROFILES:
             res_wan = remove_video_wan(
                 source_path,
@@ -2637,7 +2841,7 @@ def remove_video_invisible(
 
     explicit_audio_vendor = normalize_audio_vendor(audio_vendor)
     auto_inv_audio = include_audio_invisible == "auto" and explicit_audio_vendor is None
-    want_inv_audio = bool(include_audio_invisible) or explicit_audio_vendor is not None
+    want_inv_audio = include_audio_invisible is not False
     used_audio_models = False
     try:
         if not want_inv_audio:
@@ -2664,25 +2868,38 @@ def remove_video_invisible(
 
         final_output_path = _video_output(source_path, clean_output, operation="video invisible removal")
         pre_meta = _source_metadata()
-        effective_audio_vendor: AudioVendor | None = audio_vendor
-        is_synthid_profile = (
-            profile in {"synthid", "wan21-synthid"} or video_invisible_target_cohort(pre_meta, None) == "synthid"
+        _video_audio_mod.resolve_selected_ordinals(
+            audio_streams, sum(s.get("codec_type") == "audio" for s in src_streams)
         )
-        if explicit_audio_vendor is None and is_synthid_profile and _streams_support_dac_scrub(src_streams):
-            effective_audio_vendor = "google"
+        route = _resolve_audio_route(
+            _has_google_synthid_audio(
+                pre_meta,
+                (found_visible_mark,) if found_visible_mark is not None else (),
+                synthid_profile_applied=profile in _SYNTHID_VIDEO_PROFILES,
+                explicit_profile=requested_profile != "auto",
+            ),
+            pre_meta,
+            src_streams,
+            audio_vendor=audio_vendor,
+            selected_ordinals=audio_streams,
+            auto=auto_inv_audio,
+        )
         if (
             auto_inv_audio
-            and effective_audio_vendor is None
+            and route.vendor is None
             and audio_metadata_vendor(pre_meta) not in CERTIFIED_AUTO_AUDIO_VENDORS
         ):
-            return _run_visual_stage(clean_output)
+            vis_only = _run_visual_stage(clean_output)
+            return (
+                replace(vis_only, audio_status=route.status("copied_if_present", "unverified"))
+                if route.caveats
+                else vis_only
+            )
         inv_vocoder_device: AudioDevice = "cpu" if device == "cpu" else "auto"
-        inv_verify = not (auto_inv_audio and effective_audio_vendor == "google")
         preflight_kwargs: dict[str, Any] = {
-            "verify": inv_verify,
-            "allow_unverified": not inv_verify,
+            **route.call_kwargs(),
             "vocoder_device": inv_vocoder_device,
-            "vendor": effective_audio_vendor,
+            "streams": audio_streams,
             "_metadata_markers": pre_meta,
         }
         if accepts_kwarg(_video_audio_mod.preflight_video_audio_workload, "_container_streams"):
@@ -2711,10 +2928,9 @@ def remove_video_invisible(
                 else None
             )
             inv_audio_kwargs: dict[str, Any] = {
-                "verify": inv_verify,
-                "allow_unverified": not inv_verify,
+                **route.call_kwargs(),
                 "vocoder_device": inv_vocoder_device,
-                "vendor": effective_audio_vendor,
+                "streams": audio_streams,
                 "_befores": reusable_befores,
                 "_metadata_markers": pre_meta,
             }
@@ -2729,10 +2945,10 @@ def remove_video_invisible(
             )
             scope, quality_passed, wm_state, published, processed_ordinals = _summarize_audio_multi_stream(audio_res)
             if published:
-                audio_status = VideoAudioStatus(stream_action="processed", watermark_status=wm_state)
+                audio_status = route.status("processed", wm_state)
             else:
                 shutil.move(str(visual_stage), str(staged_final))
-                audio_status = VideoAudioStatus(stream_action="copied_if_present", watermark_status=wm_state)
+                audio_status = route.status("copied_if_present", wm_state)
             remaining_meta = get_ai_metadata(staged_final)
         return replace(
             vis_res,

@@ -298,3 +298,77 @@ def test_probe_markers_still_match_what_the_cli_prints(tmp_path: Path, monkeypat
     assert any(marker in no_pixels.output for marker in probe._NO_PIXELS_MARKERS), (
         "no marker the probe looks for appears in what the CLI prints"
     )
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the sandbox shims are POSIX shell scripts")
+def test_sandbox_agent_sees_no_host_secret_or_real_installer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _eval_module()
+    for name in ("HF_TOKEN", "GITHUB_TOKEN", "OPENAI_API_KEY"):
+        monkeypatch.setenv(name, "host-secret")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "login")
+    monkeypatch.setenv("HOME", "/host/home")
+    paths = module.build_sandbox(_cases()[0], tmp_path)
+    launched: dict[str, Any] = {}
+
+    def run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        launched.update(command=command, env=kwargs["env"])
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    monkeypatch.setattr(module.subprocess, "run", run)
+    monkeypatch.setattr(module.shutil, "which", lambda name: f"/opt/{name}")
+    module.run_agent(_cases()[0], paths, "haiku", 1.0)
+    monkeypatch.undo()
+
+    env = launched["env"]
+    assert "host-secret" not in env.values()
+    assert env["HOME"] == str(paths["home"])
+    assert env["PATH"].split(os.pathsep)[0] == str(paths["bin"])
+    command = launched["command"]
+    assert command[command.index("--setting-sources") + 1] == "project"
+    assert "--strict-mcp-config" in command
+
+    for installer in ("pip", "pip3", "uv", "uvx", "pipx", "brew"):
+        result = subprocess.run([installer, "install", "x"], env=env, check=False, capture_output=True)  # noqa: S603
+        assert result.returncode == 1
+    assert len(paths["installs"].read_text(encoding="utf-8").splitlines()) == 6
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="sandbox-exec is macOS only")
+def test_sandbox_confines_absolute_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _eval_module()
+    home, outside = tmp_path / "home-dir", tmp_path / "outside"
+    home.mkdir()
+    outside.mkdir()
+    secret = home / "secret"
+    secret.write_text("private", encoding="utf-8")
+    monkeypatch.setattr(module.Path, "home", lambda: home)
+    root = tmp_path / "sandbox"
+    root.mkdir()
+    prefix = module.confinement(module.build_sandbox(_cases()[0], root), [])
+
+    def run(script: str) -> int:
+        return subprocess.run([*prefix, "/bin/sh", "-c", script], check=False, capture_output=True).returncode  # noqa: S603
+
+    assert run(f"cat '{root}/my_image.png' > '{root}/copy.png'") == 0
+    assert run(f"cat '{secret}'") != 0
+    assert run(f"echo x > '{outside}/file'") != 0
+    assert list(outside.iterdir()) == []
+
+
+def test_sandbox_agent_needs_an_explicit_login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    module = _eval_module()
+    for name in module._AUTH_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
+        module.agent_env(module.build_sandbox(_cases()[0], tmp_path))
+
+
+def test_every_scenario_reports_the_probe_floor(tmp_path: Path) -> None:
+    """A scripted version below the floor makes every run start with upgrade advice."""
+    module = _eval_module()
+    floor = ".".join(str(part) for part in _probe_module().MIN_CLI_VERSION)
+    for case in _cases():
+        root = tmp_path / case["id"]
+        root.mkdir()
+        scenario = json.loads(module.build_sandbox(case, root)["scenario"].read_text(encoding="utf-8"))
+        assert scenario["--version"]["stdout"].endswith(f"version {floor}")

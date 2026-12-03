@@ -27,7 +27,9 @@ outputs fall below its 0.9 threshold, while matching B at 0.996 or above.
 CRF 23 removes the matched A verdict on the gradient but preserves it on
 this Sora carrier. These two fixed carriers support this scoped observation;
 they do not establish complete erasure of every trace of A or a universal
-double-embedding rule. AudioSeal was not rerun in this correction.
+double-embedding rule. AudioSeal was not rerun in this correction. Its columns
+below come from a separate 2026-12-02 rerun that decodes each saved WAV, because
+the original values were measured on in-memory samples before PCM16 encoding.
 
 The run used the same pinned checkpoint, Torch 2.14.0, ffmpeg 9.0.1, and
 two CPU threads as the corrected [temporal study](videoseal-temporal-evaluation.md#corrected-artifact-measurements-2026-09-08).
@@ -57,12 +59,13 @@ generator at seed 8. Everything local; artifacts under `.local-eval/`.
 | marked A | 1.000 | 0.44 | 1.000 | 0.47 | 1.000 | 0.47 |
 | removed | 0.50 (presence 0.28) | 0.44 | 0.57 | 0.48 | 1.000 | 0.47 |
 | forged B on clean | 0.44 | 1.000 | 0.47 | 1.000 | 0.47 | 1.000 |
-| **forged B on marked A** | **0.44** | **1.000** | **0.47** | **1.000** | **0.48** | **0.99** |
+| **forged B on marked A** | **0.50** | **0.938** | **0.47** | **1.000** | **0.48** | **0.99** |
 | forged B on removed | 0.56 | 0.875 | 0.47 | 1.000 | 0.47 | 1.00 |
 
-Embedding B over marked A reads as pure B: the original message decays to
+Embedding B over marked A reads as B: the original message decays to
 coin-flip accuracy under both schemes, on synthetic and real content alike.
-There is no mutual interference and no residue of A. With an unkeyed, openly
+Interference is limited to one wrong AudioSeal bit out of 16, and A does not
+decode. With an unkeyed, openly
 published embedder this is the expected outcome - and now it is a measurement,
 not an assumption. The forensic consequence: payload attribution without key
 control is meaningless against an attacker who can run the same open embedder;
@@ -105,7 +108,10 @@ Study script
 `sha256:3985522c862ac44a0c7ef8aa02946a11701439a94d67f5867f00819f638c032b`,
 case rows
 `sha256:03d446c08a5daed623a4be2980e097bb8bbc0cd7a6d3ab3f931d25aa58570a16`.
-Oracles and checkpoints are pinned as in the kernel document.
+Oracles and checkpoints are pinned as in the kernel document. The AudioSeal rerun
+used study script
+`sha256:edc611063eeee8b03a10e27ad47ca170742722f7b5241865b1fa1361c29e8d3d`,
+AudioSeal 0.2.1 and Torch 2.15.0.
 
 ## Follow-ups
 

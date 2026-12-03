@@ -654,6 +654,7 @@ class TestPhase4HdrAndContainerScrub:
                 src,
                 out,
                 include_invisible=True,
+                allow_unknown_source=True,
                 include_audio_invisible=True,
             )
             assert res.invisible_removed is True

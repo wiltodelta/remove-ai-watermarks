@@ -7,7 +7,7 @@ watermarks, the watermark attack literature, visible AI labels, metadata and
 provenance standards, video and audio, AI image classifiers, law and regulation,
 and fill or regeneration models with competing tools. Claims were checked
 against primary sources (specifications, vendor documentation, legal texts,
-arXiv pages); live captures from the maintainer's accounts settled several
+arXiv pages); live captures settled several
 questions directly.
 
 This page is an index. Each finding lives in its canonical page.
@@ -122,7 +122,7 @@ discarding the measured results.
   on both its metadata-free control and 43.04 dB VideoSeal-overlaid image;
   a visible-clean, metadata-free Google control and its 42.86 dB VideoSeal
   overlay also remained `detected` under direct SynthID-tool checks. The Google
-  control and candidate positives came from different approved account slots,
+  control and candidate positives came from different approved slots,
   so this remains a one-carrier coexistence result
   ([removal research](synthid-removal-research.md#production-synthid-overmark-probe-2026-09-27-local)).
   Z-Image-Turbo was measured on 2026-09-29. It is not a global replacement:
@@ -213,7 +213,7 @@ discarding the measured results.
   Magic Eraser mask remains unmeasured: its automatic selection expanded to a
   large region, so the small removal used `Help me edit` instead. One source and
   one export per operation cannot establish representative or repeatable behavior.
-  Follow-up checks across two additional accounts left recoloring and the
+  Follow-up checks across two additional sessions left recoloring and the
   synthetic tiny Magic Eraser control inconclusive; small removal returned one
   negative and one inconclusive reply. The quota refusal, synthetic capture,
   pixel comparison, mode caveat, and hash-bound outcomes are recorded in

@@ -17,9 +17,12 @@ from remove_ai_watermarks._text_mark_engine import (
     TextMarkScan,
     best_detection,
     glyph_detail_ncc,
+    iter_match_peaks,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from numpy.typing import NDArray
 
 
@@ -97,8 +100,14 @@ class GlyphTextMarkEngine(TextMarkEngine):
         response: NDArray[Any] | None = None,
         max_x_frac: float,
         max_y_frac: float,
+        accept: Callable[[NDArray[Any], NDArray[Any]], bool] | None = None,
     ) -> tuple[float, tuple[int, int, int, int] | None]:
-        """Find the strongest template match within the corner anchor window."""
+        """Find the strongest template match within the corner anchor window.
+
+        ``accept(patch, silhouette)`` is a per-candidate gate: the strongest accepted
+        match wins, so a rejected decoy cannot hide a valid mark. When nothing passes,
+        the strongest raw match is returned for the caller's own verdict.
+        """
         resp = self._detect_response(image, loc) if response is None else response
         silhouette = self._glyph_silhouette()
         if resp is None or silhouette is None:
@@ -110,6 +119,9 @@ class GlyphTextMarkEngine(TextMarkEngine):
         corner = cfg.corner
         best_score = 0.0
         best_box: tuple[int, int, int, int] | None = None
+        floor = cfg.detect_ncc_threshold * min(1.0, cfg.provenance_ncc_factor)
+        accepted_score = 0.0
+        accepted_box: tuple[int, int, int, int] | None = None
         for scale in cfg.ladder:
             glyph_w = max(cfg.min_gw, int(cfg.alpha_width_frac * base * scale))
             glyph_h = max(4, int(cfg.alpha_height_frac * base * scale))
@@ -131,7 +143,7 @@ class GlyphTextMarkEngine(TextMarkEngine):
                 max_y = min(scores_h - 1, max(0, round(max_y_frac * anchor_base - loc.y)))
             if min_x > max_x or min_y > max_y:
                 continue
-            template = cv2.resize(silhouette, (glyph_w, glyph_h), interpolation=cv2.INTER_AREA)
+            plain = template = cv2.resize(silhouette, (glyph_w, glyph_h), interpolation=cv2.INTER_AREA)
             if cfg.template_blur > 0 and cfg.detect_frontend != "binary":
                 k = max(3, round(cfg.template_blur * glyph_h) | 1)
                 template = cv2.GaussianBlur(template, (k, k), 0)
@@ -142,7 +154,17 @@ class GlyphTextMarkEngine(TextMarkEngine):
                 x, y = min_x + int(point[0]), min_y + int(point[1])
                 best_score = float(score)
                 best_box = (x, y, x + glyph_w - 1, y + glyph_h - 1)
-        return best_score, best_box
+            if accept is None or score < floor:
+                continue
+            for peak, peak_x, peak_y in iter_match_peaks(scores, glyph_w, glyph_h, floor=floor):
+                if peak <= accepted_score:
+                    break
+                x, y = min_x + peak_x, min_y + peak_y
+                if accept(resp[y : y + glyph_h, x : x + glyph_w], plain):
+                    accepted_score = peak
+                    accepted_box = (x, y, x + glyph_w - 1, y + glyph_h - 1)
+                    break
+        return (best_score, best_box) if accepted_box is None else (accepted_score, accepted_box)
 
 
 class BottomRightGlyphTextMarkEngine(GlyphTextMarkEngine, BottomRightAnchoredEngine):
@@ -202,9 +224,11 @@ def _box_footprint(
         image.shape[:2],
         [
             (
-                max(0, loc.x + x0 - extra_left),
-                max(0, loc.y + y0 - pad_y),
-                x1 - x0 + 1 + extra_left + extra_right + pad_y,
+                # Signed origin: boxes_to_mask clips each edge on its own, so a pad cut
+                # off at the frame border does not move the opposite edge.
+                loc.x + x0 - extra_left,
+                loc.y + y0 - pad_y,
+                x1 - x0 + 1 + extra_left + extra_right,
                 y1 - y0 + 1 + 2 * pad_y,
             )
         ],
@@ -291,7 +315,11 @@ class CornerAnchoredBoxTextMarkEngine(BoxTextMarkEngine):
             response=response,
             max_x_frac=self._ANCHOR_MAX_X,
             max_y_frac=self._ANCHOR_MAX_Y,
+            accept=self._detail_ok if self._MIN_GLYPH_DETAIL_NCC > 0.0 else None,
         )
+
+    def _detail_ok(self, patch: NDArray[Any], template: NDArray[Any]) -> bool:
+        return glyph_detail_ncc(patch, template) >= self._MIN_GLYPH_DETAIL_NCC
 
     def _scan(self, image: NDArray[Any] | None) -> TextMarkScan:
         scan = super()._scan(image)
@@ -305,7 +333,7 @@ class CornerAnchoredBoxTextMarkEngine(BoxTextMarkEngine):
         detail_ok = False
         if patch is not None and silhouette is not None:
             template = cv2.resize(silhouette, (patch.shape[1], patch.shape[0]), interpolation=cv2.INTER_AREA)
-            detail_ok = glyph_detail_ncc(patch, template) >= self._MIN_GLYPH_DETAIL_NCC
+            detail_ok = self._detail_ok(patch, template)
         return _CornerTextMarkScan(
             loc=scan.loc,
             box=scan.box,

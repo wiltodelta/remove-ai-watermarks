@@ -161,14 +161,14 @@ variation selector, the detector can retry without the registered selector.
 The retry still requires the complete frame and matching CRC. The cleaner
 removes those confirmed frame bytes before classifying the remaining selector.
 
-### Unicode Tags (`U+E0000`..`U+E007F`), Private Use Area, and zero-width steganography
+### Unicode Tags (`U+E0000`..`U+E007F`), citation-delimiter, and zero-width steganography
 
 - **Unicode Tags (`U+E0000`..`U+E007F`)**: Map printable ASCII characters
   `0x20..0x7E` to `U+E0020..U+E007E` (`cp = 0xE0000 + ascii_byte`), optionally
   framed by `U+E0001` (`LANGUAGE TAG`) and `U+E007F` (`CANCEL TAG`). Used by
   hidden-prompt and provenance injectors because tag characters are invisible
   in browsers and editors.
-- **Zero-width, deprecated format, filler, and PUA steganography**:
+- **Zero-width, deprecated format, filler, and citation-delimiter steganography**:
   Binary or hex payloads encoded via runs or combinations of `U+200B` (`ZERO WIDTH SPACE`),
   `U+200C` (`ZERO WIDTH NON-JOINER`), `U+200D` (`ZERO WIDTH JOINER`), `U+2060`
   (`WORD JOINER`), `U+2061`..`U+2064` (invisible math operators), `U+00AD` (`SOFT HYPHEN`),
@@ -178,9 +178,10 @@ removes those confirmed frame bytes before classifying the remaining selector.
   and vowel separator), `U+200E..U+200F` / `U+202A..U+202E` / `U+2066..U+2069`
   (bidirectional controls), `U+206A..U+206F` (deprecated format controls used as
   hex nibbles by `jaceddd/text_watermark`), `U+FFF9..U+FFFB` (interlinear
-  annotation controls), mid-text `U+FEFF`, and Unicode Private Use Area markers
-  (`U+E000..U+F8FF`, `U+F0000..U+FFFFD`, `U+100000..U+10FFFD`, including ChatGPT
-  citation delimiters `U+E200..U+E203`).
+  annotation controls), mid-text `U+FEFF`, and assistant citation delimiters
+  `U+E200..U+E20F` in prose. Other private-use codepoints, and these delimiters
+  inside code, are preserved as icon-font glyphs. A leading `U+FEFF` is preserved as
+  the encoding BOM unless it belongs to a decoded payload.
   For `U+034F`, preserve the canonical mark order barrier when its adjoining
   combining runs demonstrate the effect. This covers the Hebrew and double
   diacritic patterns described in the
@@ -588,7 +589,7 @@ repositories across four domains:
    - Both enforce **forward-bounded subdivision flag validation**: `U+1F3F4` followed by `2..6` alphanumeric tag characters (`0xE0030..0xE0039`, `0xE0061..0xE007A`) terminated by `U+E007F`, preventing an attacker from smuggling arbitrary tag payloads after a valid flag's cancel tag. The library now checks CLDR validity for the enclosed subdivision or numeric region code.
 
 4. **`pixelstrunk/watermark-cleaner` (`python/watermark_cleaner/layers/`, `rules/*.json`) & `BitJacker/no-watermark` (`crates/nowm-core/src/homoglyph.rs`)**:
-   - `pixelstrunk/watermark-cleaner` decodes invisible HTML entities (`&ZeroWidthSpace;`, `&zwnj;`, `&zwj;`, `&shy;`, `&#8203;`, `&#x200B;`) before character scrubbing, strips ChatGPT PUA citation blocks (`\ue200cite\ue202turn0search0\ue201`), Gemini `[cite_start]`/`[span_0](start_span)` markers, and Grok `grok_render_citation_card_json`, and preserves typographic NBSP (`00A0, 202F, 2007, 2009`) next to digits or French guillemets (`« » : ; ! ?`).
+   - `pixelstrunk/watermark-cleaner` decodes invisible HTML entities (`&ZeroWidthSpace;`, `&zwnj;`, `&zwj;`, `&shy;`, `&#8203;`, `&#x200B;`) before character scrubbing, strips ChatGPT PUA citation blocks (`\ue200cite\ue202turn0search0\ue201`), Gemini `[cite_start]`/`[span_0](start_span)` markers, and Grok `grok_render_citation_card_json`, and preserves typographic NBSP (`00A0, 202F, 2007, 2009`) next to digits or French guillemets (`« » : ; ! ?`). Ideographic spaces beside East Asian text, em/en indentation, and typographic spaces beside punctuation are also preserved, unless the document shows word-separator substitution or three or more kinds of punctuation space.
    - `BitJacker/no-watermark` treats invisible characters inside a word token as **transparent** during mixed-script homoglyph detection so `passw\u200b\u043erd` is caught and normalized to `password`. We adopted all four mechanisms in `_preprocess_unlocked_prose_segments`.
 
 5. **Minimal regex/JS cleaners (`amanghuman/remove-ai-watermark`, `aabrole/content-cleanup-kit`, `revienta32/chatgpt-watermark-c2pa-remover`, `sageuntethered/chatgpt-watermark-remover`, `LeonardSEO/chatgpt-watermark-remover`, `e3xler/anti-ai-writer`, `zenzired/UnicodeWatermarkCleaner`)**:

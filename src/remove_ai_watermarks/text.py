@@ -225,6 +225,11 @@ _EXOTIC_SPACE_CPS: frozenset[int] = frozenset(
     }
 )
 
+# En/em quads and spaces and the ideographic space indent ordinary paragraphs.
+_INDENT_SPACES = "\u2000\u2001\u2002\u2003\u3000"
+# The Innamark separator U+2004 and the rare U+1680/U+2005 are not exempt beside punctuation.
+_PUNCTUATION_SPACES = "\u2000\u2001\u2002\u2003\u2006\u2007\u2008\u2009\u200a\u202f\u205f\u3000"
+
 _INVISIBLE_NAMED_ENTITIES: dict[str, str] = {
     "zerowidthspace": "\u200b",
     "zwnj": "\u200c",
@@ -248,6 +253,7 @@ _ASSISTANT_CITATION_RE = re.compile(
     r"|\[span_\d+\](?:\((?:start|end)_span\))?"
     r"|\bgrok_render_citation_card_json\b(?:=\{[^}\n]*\})?"
 )
+_ASSISTANT_CITATION_CP_RE = re.compile(r"[\ue200-\ue20f]")
 _PLAIN_CHATGPT_CITATION = (
     r"\bcite(?:turn\d+(?:search|news|view|image|file|fetch|forecast|sports|finance|academia|product|map)\d+)+\b"
 )
@@ -409,15 +415,22 @@ _C2PA_ASCII_ARMOR_SINGLE_LINE_RE = re.compile(
     re.MULTILINE,
 )
 _HTML_HEAD_RE = re.compile(r"<head\b[^>]*>(?P<head>.*?)</head\s*>", re.IGNORECASE | re.DOTALL)
+# Skip earlier attributes with their quoted values whole, so ``data-type`` or
+# quoted text cannot stand in for the attribute that must follow a boundary.
+_HTML_ATTRIBUTE_PREFIX = r"(?:[^>\"']|\"[^\"]*\"|'[^']*')*?(?<=[\s\"'/])"
 _HTML_C2PA_SCRIPT_RE = re.compile(
-    r"[ \t]*<script\b[^>]*\btype\s*=\s*['\"]application/c2pa['\"][^>]*>(?P<payload>.*?)</script\s*>[ \t]*\r?\n?",
+    rf"[ \t]*<script\b{_HTML_ATTRIBUTE_PREFIX}type\s*=\s*['\"]application/c2pa['\"][^>]*>"
+    r"(?P<payload>.*?)</script\s*>[ \t]*\r?\n?",
     re.IGNORECASE | re.DOTALL,
 )
 _HTML_C2PA_LINK_RE = re.compile(
-    r"[ \t]*<link\b[^>]*\brel\s*=\s*['\"]c2pa-manifest['\"][^>]*>[ \t]*\r?\n?",
+    rf"[ \t]*<link\b{_HTML_ATTRIBUTE_PREFIX}rel\s*=\s*['\"]c2pa-manifest['\"][^>]*>[ \t]*\r?\n?",
     re.IGNORECASE | re.DOTALL,
 )
-_HTML_HREF_RE = re.compile(r"\bhref\s*=\s*['\"](?P<href>[^'\"]+)['\"]", re.IGNORECASE)
+_HTML_HREF_RE = re.compile(
+    rf"<link\b{_HTML_ATTRIBUTE_PREFIX}href\s*=\s*['\"](?P<href>[^'\"]+)['\"]",
+    re.IGNORECASE,
+)
 
 _STATISTICAL_SAMPLING_CAVEAT = (
     "Token-level statistical LLM watermarks (Google SynthID-Text, Anthropic Claude Fable 5.1/5.2 "
@@ -1448,9 +1461,12 @@ def _is_explicit_virama_join(text: str, index: int) -> bool:
     return virama == "\u0d4d" and base in "\u0d23\u0d28\u0d30\u0d32\u0d33"
 
 
-def _is_pua_codepoint(cp: int) -> bool:
-    """Return whether ``cp`` is in a Unicode Private Use Area (e.g. ``U+E200..U+E203`` markers)."""
-    return 0xE000 <= cp <= 0xF8FF or 0xF0000 <= cp <= 0xFFFFD or 0x100000 <= cp <= 0x10FFFD
+def _is_assistant_citation_cp(cp: int) -> bool:
+    """Return whether ``cp`` is in the private-use range of assistant citation delimiters.
+
+    Other private-use codepoints are ordinary icon-font glyphs.
+    """
+    return 0xE200 <= cp <= 0xE20F
 
 
 def _is_reserved_ignorable_or_noncharacter(cp: int) -> bool:
@@ -1520,13 +1536,13 @@ def _subdivision_flag_tag_indices(text: str) -> frozenset[int]:
 
 
 def _is_invisible_or_stego_cp(cp: int) -> bool:
-    """Return whether codepoint ``cp`` is in an invisible, variation-selector, tag, or PUA range."""
+    """Return whether codepoint ``cp`` is in an invisible, variation-selector, tag, or citation-delimiter range."""
     return (
         cp in _ZERO_WIDTH_CODEPOINTS
         or 0xFE00 <= cp <= 0xFE0F
         or 0xE0000 <= cp <= 0xE007F
         or 0xE0100 <= cp <= 0xE01EF
-        or _is_pua_codepoint(cp)
+        or _is_assistant_citation_cp(cp)
         or _is_reserved_ignorable_or_noncharacter(cp)
     )
 
@@ -1589,34 +1605,77 @@ def _is_legitimate_typographic_nbsp(text: str, idx: int) -> bool:
     return left in ("«", "\u2039") or right in ("»", "\u203a", ":", ";", "!", "?")
 
 
+def _is_wide_char(ch: str) -> bool:
+    return unicodedata.east_asian_width(ch) in ("W", "F")
+
+
+def _is_indent_or_ideographic_space(text: str, idx: int) -> bool:
+    """Recognize em/en/ideographic indentation and ideographic spaces beside East Asian text."""
+    ch = text[idx]
+    if ch not in _INDENT_SPACES:
+        return False
+    left, right = idx - 1, idx + 1
+    while left >= 0 and text[left] == ch:
+        left -= 1
+    if left < 0 or text[left] in "\r\n":
+        return True
+    if ch != "\u3000":
+        return False
+    while right < len(text) and text[right] == ch:
+        right += 1
+    return _is_wide_char(text[left]) or (right < len(text) and _is_wide_char(text[right]))
+
+
+def _is_punctuation_space(text: str, idx: int) -> bool:
+    """Return whether a typographic space touches punctuation, a math operator, or a currency sign."""
+    if text[idx] not in _PUNCTUATION_SPACES:
+        return False
+    neighbors = text[max(0, idx - 1) : idx] + text[idx + 1 : idx + 2]
+    return any(unicodedata.category(ch)[0] in "PS" for ch in neighbors)
+
+
 def _normalize_exotic_spaces_in_prose(
-    text: str,
+    segments: list[tuple[str, bool]],
     *,
     force_innamark_clean: bool = False,
 ) -> tuple[str, int]:
-    """Normalize exotic Unicode ``Zs`` space-substitution watermarks to ASCII ``' '``."""
-    count = 0
-    out: list[str] = []
-    for idx, ch in enumerate(text):
-        cp = ord(ch)
-        if cp in _EXOTIC_SPACE_CPS:
-            if (
-                cp == 0x200A
-                and idx > 0
-                and idx + 1 < len(text)
-                and variation_selector_to_byte(text[idx - 1]) is not None
-                and variation_selector_to_byte(text[idx + 1]) is not None
-            ):
-                count += 1
-                continue
-            if not force_innamark_clean and _is_legitimate_typographic_nbsp(text, idx):
-                out.append(ch)
-            else:
-                out.append(" ")
-                count += 1
-        else:
-            out.append(ch)
-    return "".join(out), count
+    """Normalize exotic Unicode ``Zs`` space-substitution watermarks to ASCII ``' '``.
+
+    ``segments`` pairs each piece of the document with whether it is locked code.
+    Spaces beside punctuation stay only while nothing in the document looks like a
+    substitution channel: an exotic space standing in for a plain word separator,
+    or three or more kinds of punctuation space.
+    """
+    text = "".join(piece for piece, _ in segments)
+    candidates: list[int] = []
+    offset = 0
+    for piece, locked in segments:
+        if not locked:
+            candidates.extend(offset + i for i, ch in enumerate(piece) if ord(ch) in _EXOTIC_SPACE_CPS)
+        offset += len(piece)
+
+    to_normalize: list[int] = []
+    punctuation: list[int] = []
+    for idx in candidates:
+        if not force_innamark_clean and (
+            _is_legitimate_typographic_nbsp(text, idx) or _is_indent_or_ideographic_space(text, idx)
+        ):
+            continue
+        (punctuation if _is_punctuation_space(text, idx) else to_normalize).append(idx)
+    if force_innamark_clean or to_normalize or len({text[idx] for idx in punctuation}) >= 3:
+        to_normalize += punctuation
+
+    out = list(text)
+    for idx in to_normalize:
+        between_selectors = (
+            text[idx] == "\u200a"
+            and idx > 0
+            and idx + 1 < len(text)
+            and variation_selector_to_byte(text[idx - 1]) is not None
+            and variation_selector_to_byte(text[idx + 1]) is not None
+        )
+        out[idx] = "" if between_selectors else " "
+    return "".join(out), len(to_normalize)
 
 
 def _is_transparent_in_word(ch: str) -> bool:
@@ -1785,7 +1844,7 @@ def _extract_and_strip_stego_codepoints(
     *,
     preserve_contextual_controls: bool = True,
 ) -> tuple[str, str | None, int, int, int]:
-    """Strip Unicode Tags, PUA markers, and steganographic zero-width/VS codepoints.
+    """Strip Unicode Tags, prose citation delimiters, and steganographic zero-width/VS codepoints.
 
     Preserves registered emoji presentation, standardized Unicode VS1 through VS16 and
     ideographic variation pairs, valid
@@ -1808,13 +1867,22 @@ def _extract_and_strip_stego_codepoints(
             contextual_indices.update((match.start(), match.end() - 1))
     anomalous_zw_count = 0
     removed_count = tag_codepoint_count
+    code_citation_indices: set[int] = set()
+    if _ASSISTANT_CITATION_CP_RE.search(text) is not None:
+        offset = 0
+        for span in split_protected_text_spans(text):
+            if span.kind in _CODE_LOCKED_KINDS:
+                code_citation_indices.update(range(offset, offset + len(span.text)))
+            offset += len(span.text)
     out: list[str] = []
     n = len(text)
 
     for idx, ch in enumerate(text):
         cp = ord(ch)
 
-        if _is_pua_codepoint(cp) or _is_reserved_ignorable_or_noncharacter(cp):
+        if (
+            _is_assistant_citation_cp(cp) and idx not in code_citation_indices
+        ) or _is_reserved_ignorable_or_noncharacter(cp):
             anomalous_zw_count += 1
             removed_count += 1
             continue
@@ -1912,16 +1980,8 @@ def _platform_from_c2pa_info(c2pa_info: dict[str, Any]) -> str | None:
     return None
 
 
-def _preprocess_unlocked_prose_segments(
-    text: str,
-    *,
-    force_innamark_clean: bool = False,
-) -> tuple[str, int, int, int, int]:
-    """Decode invisible entities, strip citations, and normalize homoglyphs/spaces outside code spans."""
-    if not text:
-        return text, 0, 0, 0, 0
-
-    code_locked_kinds = {
+_CODE_LOCKED_KINDS: frozenset[str] = frozenset(
+    {
         "fenced_code",
         "inline_code",
         "math_block",
@@ -1931,28 +1991,38 @@ def _preprocess_unlocked_prose_segments(
         "url",
         "path",
     }
+)
+
+
+def _preprocess_unlocked_prose_segments(
+    text: str,
+    *,
+    force_innamark_clean: bool = False,
+) -> tuple[str, int, int, int, int]:
+    """Decode invisible entities, strip citations, and normalize homoglyphs/spaces outside code spans."""
+    if not text:
+        return text, 0, 0, 0, 0
+
     spans = split_protected_text_spans(text)
-    out_parts: list[str] = []
+    segments: list[tuple[str, bool]] = []
     entity_count = 0
     citation_count = 0
     homoglyph_count = 0
-    space_count = 0
 
     for index, span in enumerate(spans):
-        if span.kind in code_locked_kinds:
-            out_parts.append(span.text)
+        if span.kind in _CODE_LOCKED_KINDS:
+            segments.append((span.text, True))
             continue
         seg, e_cnt = _decode_invisible_html_entities_in_prose(span.text)
         seg, c_cnt = _strip_assistant_citations_in_prose(seg, at_document_end=index == len(spans) - 1)
         seg, h_cnt = _normalize_mixed_script_homoglyphs_in_prose(seg)
-        seg, s_cnt = _normalize_exotic_spaces_in_prose(seg, force_innamark_clean=force_innamark_clean)
         entity_count += e_cnt
         citation_count += c_cnt
         homoglyph_count += h_cnt
-        space_count += s_cnt
-        out_parts.append(seg)
+        segments.append((seg, False))
 
-    return "".join(out_parts), entity_count, citation_count, homoglyph_count, space_count
+    cleaned, space_count = _normalize_exotic_spaces_in_prose(segments, force_innamark_clean=force_innamark_clean)
+    return cleaned, entity_count, citation_count, homoglyph_count, space_count
 
 
 def _inspect_and_strip_text(
@@ -1985,6 +2055,13 @@ def _inspect_and_strip_text(
         c2pa_info.update(c2patxt_match.c2pa_info)
         if not c2patxt_match.had_bom_prefix:
             caveats.append("C2PATXT wrapper lacked the leading U+FEFF sentinel required by C2PA Appendix A.8.")
+
+    # Hold an encoding BOM aside unless it carries bits of a hidden payload.
+    bom = ""
+    if after_c2patxt.startswith("\ufeff") and _detect_zero_width_binary_payload(
+        after_c2patxt
+    ) == _detect_zero_width_binary_payload(after_c2patxt[1:]):
+        bom, after_c2patxt = "\ufeff", after_c2patxt[1:]
 
     after_armor, armor_match = _strip_c2pa_ascii_armor(after_c2patxt)
     if armor_match is not None:
@@ -2134,7 +2211,7 @@ def _inspect_and_strip_text(
         stego_codepoint_count=total_stego_cp,
         caveats=tuple(caveats),
     )
-    return report, cleaned_text
+    return report, bom + cleaned_text
 
 
 def identify_text(text_or_path: str | Path) -> TextProvenanceReport:
@@ -2176,10 +2253,13 @@ def remove_text_metadata(
 # ── Span-protected segmentation and local prose regeneration ──
 
 _BLOCK_SPAN_RE = re.compile(
-    r"(?P<fenced_code>^[ \t]*(?:```|~~~)[^\n]*\n[\s\S]*?\n[ \t]*(?:```|~~~)[ \t]*(?=\n|$))"
+    # A closer repeats the opener's character at least as many times; an unclosed fence runs to the end.
+    r"(?P<fenced_code>^[ \t]*(?P<fence>(?P<fence_char>[`~])(?P=fence_char){2,})(?!(?P=fence_char))"
+    r"(?:(?<=~)|(?=[^`\n]*$))[^\n]*(?:\n|\Z)"
+    r"[\s\S]*?(?:^[ \t]*(?P=fence)(?P=fence_char)*[ \t]*$|\Z))"
     r"|(?P<math_block>\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\])"
-    r"|(?P<html_block><(?:script|style|pre|code|head|svg|math)\b[^>]*>[\s\S]*?"
-    r"</(?:script|style|pre|code|head|svg|math)\s*>)"
+    r"|(?P<html_block><(?P<block_tag>script|style|pre|code|head|svg|math)\b[^>]*>[\s\S]*?"
+    r"</(?P=block_tag)\s*>)"
     r"|(?P<markdown_structure>^(?:[ \t]*#{1,6}[ \t]+[^\n]+|[ \t]*\|[^\n]+\|[ \t]*(?=\n|$)"
     r"|[ \t]*\[[^\]]+\]:[ \t]+\S+[^\n]*))",
     re.IGNORECASE | re.MULTILINE,
@@ -2232,7 +2312,11 @@ def split_protected_text_spans(text: str) -> tuple[TextSpan, ...]:
             offset = end
         return tuple(restored)
 
+    # A leading BOM must neither reach a rewriter nor hide a line-start marker.
     spans: list[TextSpan] = []
+    if text.startswith("\ufeff"):
+        spans.append(TextSpan(kind="whitespace", text="\ufeff", locked=True))
+        text = text[1:]
 
     def _emit_prose_and_inline(segment: str) -> None:
         if not segment:

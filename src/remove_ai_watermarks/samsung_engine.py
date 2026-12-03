@@ -228,6 +228,7 @@ class _RussianSamsungEngine(BoxTextMarkEngine):
         x_lo = max(0, round(self._ANCHOR_MIN_LEFT * base))
         best_score = 0.0
         best_box: tuple[int, int, int, int] | None = None
+        floor = self.config.detect_ncc_threshold * min(1.0, self.config.provenance_ncc_factor)
         for scale in self.config.ladder:
             gw = max(self.config.min_gw, int(self.config.alpha_width_frac * base * scale))
             gh = max(8, int(self.config.alpha_height_frac * base * scale))
@@ -238,9 +239,10 @@ class _RussianSamsungEngine(BoxTextMarkEngine):
             x_hi = min(scores.shape[1] - 1, round(self._ANCHOR_MAX_LEFT * base))
             if x_lo > x_hi:
                 continue
-            _, val, _, pt = cv2.minMaxLoc(scores[:, x_lo : x_hi + 1])
-            if val > best_score:
-                mx, my = x_lo + int(pt[0]), int(pt[1])
+            for val, peak_x, my in _text_mark_engine.iter_match_peaks(scores[:, x_lo : x_hi + 1], gw, gh, floor=floor):
+                if val <= best_score:
+                    break
+                mx = x_lo + peak_x
                 patch_bgr = image_io.to_bgr(image[loc.y + my : loc.y + my + gh, loc.x + mx : loc.x + mx + gw])
                 patch_sum = np.sum(patch_bgr, axis=2, dtype=np.uint16)
                 if (
@@ -249,8 +251,9 @@ class _RussianSamsungEngine(BoxTextMarkEngine):
                     and int(np.sort(patch_sum, axis=None)[int(0.05 * patch_sum.size)]) < 330
                 ):
                     continue
-                best_score = float(val)
+                best_score = val
                 best_box = (mx, my, mx + gw - 1, my + gh - 1)
+                break
         return best_score, best_box
 
 

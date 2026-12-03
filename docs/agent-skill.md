@@ -241,6 +241,12 @@ scenario the stand-in replays, and the expectations. Run outputs stay outside th
 repository, per `data/README.md`. This never runs in `maintain.sh`: it spends model
 tokens and needs the `claude` CLI.
 
+The agent runs with permission checks off. It gets a throwaway home directory,
+recording stand-ins for package installers, and no host variable except locale,
+terminal, and a model login (`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`).
+It can still open absolute paths, so run it on a disposable machine. Scenarios
+report the probe's `MIN_CLI_VERSION`, so no run starts with upgrade advice.
+
 Agents are nondeterministic, so the report is a pass RATE per check over `--repeat`
 runs, never one verdict. Weak models are the point: run haiku before opus.
 

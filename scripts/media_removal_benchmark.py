@@ -940,11 +940,14 @@ def evaluate_external_output_case(
             per_stream_fidelity: dict[str, dict[str, Any]] = {}
             per_stream_perceptual: dict[str, dict[str, float]] = {}
             per_stream_errors: dict[str, str] = {}
+            before_statuses = [r.watermark_status for r in befores_ext]
+            after_statuses: list[str] = []
             verdicts: list[bool | None] = []
             all_q_ok = True
             for ord_idx, b_rep in enumerate(befores_ext):
                 a_rep = audio.identify_audio(ext_path, stream=ord_idx, scheme=case.scheme)  # type: ignore[arg-type]
                 verdicts.append(audio.verification_outcome(b_rep, a_rep))
+                after_statuses.append(a_rep.watermark_status)
                 s_fid = measure_fidelity(case.source_path, b_rep.stream, ext_path, stream=ord_idx)
                 per_stream_fidelity[str(ord_idx)] = asdict(s_fid)
                 if not audio_quality_passed(s_fid, lossy=lossy):
@@ -960,11 +963,14 @@ def evaluate_external_output_case(
                     per_stream_perceptual[str(ord_idx)] = s_perc
                 if s_err is not None:
                     per_stream_errors[str(ord_idx)] = s_err
-            vam_before = _aggregate_before_status([r.watermark_status for r in befores_ext])
+            vam_before = _aggregate_before_status(before_statuses)
             agg_ver: bool | None
             if any(v is False for v in verdicts):
                 agg_ver = False
-            elif any(v is True for v in verdicts):
+            elif any(status == "detected" for status in before_statuses) and all(
+                verdict is True if before_status == "detected" else before_status == after_status == "not_detected"
+                for verdict, before_status, after_status in zip(verdicts, before_statuses, after_statuses, strict=True)
+            ):
                 agg_ver = True
             else:
                 agg_ver = None
@@ -987,6 +993,12 @@ def evaluate_external_output_case(
                 "skipped": False,
                 "byte_identical": out_sha == actual_sha,
                 "verified_removed": agg_ver,
+                "per_stream_verification": {
+                    str(ord_idx): {"before": before_status, "after": after_status, "verified_removed": verdict}
+                    for ord_idx, (before_status, after_status, verdict) in enumerate(
+                        zip(before_statuses, after_statuses, verdicts, strict=True)
+                    )
+                },
                 "quality_passed": all_q_ok,
                 "fidelity": per_stream_fidelity.get("0"),
                 "per_stream_fidelity": per_stream_fidelity,

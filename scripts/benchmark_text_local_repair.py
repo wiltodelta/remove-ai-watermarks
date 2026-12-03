@@ -154,7 +154,15 @@ def generate(manifest: Path, output: Path, *, url: str, model: str) -> None:
         pair[trial.side] = result
         records.append({"pair": trial.pair, "side": trial.side, **trace})
     paired._write(output / "attempts.json", records)
-    paired._write(output / "trials.json", {"arms": list(ARMS), "detectors": detectors, "pairs": list(pairs.values())})
+    paired._write(
+        output / "trials.json",
+        {
+            **({"comparison_protocol": paired.SYMMETRIC_PROTOCOL} if trials[0].symmetric else {}),
+            "arms": list(ARMS),
+            "detectors": detectors,
+            "pairs": list(pairs.values()),
+        },
+    )
 
 
 def main() -> None:

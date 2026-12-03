@@ -599,6 +599,14 @@ def write_bgr_with_alpha(
 
     if alpha is None or Path(path).suffix.lower() not in ALPHA_FORMATS:
         return imwrite(path, bgr, display_tags_from=display_tags_from, orientation_applied=orientation_applied)
+    if alpha.dtype != bgr.dtype:
+        # dstack would promote to the wider type and leave 8-bit colour in 16-bit range.
+        if alpha.dtype == np.uint16 and bgr.dtype == np.uint8:
+            alpha = ((alpha.astype(np.uint32) + 128) // 257).astype(np.uint8)
+        elif alpha.dtype == np.uint8 and bgr.dtype == np.uint16:
+            alpha = alpha.astype(np.uint16) * 257
+        else:
+            return False
     return imwrite(
         path, np.dstack([bgr, alpha]), display_tags_from=display_tags_from, orientation_applied=orientation_applied
     )

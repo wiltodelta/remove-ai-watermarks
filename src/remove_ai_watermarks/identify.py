@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import itertools
 import logging
+import re
 import struct
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
@@ -935,7 +936,14 @@ _AI_VENDOR_TOKENS: tuple[tuple[str, str], ...] = (
     ("huawei", "Huawei"),
     ("oneplus", "OnePlus"),
     ("honor", "Honor"),
+    ("runway", "Runway"),
+    ("suno", "Suno"),
+    ("udio", "Udio"),
 )
+# Short names that occur inside ordinary words ("studio", "Tsunoda") need word bounds.
+# Editors and model hosts (CapCut, Jianying, Higgsfield, MindVideo) stay out of the
+# list: they carry other vendors' output, so naming them as the origin would invent a clash.
+_WHOLE_WORD_VENDOR_TOKENS = frozenset({"suno", "udio"})
 
 
 # photoshop:Credit values Apple writes next to the IPTC digitalSourceType; first
@@ -963,7 +971,7 @@ def _vendor_of(text: str | None) -> str | None:
         return None
     low = text.lower()
     for token, vendor in _AI_VENDOR_TOKENS:
-        if token in low:
+        if token in low and (token not in _WHOLE_WORD_VENDOR_TOKENS or re.search(rf"\b{token}\b", low)):
             return vendor
     return None
 

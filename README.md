@@ -17,7 +17,7 @@ npx skills add wiltodelta/remove-ai-watermarks    # agent skill for Claude Code,
 ```
 
 Video support covers provenance identification, complete visible-plus-metadata
-cleaning, directory batches, 23 visible AI video marks (including Sora, Veo,
+cleaning, directory batches, visible AI video marks (including Sora, Veo,
 Seedance, Doubao, Dola, Hailuo AI, Vidu, Wan, Qwen, PixVerse, Luma AI, HeyGen,
 Sync Labs, TikTok AI, and Kling AI) with selective GOP stream-copy, and
 oracle-certified native-resolution 2D VAE and 3D `Wan 2.1`

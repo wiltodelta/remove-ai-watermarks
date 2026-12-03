@@ -129,6 +129,9 @@ class _FFmpeg16BitCapture:
             "0:v:0",
             "-sws_flags",
             "neighbor",
+            # rawvideo has no timestamps, so the default sync would resample VFR to CFR.
+            "-fps_mode",
+            "passthrough",
             "-f",
             "rawvideo",
             "-pix_fmt",

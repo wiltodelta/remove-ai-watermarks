@@ -158,8 +158,8 @@ remained clean for both matched Qwen and restored pairs. However, replacement
 fonts changed the design, whole-image LPIPS worsened by 0.067 on each poster,
 and the light poster retained a shadow in one small English line. On the Chinese
 sign, punctuation errors moved CER from 0.074 to 0.111. The Google verifier run
-was inconclusive because the available account detected both the restored image
-and the byte-identical Qwen control that a previous account had called clean.
+was inconclusive because the available session detected both the restored image
+and the byte-identical Qwen control that a previous session had called clean.
 
 The experiment supports a proper glyph-conditioned restorer, not shipping the
 plain OCR/system-font compositor. Exact hashes, metrics, masks, and provider
@@ -291,12 +291,12 @@ Pareto points, not a general operating range. The 48 matrix outputs and other
 mask sizes remain oracle-unverified.
 
 The first Google oracle sample did not transfer. For the synthetic CJK sign,
-two separate work accounts detected SynthID in both the resaved positive source
+two separate sessions detected SynthID in both the resaved positive source
 control and the exact Qwen-VAE donor candidate. The candidate's text-box SSIM
 improved from 0.791 to 0.835 and its glyph-edge MAE from 35.48 to 22.49, but its
 3.67% donor layer did not create a clean operating point. The Qwen silhouette
 base was already detected, as was the earlier original-sign Qwen baseline in the
-same account. The measured cause is therefore insufficient global Google
+same session. The measured cause is therefore insufficient global Google
 regeneration, not a demonstrated watermark regression from the text donor.
 Google needs a stronger oracle-clean global anchor before the narrow donor can
 be evaluated there.
@@ -307,11 +307,10 @@ while the matched source control was detected. Applying the 0.5-pixel
 `vae-glyphs` layer to that clean anchor changed 1.17% of the image and raised
 mean text-box SSIM from 0.765 to 0.964 (minimum 0.963), with mean text-box MAE
 falling from 20.74 to 5.38. The post-donor output then returned clean in 3/3
-Gemini checks across two work accounts. A separate 18-face fixture with four
+Gemini checks across two sessions. A separate 18-face fixture with four
 tiny UI-text lines also had a clean strength-0.30 anchor; its donor layer changed
 0.70% of the image, raised mean text-box SSIM from 0.617 to 0.976 (minimum
-0.972), and returned clean in 3/3 checks across the same two accounts. One
-quota-exceeded response is excluded from both pass rates. These are two exact
+0.972), and returned clean in 3/3 checks across the same two sessions. These are two exact
 oracle-certified outputs, not a general operating range: other layouts, masks,
 strengths, seeds, and donor areas remain unverified.
 

@@ -74,7 +74,7 @@ Without `-o`, image metadata removal overwrites the source. Animated and static
 0.68.0). Supported audio
 containers use these metadata commands too. Exact native Suno/Studio creation
 comments require ffprobe and appear as unsigned `audio_generator` declarations.
-The ffmpeg route drops ordinary container tags and chapters too. Removing
+The ffmpeg route keeps ordinary tags and chapters unless `--remove-all`. Removing
 these comments or C2PA does not verify or remove a waveform watermark.
 
 ```bash
@@ -200,7 +200,10 @@ clips over 193 frames via overlapping 3D causal windows), and
 `--profile auto` (the default on `all`, `video all`, `video batch`, and `video invisible`) automatically routes eligible ByteDance/Seedance clips
 (`>= 8 GiB` total GPU VRAM on BF16 CUDA, stepping down from 193-frame to 81-frame chunks on 1080p or `< 16 GiB` CUDA) to
 `wan21-seedance` on BF16 CUDA (`seedance` fallback on CPU/MPS) and other eligible clips to `wan21-synthid`
-on BF16 CUDA (`synthid` fallback otherwise):
+on BF16 CUDA (`synthid` fallback otherwise). Unknown model: pixels and audio stay
+unchanged; `video invisible` writes nothing and exits 2. Ask the user which model
+made the clip and pass `--profile`; if they do not know, stop at metadata and
+visible marks. `video invisible` also accepts `--audio-stream N`:
 
 ```bash
 remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible --profile auto

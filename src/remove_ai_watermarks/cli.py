@@ -490,7 +490,9 @@ def _write_output_or_exit(
 
     output.parent.mkdir(parents=True, exist_ok=True)
     with staged_sibling(output) as staged:
-        if not image_io.write_bgr_with_alpha(staged, bgr, alpha, display_tags_from=display_source):
+        if not image_io.write_bgr_with_alpha(
+            staged, bgr, alpha, display_tags_from=display_source, orientation_applied=False
+        ):
             console.print(f"  Error: failed to write output (is the destination writable?): {output}")
             raise SystemExit(1)
         if not strip_metadata:
@@ -1020,7 +1022,14 @@ def cmd_invisible(
     # image -- dominant paid score-0 cause), so the common skip path pays nothing for
     # engine construction. A skip never claims the image is clean; --force and an
     # explicit --vendor override.
-    if _should_skip_invisible_scrub(force or resolved_vendor is not None, source):
+    detected_vendor = vendor_for_strength(source) if resolved_vendor is None else None
+    visible_vendor = None
+    if resolved_vendor is None and detected_vendor is None:
+        from remove_ai_watermarks.api import visible_vendor_of
+
+        # A visible mark can name the model when the metadata is gone.
+        visible_vendor = visible_vendor_of(source)
+    if visible_vendor is None and _should_skip_invisible_scrub(force or resolved_vendor is not None, source):
         _no_invisible_signal_exit(source)
 
     def progress_cb(msg: str) -> None:
@@ -1042,8 +1051,7 @@ def cmd_invisible(
     # displayed and executed strength agree on the vendor-adaptive default. An explicit
     # --vendor override wins over detection: it names a cohort the file cannot prove
     # (Meta Content Seal never carries C2PA; a stripped manifest proves nothing).
-    detected_vendor = vendor_for_strength(source) if resolved_vendor is None else None
-    vendor_label = resolved_vendor or detected_vendor
+    vendor_label = resolved_vendor or detected_vendor or visible_vendor
     vendor_note = " (override)" if resolved_vendor else ""
     console.print(f"  Input:    {source.name}")
     console.print(f"  Pipeline: {pipeline}")
@@ -1159,7 +1167,9 @@ def cmd_metadata(
         raise SystemExit(1) from e
 
     if leftover:
-        console.print(f"  FAILED: {len(leftover)} AI metadata marker(s) survived in {out}")
+        console.print(
+            f"  FAILED: {len(leftover)} AI metadata marker(s) could not be removed; nothing was written to {out}"
+        )
         console.print(f"    still present: {', '.join(sorted(leftover))}")
         raise SystemExit(1)
     console.print(f"  AI metadata stripped -> {out}")
@@ -1360,11 +1370,12 @@ def cmd_audio_metadata(
         _verification_error(exc, as_json=as_json)
 
     if check or not remove:
-        if as_json:
+        if as_json and not remove:
             click.echo(json.dumps(asdict(report), indent=2, default=str))
             return
-        _banner()
-        _print_metadata_report(source, report.has_ai_metadata, report.markers)
+        if not as_json:
+            _banner()
+            _print_metadata_report(source, report.has_ai_metadata, report.markers)
         if not remove:
             return
 
@@ -1380,7 +1391,10 @@ def cmd_audio_metadata(
         return
     _banner()
     if result.remaining:
-        console.print(f"  FAILED: {len(result.remaining)} AI metadata marker(s) survived in {result.output}")
+        console.print(
+            f"  FAILED: {len(result.remaining)} AI metadata marker(s) could not be removed; "
+            f"nothing was written to {result.output}"
+        )
         console.print(f"    still present: {', '.join(sorted(result.remaining))}")
         raise SystemExit(1)
     console.print(f"  AI metadata stripped -> {result.output}")
@@ -1726,7 +1740,14 @@ def _video_visible_options(f: Any) -> Any:
     )(f)
 
 
-class _VideoProfileChoice(click.Choice[str]):
+# click.Choice is generic only since Click 8.2; subscripting it at runtime breaks 8.0 and 8.1.
+if TYPE_CHECKING:
+    _StrChoice = click.Choice[str]
+else:
+    _StrChoice = click.Choice
+
+
+class _VideoProfileChoice(_StrChoice):
     """Advertise canonical video profiles while silently normalizing legacy *-experimental aliases."""
 
     def convert(self, value: Any, param: click.Parameter | None, ctx: click.Context | None) -> str:
@@ -2215,7 +2236,10 @@ def cmd_video_metadata(
             raise SystemExit(1)
         return
     if result.remaining:
-        console.print(f"  FAILED: {len(result.remaining)} AI metadata marker(s) survived in {result.output}")
+        console.print(
+            f"  FAILED: {len(result.remaining)} AI metadata marker(s) could not be removed; "
+            f"nothing was written to {result.output}"
+        )
         console.print(f"    still present: {', '.join(sorted(result.remaining))}")
         raise SystemExit(1)
     console.print(f"  AI metadata stripped -> {result.output}")
@@ -2275,6 +2299,8 @@ def _print_video_audio_status(
         )
     else:
         _print_video_audio_unverified()
+    for caveat in getattr(audio_status, "caveats", ()):
+        console.print(f"  Audio note: {caveat}")
 
 
 @cmd_video.command("invisible")
@@ -2290,6 +2316,13 @@ def _print_video_audio_status(
     ),
 )
 @_audio_vendor_option(flag="--audio-vendor", help_text="Known audio vendor when metadata was stripped.")
+@click.option(
+    "--audio-stream",
+    "audio_streams",
+    type=click.IntRange(min=0),
+    multiple=True,
+    help="Restrict audio processing to specific zero-based audio stream ordinals (repeatable).",
+)
 @click.option("--json", "as_json", is_flag=True, help="Emit the regeneration result as JSON.")
 def cmd_video_invisible(
     source: Path,
@@ -2305,11 +2338,12 @@ def cmd_video_invisible(
     encoder: str = "software",
     audio_invisible: bool | None = None,
     audio_vendor: AudioVendor = "auto",
+    audio_streams: tuple[int, ...] = (),
     as_json: bool = False,
 ) -> None:
     """Regenerate video pixels with an explicitly selected profile."""
 
-    from remove_ai_watermarks.video import remove_video_invisible
+    from remove_ai_watermarks.video import UnknownVideoSourceError, remove_video_invisible
 
     if not as_json:
         _banner()
@@ -2322,6 +2356,8 @@ def cmd_video_invisible(
             inv_extra["include_audio_invisible"] = audio_invisible
         if audio_vendor != "auto":
             inv_extra["audio_vendor"] = audio_vendor
+        if audio_streams:
+            inv_extra["audio_streams"] = audio_streams
         result = remove_video_invisible(
             source,
             output,
@@ -2334,6 +2370,9 @@ def cmd_video_invisible(
             device=device,
             **inv_extra,
         )
+    except UnknownVideoSourceError as e:
+        click.echo(f"  {e} No output written.", err=True)
+        raise SystemExit(EXIT_NO_INVISIBLE_SIGNAL) from e
     except (OSError, ImportError, RuntimeError, ValueError) as e:
         raise click.ClickException(str(e)) from e
 
@@ -2533,12 +2572,16 @@ def cmd_video_all(
     trim_bumper: bool | Literal["auto"] = False,
     encoder: str = "software",
     as_json: bool = False,
+    source_vendor: str | None = None,
+    allow_unknown_source: bool = False,
 ) -> None:
     """Remove stable visible marks, AI metadata, and optional pixel/audio marks from video."""
 
     from remove_ai_watermarks.video import remove_video_all
 
-    eff_audio_stage = (bool(invisible) if audio_invisible is None else bool(audio_invisible)) or audio_vendor != "auto"
+    eff_audio_stage = audio_invisible is not False and (
+        bool(audio_invisible) or (audio_invisible is None and bool(invisible)) or audio_vendor != "auto"
+    )
     if not as_json:
         _banner()
         stage_parts = ["visible marks"]
@@ -2557,6 +2600,10 @@ def cmd_video_all(
             all_extra["low_memory"] = True
         if encoder != "software":
             all_extra["encoder"] = encoder
+        if source_vendor is not None:
+            all_extra["source_vendor"] = source_vendor
+        if allow_unknown_source:
+            all_extra["allow_unknown_source"] = True
         result = remove_video_all(
             source,
             output,
@@ -2606,6 +2653,8 @@ def cmd_video_all(
         console.print(
             f"  Video pixels: regenerated with {_video_profile_label(resolved_profile)} (not a per-file verification)"
         )
+    elif invisible is True:
+        console.print("  Video pixels: not regenerated, the model is unknown; name it with --profile")
     _print_video_audio_status(
         getattr(result, "audio", None),
         getattr(result, "audio_processed_streams", ()),
@@ -2731,19 +2780,23 @@ def cmd_video_batch(
     )
     if result.invisible_removed:
         console.print(f"  Video pixel regeneration: applied to {result.invisible_removed} file(s)")
-    audio_cleaned = sum(item.audio.stream_action == "processed" for item in result.items if item.error is None)
-    any_copied_unverified = any(
-        item.audio.stream_action == "copied_if_present" and item.audio.watermark_status == "unverified"
-        for item in result.items
-        if item.error is None
+    succeeded = [item.audio for item in result.items if item.error is None]
+    for status in ("detected", "unverified", "not_detected"):
+        audio_cleaned = sum(a.stream_action == "processed" and a.watermark_status == status for a in succeeded)
+        if audio_cleaned:
+            console.print(
+                f"  Audio watermark: {status.upper()}; processed audio stream(s) on {audio_cleaned} file(s) "
+                "(proprietary audio schemes such as SynthID are not checked locally)"
+            )
+    copied_unverified = sum(
+        a.stream_action == "copied_if_present" and a.watermark_status == "unverified" for a in succeeded
     )
-    if audio_cleaned:
+    if copied_unverified:
         console.print(
-            f"  Audio watermark: UNVERIFIED; processed audio stream(s) on {audio_cleaned} file(s) "
-            "(proprietary audio schemes such as SynthID are not checked locally)"
+            f"  Audio watermark: UNVERIFIED; source audio copied unchanged if present on {copied_unverified} file(s)"
         )
-    elif any_copied_unverified and not audio_invisible:
-        _print_video_audio_unverified()
+    for caveat in dict.fromkeys(note for a in succeeded for note in a.caveats):
+        console.print(f"  Audio note: {caveat}")
     if result.failed:
         raise SystemExit(1)
 
@@ -3263,7 +3316,7 @@ def cmd_all(
     If invisible watermark deps are not installed, skips step 2 with a warning.
     """
     from remove_ai_watermarks.text import TEXT_EXTENSIONS
-    from remove_ai_watermarks.video import VIDEO_EXTENSIONS
+    from remove_ai_watermarks.video import VIDEO_EXTENSIONS, video_vendor_is_known
 
     eff_force, eff_backend, lossless_only = _resolve_preset(preset, force=force, backend=backend)
 
@@ -3271,7 +3324,7 @@ def cmd_all(
     if suffix in VIDEO_EXTENSIONS:
         mapped_audio_vendor: AudioVendor = vendor if vendor in AUDIO_VENDORS else "auto"  # type: ignore[assignment]
         vid_inv_mode: bool | Literal["auto"] = (
-            False if lossless_only else (True if (eff_force or vendor not in (None, "auto")) else "auto")
+            False if lossless_only else (True if (eff_force or video_vendor_is_known(vendor)) else "auto")
         )
         vid_audio_mode: bool | Literal["auto"] = (
             False if lossless_only else (True if (eff_force or mapped_audio_vendor != "auto") else "auto")
@@ -3300,6 +3353,8 @@ def cmd_all(
             audio_vendor=mapped_audio_vendor,
             trim_bumper="auto" if not lossless_only else False,
             as_json=False,
+            source_vendor=None if vendor in (None, "auto") else vendor,
+            allow_unknown_source=eff_force,
         )
         return
     if suffix in AUDIO_EXTENSIONS:
@@ -3634,6 +3689,7 @@ def cmd_batch(
                 console.print(f"  Post-removal validation unavailable for {unvalidated} output(s).")
 
     mapped_av_vendor: AudioVendor = vendor if vendor in AUDIO_VENDORS else "auto"  # type: ignore[assignment]
+    named_vendor = None if vendor in (None, "auto") else vendor
     non_image_total = len(videos) + len(audios) + len(texts)
     if non_image_total:
         prog_ctx: Any = (
@@ -3643,7 +3699,12 @@ def cmd_batch(
         )
         with prog_ctx as bar:
             if videos:
-                from remove_ai_watermarks.video import remove_video_batch, remove_video_invisible
+                from remove_ai_watermarks.video import (
+                    UnknownVideoSourceError,
+                    remove_video_batch,
+                    remove_video_invisible,
+                    video_vendor_is_known,
+                )
 
                 if mode == "invisible":
                     for vp in videos:
@@ -3653,8 +3714,17 @@ def cmd_batch(
                                 output_dir / vp.name,
                                 profile="auto",
                                 seed=seed or 0,
+                                source_vendor=named_vendor,
+                                allow_unknown_source=eff_force,
                             )
                             processed += 1
+                        except UnknownVideoSourceError as exc:
+                            # Keep the output directory complete, like the image batch.
+                            import shutil
+
+                            shutil.copyfile(vp, output_dir / vp.name)
+                            processed += 1
+                            console.print(f"  {exc}")
                         except Exception as exc:
                             errors += 1
                             if ctx.obj.get("verbose"):
@@ -3665,7 +3735,7 @@ def cmd_batch(
                     vid_inv_mode: bool | Literal["auto"] = (
                         False
                         if (mode != "all" or lossless_only)
-                        else (True if (eff_force or vendor not in (None, "auto")) else "auto")
+                        else (True if (eff_force or video_vendor_is_known(vendor)) else "auto")
                     )
                     vid_audio_batch: bool | Literal["auto"] = (
                         False
@@ -3685,6 +3755,8 @@ def cmd_batch(
                         audio_force=eff_force,
                         audio_vendor=mapped_av_vendor,
                         trim_bumper="auto" if (mode == "all" and not lossless_only) else False,
+                        source_vendor=named_vendor,
+                        allow_unknown_source=eff_force,
                     )
                     processed += v_res.processed
                     errors += v_res.failed

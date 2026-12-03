@@ -195,6 +195,28 @@ class VideoSealAdapter:
 
 
 @dataclass(frozen=True)
+class AudioSealAdapter:
+    """Adapter that keeps a reading without a verdict apart from a negative."""
+
+    name: str
+    source_file: Path
+    available: bool
+
+    def detect(self, path: Path, samples: NDArray[Any]) -> DetectorOutcome:
+        from audioseal_oracle import read
+
+        from remove_ai_watermarks._internal.audioseal import TONAL_UNVERIFIED_REASON
+
+        reading = read(_audioseal_detector(), samples)
+        if not reading.assessable:
+            return DetectorOutcome(status="error", label=None, error=TONAL_UNVERIFIED_REASON)
+        return DetectorOutcome(
+            status="detected" if reading.detected else "not_detected",
+            label=reading.label if reading.detected else None,
+        )
+
+
+@dataclass(frozen=True)
 class PerthAdapter:
     """Adapter for Perth's implicit presence score."""
 
@@ -577,11 +599,10 @@ def default_adapters() -> dict[str, DetectorAdapter]:
             name="videoseal-image",
             source_file=video_oracle_source,
         ),
-        "audioseal": FunctionAdapter(
+        "audioseal": AudioSealAdapter(
             name="audioseal",
             source_file=audio_oracle_source,
             available=audioseal_oracle.available(),
-            detector=_detect_audioseal,
         ),
         "perth": PerthAdapter(
             name="perth",
@@ -718,13 +739,6 @@ def decode_video_artifact(path: Path) -> tuple[NDArray[Any], str]:
     if sha256_file(path) != digest:
         raise ValueError(f"video artifact changed during decoding: {path}")
     return frames, digest
-
-
-def _detect_audioseal(path: Path, samples: NDArray[Any]) -> str | None:
-    """Read the pinned AudioSeal oracle; the label is the decoded message."""
-    from audioseal_oracle import detect_sample_array
-
-    return detect_sample_array(_audioseal_detector(), samples)
 
 
 @cache

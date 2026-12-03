@@ -120,3 +120,37 @@ def test_readme_links_and_images_work_on_pypi() -> None:
                     problems.append(f"{label}({target}): target file {rel_path!r} does not exist in repo")
 
     assert not problems, "Broken or PyPI-incompatible links in README.md:\n  " + "\n  ".join(problems)
+
+
+def test_video_mark_auto_list_matches_the_library_order() -> None:
+    """`docs/cli.md` spells the auto order out, so it has to follow the library."""
+    from remove_ai_watermarks.video import VIDEO_VISIBLE_MARKS
+
+    page = (REPO_ROOT / "docs" / "cli.md").read_text(encoding="utf-8")
+    match = re.search(r"first stable match in specificity order \((.*?)\)", page, re.DOTALL)
+    assert match is not None
+    assert tuple(re.findall(r"`([a-z0-9_]+)`", match.group(1))) == VIDEO_VISIBLE_MARKS
+
+
+def test_readme_states_no_video_mark_count() -> None:
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert not re.search(r"\d+ visible AI video marks", readme)
+
+
+def test_documented_defaults_match_the_cli() -> None:
+    """Both defaults were documented as an older value long after the CLI moved to `auto`."""
+
+    def default(*path: str) -> object:
+        command: click.Command = main
+        for name in path[:-1]:
+            assert isinstance(command, click.Group)
+            command = command.commands[name]
+        return next(param.default for param in command.params if param.name == path[-1])
+
+    assert default("erase", "backend") == default("video", "visible", "backend") == "auto"
+    assert default("audio", "identify", "scheme") == default("audio", "invisible", "scheme") == "auto"
+    page = (REPO_ROOT / "docs" / "cli.md").read_text(encoding="utf-8")
+    assert "`--scheme` selects `auto` (the default;" in page
+    assert "`erase` accepts `auto` (the default)" in page
+    assert "The default `--backend auto`" in page
+    assert "default `cv2`" not in page

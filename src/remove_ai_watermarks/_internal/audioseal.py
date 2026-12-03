@@ -49,6 +49,9 @@ TONAL_MAX_ENERGY_SPREAD = 0.01
 TONAL_MAX_SHAPE_DISTANCE = 5e-3
 TONAL_TOP_BIN_SHARE = 0.01
 TONAL_MIN_CONCENTRATION = 0.7
+# Frames whose RMS around their own mean stays below this are silence or a bare
+# DC offset. The detector does not fire on tones that quiet.
+TONAL_MIN_FRAME_RMS = 1e-4
 # Fewer remaining samples than this leave a reading without evidence.
 TONAL_MIN_EVIDENCE_SAMPLES = SAMPLE_RATE // 4
 TONAL_UNVERIFIED_REASON = (
@@ -232,8 +235,9 @@ def tonal_mask(samples: Any) -> Any:
 
     Frames of ``TONAL_FRAME_SAMPLES`` join a run while each keeps the previous
     frame's Hann-windowed energy (relative spread) and normalized magnitude
-    spectrum (cosine distance). A run of at least ``TONAL_MIN_RUN_FRAMES``
-    frames (``TONAL_MIN_EDGE_RUN_FRAMES`` when it touches either end of the
+    spectrum (cosine distance). Each frame's mean is removed first, and frames below
+    ``TONAL_MIN_FRAME_RMS`` never join a run, so a DC offset is not a tone.
+    A run of at least ``TONAL_MIN_RUN_FRAMES`` frames (``TONAL_MIN_EDGE_RUN_FRAMES`` when it touches either end of the
     input) whose every frame stays within the shape tolerance of the run mean,
     and whose summed frame power reaches ``TONAL_MIN_CONCENTRATION`` in its
     strongest ``TONAL_TOP_BIN_SHARE`` of bins, is masked together with one
@@ -250,9 +254,13 @@ def tonal_mask(samples: Any) -> Any:
     if count < TONAL_MIN_EDGE_RUN_FRAMES:
         return mask
     window = 0.5 - 0.5 * np.cos(2.0 * np.pi * np.arange(n, dtype=np.float64) / n)
-    mags = stft_magnitudes(arr[: count * n], n, n, window)
+    frames = arr[: count * n].reshape(count, n)
+    # The Hann-weighted mean cancels a constant offset without adding the
+    # frame-to-frame error a plain mean gives low hum (a few cycles per frame).
+    frames = frames - (frames @ window / window.sum())[:, None]
+    mags = stft_magnitudes(frames.reshape(-1), n, n, window)
     energy = np.linalg.norm(mags, axis=1)
-    alive = energy > 0.0
+    alive = np.sqrt(np.mean(frames**2, axis=1)) >= TONAL_MIN_FRAME_RMS
     unit = np.zeros_like(mags)
     unit[alive] = mags[alive] / energy[alive, None]
     steady = (
@@ -292,10 +300,11 @@ def _reading_from_probs(probs: Any, mask: Any, bits: tuple[int, ...]) -> AudioSe
     """
     import numpy as np
 
-    if probs.size != mask.size:
-        mask = mask[(np.arange(probs.size) * mask.size) // probs.size]
+    mask_size = mask.size
+    if probs.size != mask_size:
+        mask = mask[(np.arange(probs.size) * mask_size) // probs.size]
     kept = probs[~mask]
-    remaining = round(kept.size * mask.size / probs.size)
+    remaining = round(kept.size * mask_size / probs.size)
     return AudioSealReading(
         mean_detect_prob=float(kept.mean()) if kept.size else 0.0,
         frac_above_threshold=float((kept > DETECTION_THRESHOLD).mean()) if kept.size else 0.0,
@@ -349,9 +358,12 @@ def _read_batch_raw(
     return [r for r in readings if r is not None]
 
 
-def read(detector: Any, samples: Any) -> AudioSealReading:
-    """Read detection probabilities and the decoded message from samples."""
-    return _read_batch_raw(detector, (samples,), batch_size=1)[0]
+def read(detector: Any, samples: Any, *, mask: Any | None = None) -> AudioSealReading:
+    """Read detection probabilities and the decoded message from samples.
+
+    ``mask`` optionally supplies the :func:`tonal_mask`, as in :func:`read_batch`.
+    """
+    return _read_batch_raw(detector, (samples,), batch_size=1, masks=(mask,))[0]
 
 
 DEFAULT_READ = read

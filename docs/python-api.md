@@ -512,7 +512,9 @@ Use `strip_and_verify` when your application reports that stripping succeeded.
 It checks the written output and returns `(output_path, surviving_markers)`.
 When the first strip leaves markers in a malformed but raster-decodable image,
 it normalizes the container through `image_io` and checks again. That recovery
-path preserves the pixels but drops standard metadata. Treat a nonempty
+path preserves the pixels but drops standard metadata. When a marker survives,
+nothing is written: an in-place source keeps its bytes and a separate output is
+not created or replaced. Treat a nonempty
 `surviving_markers` mapping as a failure. A source that is not a readable image,
 video or audio container raises `ValueError` before anything is written;
 `metadata.unreadable_reason(path)` returns the same reason without stripping.
@@ -525,7 +527,7 @@ Native Suno and Suno Studio audio creation comments appear as
 `get_ai_metadata(path)["audio_generator"]` when ffprobe is available and the
 container has audio without an actual video stream. This is an unsigned
 creation declaration. Metadata removal preserves the encoded streams. The
-ffmpeg route drops all container tags and chapters, including ordinary ones;
+ffmpeg route keeps ordinary tags and chapters with `keep_standard=True`;
 ISOBMFF uses targeted patches. This does
 not remove a waveform watermark or a fingerprint stored elsewhere.
 
@@ -752,7 +754,7 @@ with the default `invisible_profile="auto"` (routing to `wan21-synthid` / `wan21
 recipe, or `invisible_profile="wan21-synthid"` / `"wan21-seedance"`
 on NVIDIA CUDA GPUs (or explicit Apple Silicon `device="mps"`) for full native-resolution 3D `Wan 2.1` video diffusion, and
 `invisible_quality="delivery"` (default) or `"master"` for their output encode.
-When `include_invisible=True` or `"auto"` is passed, `include_audio_invisible` defaults to `"auto"` (cleaning SynthID audio via 44.1 kHz DAC and compatible public audio watermarks when `[video,diffusion]` / `scipy` is installed, and falling back cleanly to stream-copy when absent; pass `include_audio_invisible=False` to keep source audio copied unchanged, or pass `include_audio_invisible=True` on visible/metadata-only runs to clean audio without regenerating video pixels; with `audio_scheme="auto"`, `audio_method="auto"`, `audio_allow_unverified=False`, `audio_allow_positive=False`, `audio_allow_quality_override=False`, `audio_streams=None`, or compatibility alias `audio_force=False`), and pass `encoder="software"` (`"auto"`, `"videotoolbox"`, or `"nvenc"`) on `remove_video_visible`, `remove_video_invisible`, `remove_video_all`, or `remove_video_batch` to select hardware-accelerated video encoding when supported.
+When `include_invisible=True` or `"auto"` is passed, `include_audio_invisible` defaults to `"auto"` (cleaning SynthID audio via 44.1 kHz DAC and compatible public audio watermarks when `[video,diffusion]` / `scipy` is installed, and falling back cleanly to stream-copy when absent; pass `include_audio_invisible=False` to keep source audio copied unchanged, or pass `include_audio_invisible=True` on visible/metadata-only runs to clean audio without regenerating video pixels; with `audio_scheme="auto"`, `audio_method="auto"`, `audio_allow_unverified=False`, `audio_allow_positive=False`, `audio_allow_quality_override=False`, `audio_streams=None`, or compatibility alias `audio_force=False`), and pass `encoder="software"` (`"auto"`, `"videotoolbox"`, or `"nvenc"`) on `remove_video_visible`, `remove_video_invisible`, `remove_video_all`, or `remove_video_batch` to select hardware-accelerated video encoding when supported. `include_audio_invisible=False` wins over `audio_vendor`. `audio_verify=None` (the default) skips the public decoders only on the inferred Google route; `True` always runs them. With `profile="auto"`, an unnamed model keeps its invisible layers: `remove_video_all` skips that stage and `remove_video_invisible` raises `UnknownVideoSourceError`. Name it with a profile or `source_vendor`, or pass `allow_unknown_source=True`. `remove_video_invisible` accepts `audio_streams`, and `VideoAudioStatus.caveats` explains copied tracks.
 These options also apply to `remove_video_batch(..., mode="all")`, where each `VideoBatchItem` also exposes `audio_verification_scope` and `audio_quality_passed`.
 `VideoAllResult.invisible_profile` records the selected stage, or `None` when
 it did not run.

@@ -35,6 +35,9 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+sys.path.insert(0, str(Path(__file__).parent))
+
+from visible_groundtruth import GROUNDTRUTH_SCHEMA
 
 from remove_ai_watermarks import watermark_registry as wr
 from remove_ai_watermarks.image_io import imread
@@ -57,14 +60,20 @@ def wilson(k: int, n: int) -> tuple[float, float]:
     return ((c - s) / d, (c + s) / d)
 
 
-def provenance_for(rec: dict) -> frozenset[str]:
-    """The provenance production would have: read from the file's own METADATA.
+def context_for(rec: dict, sensitivity: str) -> wr.Context:
+    """The context production would have: read from the file's own METADATA.
 
     Never derive this from the labels. A relaxation arm only fires when provenance
     names the vendor, so label-derived provenance silently tells the detector the
     answer and every arm scores near-perfect (observed: gemini 99% instead of 34%).
     """
-    return frozenset(rec.get("provenance", []))
+    if rec.get("schema") != GROUNDTRUTH_SCHEMA:
+        raise ValueError(f"{GT} is not schema {GROUNDTRUTH_SCHEMA}; rebuild it with scripts/visible_groundtruth.py")
+    return wr.Context(
+        sensitivity=sensitivity,
+        provenance=frozenset(rec["provenance"]),
+        vetoed_marks=frozenset(rec["vetoed_marks"]),
+    )
 
 
 def score(sensitivity: str = "auto") -> dict:
@@ -73,12 +82,12 @@ def score(sensitivity: str = "auto") -> dict:
     confusion: dict[str, Counter] = {m: Counter() for m in MARKS}
     missing = 0
     for rec in recs:
+        ctx = context_for(rec, sensitivity)
         img = imread(rec["path"])
         if img is None:
             missing += 1
             continue
         cands = wr._build_candidates(img)
-        ctx = wr.Context(sensitivity=sensitivity, provenance=provenance_for(rec))
         fired = {d.candidate.key for d in wr.decide(cands, ctx)}
         for m in MARKS:
             # Only score a mark on images whose shown crop could rule on it. Scoring
@@ -103,6 +112,7 @@ def score(sensitivity: str = "auto") -> dict:
         "missing": missing,
         "n": len(recs),
         "sensitivity": sensitivity,
+        "groundtruth_schema": GROUNDTRUTH_SCHEMA,
     }
 
 
@@ -154,6 +164,8 @@ def main() -> None:
         f = SNAP / f"{a.vs}.json"
         if f.exists():
             prev = json.loads(f.read_text())
+            if prev.get("groundtruth_schema") != GROUNDTRUTH_SCHEMA:
+                raise SystemExit(f"{f} was scored on another ground-truth schema; save it again")
         else:
             print(f"(no snapshot {f}; showing absolute numbers)")
     report(res, prev)

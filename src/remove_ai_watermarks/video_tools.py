@@ -35,7 +35,10 @@ def _bundled_tools() -> tuple[str, str] | None:
         # Extraction can print progress. Isolate it so library/CLI JSON output
         # and other threads' stdout remain untouched.
         command = [
+            # -P and -E keep the caller's directory and PYTHONPATH off the import path.
             sys.executable,
+            "-P",
+            "-E",
             "-c",
             "import contextlib, json, sys\n"
             "from importlib.resources import files\n"
@@ -49,7 +52,13 @@ def _bundled_tools() -> tuple[str, str] | None:
             str(cache_dir),
         ]
         result = subprocess.run(  # noqa: S603 - Fixed code in this interpreter, without a shell.
-            command, capture_output=True, text=True, check=False, timeout=120
+            command,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=120,
+            cwd=cache_dir,
         )
         log.info(
             "FFmpeg bundle initialization: command=%s status=%s stdout=%s stderr=%s",

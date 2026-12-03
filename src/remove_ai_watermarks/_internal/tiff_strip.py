@@ -45,6 +45,9 @@ _TAG_COPYRIGHT = 33432
 _TAG_IPTC = 33723
 _TAG_PHOTOSHOP = 34377
 _TAG_EXIF_IFD = 34665
+_TAG_GPS_IFD = 34853
+_TAG_INTEROP_IFD = 40965
+_METADATA_IFD_TAGS = frozenset({_TAG_EXIF_IFD, _TAG_GPS_IFD, _TAG_INTEROP_IFD})
 _TAG_ICC_PROFILE = 34675
 _TAG_USER_COMMENT = 37510
 _XP_TEXT_TAGS = frozenset({40091, 40092, 40093, 40094, 40095})
@@ -54,6 +57,33 @@ _TEXT_METADATA_TAGS = (
     | _XP_TEXT_TAGS
 )
 _BLOB_METADATA_TAGS = frozenset({_TAG_XMP, _TAG_IPTC, _TAG_PHOTOSHOP})
+# Dropped only with keep_standard=False. Rendering and calibration tags (DNG 50708,
+# 50714-50734, 50736-50740, 51008+) stay: without them a RAW no longer decodes correctly.
+_IDENTIFYING_TAGS = frozenset(
+    {
+        269,  # DocumentName
+        272,  # Model
+        285,  # PageName
+        306,  # DateTime
+        316,  # HostComputer
+        36867,  # DateTimeOriginal
+        36868,  # DateTimeDigitized
+        37393,  # ImageNumber
+        37395,  # ImageHistory
+        37500,  # MakerNote
+        42016,  # ImageUniqueID
+        42032,  # CameraOwnerName
+        42033,  # BodySerialNumber
+        42035,  # LensMake
+        42036,  # LensModel
+        42037,  # LensSerialNumber
+        50735,  # CameraSerialNumber
+        50781,  # RawDataUniqueID
+        50827,  # OriginalRawFileName
+        50828,  # OriginalRawFileData
+        50971,  # PreviewDateTime
+    }
+)
 _INSPECTABLE_METADATA_TAGS = _TEXT_METADATA_TAGS | _BLOB_METADATA_TAGS
 
 
@@ -154,7 +184,7 @@ def _payload_has_ai_markers(raw: bytes, *, is_xp_utf16: bool = False) -> bool:
 
 def _should_strip_tag(tag_id: int, raw: bytes, *, keep_standard: bool) -> bool:
     """Decide whether one non-structural TIFF/EXIF tag should be removed."""
-    if tag_id == _TAG_ICC_PROFILE:
+    if tag_id == _TAG_ICC_PROFILE or tag_id in _IDENTIFYING_TAGS:
         return not keep_standard
     if tag_id in _INSPECTABLE_METADATA_TAGS:
         return (not keep_standard) or _payload_has_ai_markers(raw, is_xp_utf16=(tag_id in _XP_TEXT_TAGS))
@@ -223,6 +253,10 @@ def strip_tiff_metadata_lossless(source_path: Path, output_path: Path, *, keep_s
                     ext_span = _external_span(size, endian, tag_id, field_type, count, val_bytes)
                     if ext_span is not None:
                         zero_candidates.append(ext_span)
+                    if tag_id in _METADATA_IFD_TAGS:
+                        for nested_off in _read_int_array(buf, endian, field_type, count, val_bytes):
+                            if 8 <= nested_off < size:
+                                queue.append((nested_off, True, True))
                 continue
 
             protected.append((ifd_off, table_end))
@@ -261,7 +295,7 @@ def strip_tiff_metadata_lossless(source_path: Path, output_path: Path, *, keep_s
                         for sub_off in _read_int_array(buf, endian, field_type, count, val_field):
                             if 8 <= sub_off < size:
                                 queue.append((sub_off, False, False))
-                    elif tag_id == _TAG_EXIF_IFD:
+                    elif tag_id in _METADATA_IFD_TAGS and (tag_id == _TAG_EXIF_IFD or not keep_standard):
                         exif_targets = _read_int_array(buf, endian, field_type, count, val_field)
                         if not keep_standard:
                             removed_any = True

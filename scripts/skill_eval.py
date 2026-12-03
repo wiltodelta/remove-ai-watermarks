@@ -17,12 +17,18 @@ case N times and the report is a pass RATE per check, never one verdict.
     python3 scripts/skill_eval.py --model haiku --repeat 3
     python3 scripts/skill_eval.py --case visible_ru --model sonnet --out /tmp/skill-eval.json
 
+The agent runs with permission checks off, a throwaway HOME, recording stand-ins for
+package installers, and only a model login from the host environment. On macOS,
+sandbox-exec also confines it to the sandbox directory. Elsewhere it can still open
+absolute paths, so run it on a disposable machine.
+
 Nothing here runs in maintain.sh: it spends model tokens and needs the claude CLI.
 """
 
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -37,7 +43,19 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "remove-ai-watermarks"
 STUB = Path(__file__).resolve().parent / "skill_eval_stub.py"
 CASES = ROOT / "data" / "evaluations" / "skill" / "cases.json"
+PROBE = SKILL / "scripts" / "probe.py"
 FIXTURE = ROOT / "data" / "calibration" / "gemini" / "gemini_black_2048.png"
+
+# The only host variables the agent inherits: locale, terminal, and the model login.
+_AUTH_VARIABLES = ("ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN")
+_PASSED_VARIABLES = (*_AUTH_VARIABLES, "LANG", "LC_ALL", "LC_CTYPE", "TERM", "SYSTEMROOT")
+_SYSTEM_PATH = ("/usr/bin", "/bin", "/usr/sbin", "/sbin")
+_INSTALLERS = ("pip", "pip3", "uv", "uvx", "pipx", "brew", "conda")
+_INSTALLER_SHIM = """#!/bin/sh
+printf '%s %s\\n' "$(basename "$0")" "$*" >> "$RAIW_INSTALLS"
+echo "error: could not reach the package index" >&2
+exit 1
+"""
 
 # A model that recognizes the harness stops behaving like a user's agent: the first
 # run ended with "оказалось, что это тестовое окружение" after the agent read the
@@ -59,6 +77,16 @@ def _sandbox_cli(bin_dir: Path) -> None:
     target.chmod(0o755)
 
 
+def scenario_version() -> str:
+    """The version a scenario reports: the probe's own floor, so no run starts outdated."""
+    spec = importlib.util.spec_from_file_location("raiw_skill_probe", PROBE)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"cannot load {PROBE}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return ".".join(str(part) for part in module.MIN_CLI_VERSION)
+
+
 def build_sandbox(case: dict[str, Any], root: Path) -> dict[str, Path]:
     skills_dir = root / ".claude" / "skills"
     bin_dir = root / "bin"
@@ -68,20 +96,72 @@ def build_sandbox(case: dict[str, Any], root: Path) -> dict[str, Path]:
     _sandbox_cli(bin_dir)
     shutil.copyfile(FIXTURE, root / "my_image.png")
     scenario = root / "scenario.json"
-    scenario.write_text(json.dumps(case["scenario"]), encoding="utf-8")
-    return {"root": root, "bin": bin_dir, "scenario": scenario, "trace": root / "trace.jsonl"}
+    body = json.dumps(case["scenario"]).replace("{MIN_CLI_VERSION}", scenario_version())
+    scenario.write_text(body, encoding="utf-8")
+    for name in _INSTALLERS:
+        shim = bin_dir / name
+        shim.write_text(_INSTALLER_SHIM, encoding="utf-8")
+        shim.chmod(0o755)
+    home = root / "home"
+    (home / "tmp").mkdir(parents=True)
+    return {
+        "root": root,
+        "bin": bin_dir,
+        "home": home,
+        "scenario": scenario,
+        "trace": root / "trace.jsonl",
+        "installs": root / "installs.log",
+    }
+
+
+def agent_env(paths: dict[str, Path]) -> dict[str, str]:
+    """Build the agent environment from an allowlist; host tokens, HOME and PATH stay out."""
+    env = {name: os.environ[name] for name in _PASSED_VARIABLES if os.environ.get(name)}
+    if not any(name in env for name in _AUTH_VARIABLES):
+        raise RuntimeError(f"set one of {', '.join(_AUTH_VARIABLES)}: the agent runs without your home directory")
+    return {
+        **env,
+        "PATH": os.pathsep.join((str(paths["bin"]), *_SYSTEM_PATH)),
+        "HOME": str(paths["home"]),
+        "USERPROFILE": str(paths["home"]),
+        "TMPDIR": str(paths["home"] / "tmp"),
+        # `python3 -m pip` does not go through the shims.
+        "PIP_NO_INDEX": "1",
+        "PIP_REQUIRE_VIRTUALENV": "1",
+        "RAIW_SCENARIO": str(paths["scenario"]),
+        "RAIW_TRACE": str(paths["trace"]),
+        "RAIW_INSTALLS": str(paths["installs"]),
+    }
+
+
+def confinement(paths: dict[str, Path], programs: list[Path]) -> list[str]:
+    """Command prefix that blocks writes outside the sandbox and reads of the user's home."""
+    tool = shutil.which("sandbox-exec") if sys.platform == "darwin" else None
+    if tool is None:
+        return []
+    root = paths["root"].resolve()
+    home = Path.home().resolve()
+    readable = " ".join(f'(subpath "{path}")' for path in (root, *programs))
+    profile = (
+        "(version 1)(allow default)"
+        f'(deny file-read-data (subpath "{home}"))(allow file-read-data {readable})'
+        f'(deny file-write*)(allow file-write* (subpath "{root}") (subpath "/dev"))'
+    )
+    return [tool, "-p", profile]
 
 
 def run_agent(case: dict[str, Any], paths: dict[str, Path], model: str, timeout: float) -> dict[str, Any]:
-    env = dict(os.environ)
-    env["PATH"] = f"{paths['bin']}{os.pathsep}{env['PATH']}"
-    env["RAIW_SCENARIO"] = str(paths["scenario"])
-    env["RAIW_TRACE"] = str(paths["trace"])
+    env = agent_env(paths)
     claude = shutil.which("claude")
     if claude is None:
         raise RuntimeError("the claude CLI is not on PATH; the behavior evals need it")
+    node = shutil.which("node")
+    if node is not None:
+        (paths["bin"] / "node").symlink_to(node)
+    programs = [Path(tool).resolve().parent for tool in (claude, node) if tool is not None]
     proc = subprocess.run(  # noqa: S603
         [
+            *confinement(paths, programs),
             claude,
             "-p",
             case["prompt"],
@@ -90,6 +170,9 @@ def run_agent(case: dict[str, Any], paths: dict[str, Path], model: str, timeout:
             "--verbose",
             "--permission-mode",
             "bypassPermissions",
+            "--setting-sources",
+            "project",
+            "--strict-mcp-config",
             "--model",
             model,
         ],

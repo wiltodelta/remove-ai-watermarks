@@ -212,14 +212,8 @@ def worker(args: argparse.Namespace) -> None:
             return str(tokenizer.decode(tokens[0][inputs["input_ids"].shape[1] :], skip_special_tokens=True))
 
         prefix = f"{args.worker}-{language}"
-        previous_path = args.input_dir / f"{args.worker}.json" if args.input_dir else None
-        previous: dict[str, Any] = (
-            json.loads(previous_path.read_text()) if previous_path and previous_path.exists() else {}
-        )
-        frozen: dict[str, Any] | None = next(
-            (row for row in previous.get("cases", []) if row["language"] == language), None
-        )
-        if frozen is not None:
+        if args.input_dir:
+            previous, frozen = frozen_case(args.input_dir, args.worker, language)
             source = (args.input_dir / f"{prefix}-source.txt").read_text()
             baseline = (args.input_dir / f"{prefix}-baseline.txt").read_text()
             if sha(source) != frozen["source_sha256"]:
@@ -238,6 +232,7 @@ def worker(args: argparse.Namespace) -> None:
         control = watermark.detect_watermark(baseline)
         row = {
             "language": language,
+            "source_origin": "replayed" if args.input_dir else "generated",
             "before": before,
             "baseline": control,
             "source_sha256": sha(source),
@@ -262,6 +257,29 @@ def worker(args: argparse.Namespace) -> None:
         report["cases"].append(row)
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2, default=lambda x: x.item()))
         log.info("Result %s %s", args.worker, row)
+
+
+def frozen_case(input_dir: Path, scheme: str, language: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Return the frozen report and case row, refusing a replay whose source is missing."""
+    path = input_dir / f"{scheme}.json"
+    if not path.is_file():
+        raise ValueError(f"Frozen run has no report for {scheme}: {path}")
+    previous: dict[str, Any] = json.loads(path.read_text())
+    for row in previous.get("cases", []):
+        if row["language"] == language:
+            return previous, row
+    raise ValueError(f"Frozen run has no {language} case for {scheme}: {path}")
+
+
+def worker_command(args: argparse.Namespace, scheme: str) -> list[str]:
+    """Build the worker argv from resolved options; workers start in the reference checkout."""
+    command = [sys.executable, str(Path(__file__).resolve())]
+    for name, value in vars(args).items():
+        if value is None or name in {"worker", "schemes"}:
+            continue
+        values = value if isinstance(value, list) else [value]
+        command += [f"--{name.replace('_', '-')}", *map(str, values)]
+    return [*command, "--worker", scheme]
 
 
 def main() -> None:
@@ -302,7 +320,7 @@ def main() -> None:
     ).strip()
     summary: dict[str, Any] = {"markllm_revision": revision, "model": args.model, "schemes": []}
     for scheme in schemes:
-        command = [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], "--worker", scheme]
+        command = worker_command(args, scheme)
         log.info("Starting %s", scheme)
         with (args.output_dir / f"{scheme}.log").open("w") as output:
             try:

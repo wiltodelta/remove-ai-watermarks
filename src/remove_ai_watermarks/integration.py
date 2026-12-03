@@ -17,6 +17,8 @@ import sys
 from pathlib import Path
 from typing import Any, cast
 
+from remove_ai_watermarks._internal.constants import VIDEO_PROFILE_ALIASES
+
 log = logging.getLogger(__name__)
 
 
@@ -165,9 +167,29 @@ def validate_arguments(operation: dict[str, Any], arguments: Any) -> dict[str, A
             for item in value:
                 check(name, item, spec["items"])
 
+    values = dict(arguments)
     for name, value in arguments.items():
-        check(name, value, schema["properties"][name])
-    return dict(arguments)
+        spec = schema["properties"][name]
+        # The CLI accepts the pre-0.78 profile names; the advertised enum stays canonical.
+        if isinstance(value, str) and value not in spec.get("enum", [value]):
+            values[name] = VIDEO_PROFILE_ALIASES.get(value, value)
+        check(name, values[name], spec)
+    return values
+
+
+def _file_ids(directory: Path) -> set[tuple[int, int]]:
+    """Identify the files a batch reads or writes; batches do not recurse."""
+    stats = (entry.stat() for entry in directory.iterdir() if entry.is_file())
+    return {(stat.st_dev, stat.st_ino) for stat in stats}
+
+
+def require_distinct_output(source: Path, output: str, *, message: str) -> None:
+    """Refuse an output that is the source, or a hard link to a source file."""
+    out_path = Path(output)
+    if out_path.resolve() == source.resolve() or (out_path.exists() and source.exists() and out_path.samefile(source)):
+        raise ValueError(message)
+    if out_path.is_dir() and source.is_dir() and _file_ids(source) & _file_ids(out_path):
+        raise ValueError(message)
 
 
 def plan_operation(operation: dict[str, Any], arguments: dict[str, Any]) -> tuple[list[str], str | None]:
@@ -178,8 +200,6 @@ def plan_operation(operation: dict[str, Any], arguments: dict[str, Any]) -> tupl
     parameters = operation["parameters"]
     output_parameter = next((p for p in parameters if p["name"] in {"output", "output_dir"}), None)
     if operation["command"][-1] == "metadata" and not values.get("remove"):
-        output_parameter = None
-    if operation["command"] == ["visible"] and values.get("detect"):
         output_parameter = None
     output = None
     if output_parameter is not None:
@@ -198,8 +218,9 @@ def plan_operation(operation: dict[str, Any], arguments: dict[str, Any]) -> tupl
         if media_suffix is not None:
             default = source.with_name(source.stem + media_suffix)
         output = values.get(key) or str(default)
-        if Path(output).resolve() == source:
-            raise ValueError("Output must differ from the source; integrations never overwrite an input")
+        require_distinct_output(
+            source, output, message="Output must differ from the source; integrations never overwrite an input"
+        )
         values[key] = output
     flags: list[str] = []
     positional: list[str] = []

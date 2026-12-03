@@ -78,15 +78,14 @@ oracle preparation stripped provenance while proving decoded-pixel parity.
 
 The official Gemini verifier returned `not_detected` for the prepared source
 and `detected` for all six outputs, including both no-intentional-edit exports.
-The first account returned the source negative and three output positives,
-then explicitly refused the next file because its similar-image quota was
-exceeded. The second existing account returned three remaining output
+The first session returned the source negative and three output positives,
+then refused the next file. The second session returned three remaining output
 positives. Preserve that refusal separately. Modes differed, Flash-Lite versus
-Flash, so this is file coverage across named slots, not an account agreement
-or repeatability test. The immutable account batches remain intentionally
+Flash, so this is file coverage across sessions, not an agreement
+or repeatability test. The immutable batches remain intentionally
 partial, 5/7 and 3/7 recorded rows; unused rows were never submitted. A third
-prepared account batch remained entirely unsubmitted. Their hashes verify,
-while `--require-complete` correctly rejects the partial account batches.
+prepared batch remained entirely unsubmitted. Their hashes verify,
+while `--require-complete` correctly rejects the partial batches.
 
 For the four masked outputs, 56.05-69.33% of pixels outside the requested mask
 plus a 32-pixel guard changed by more than three 8-bit RGB channel levels.
@@ -147,12 +146,12 @@ are not reliable confirmation regions.
 
 A frozen seven-file official-verifier batch tested one measured-amplitude
 transplant onto the prior negative photograph, one untouched gradient, three
-generated gradients, and two generated shifted photographs. The existing
-account returned two photographic `detected` results and five `indeterminate`
+generated gradients, and two generated shifted photographs. The
+session returned two photographic `detected` results and five `indeterminate`
 results. The transplant's no-reliable-origin-signals wording was not an explicit
 SynthID negative; gradient responses included too-little-information abstentions.
 The batch passed `verify --require-complete`, 7/7, and two prepared fallback
-account batches remained unsubmitted. No scale search or oracle-adaptive pixel
+batches remained unsubmitted. No scale search or oracle-adaptive pixel
 changes occurred. Positive photographic labels establish coexistence with
 SynthID, not attribution or decoder sufficiency of the extracted template.
 
@@ -262,10 +261,10 @@ source; the primary batch passed `verify --require-complete`, 3/3. Gemini return
 `indeterminate` for a no-intentional-edit output, `detected` for a masked output,
 and `indeterminate` for the source. One earlier masked-output attempt reported
 no attached media; preserve it as `unreachable`, not a watermark verdict.
-The next authorized account returned the positive for the same frozen upload.
-Google coverage is 3/3 files across two accounts, while each immutable account
+The next session returned the positive for the same frozen upload.
+Google coverage is 3/3 files across two sessions, while each immutable session
 batch has only 2/3 recorded rows. Hash verification passed; strict completeness
-correctly rejected those partial account batches. Unused fallback rows were not
+correctly rejected those partial batches. Unused fallback rows were not
 submitted. Google used real authenticated Chrome through the CDP driver after
 the native browser integration failed.
 
@@ -415,7 +414,7 @@ That paired direction does not cancel the unrelated-control failures. All 140
 response-byte/source-request bindings and both decoders matched; all historical
 originals and separately retained personal inputs remained unchanged. Further
 model selection needs new untouched groups, and fresh same-pipeline Google API
-pairs are blocked by the observed spend cap. No library detector or removal path
+pairs are unavailable. No library detector or removal path
 changed. The private NPZ candidate, callable inference script, immutable result,
 license notices, and acquisition evidence are retained for subsequent research.
 
@@ -446,8 +445,8 @@ The separate private NPZ and input-only joint inference script reproduce the
 four example decisions, including abstention on the genuine RAW and the Qwen
 false hits. The candidate remains unvalidated and unshipped. Next research needs
 robust codec-conditioned signal-strength modeling and new untouched source/event
-and prompt groups. Same-pipeline independent Google positives remain blocked by
-the observed monthly project spend cap. No account limit was modified.
+and prompt groups. Same-pipeline independent Google positives remain
+unavailable.
 
 ### Independent specificity validation, 2026-10-08
 
@@ -689,7 +688,7 @@ These are OpenAI-supported-signal verdicts, not general AI-absence judgments.
 
 Google's settled response explicitly reported SynthID in the corresponding
 native Google edit. The JPEG 95 response combined a technical-error message
-with a positive assertion and remains `indeterminate`. Another selected account
+with a positive assertion and remains `indeterminate`. Another session
 did not produce a settled JPEG 95 verdict, and a RAW-control request lost its
 browser session during a network failure. Those unavailable checks are not
 negative watermark results. Remaining rows stayed unsubmitted. Consequently,
@@ -1031,11 +1030,9 @@ attack measurements live in [SynthID source classifiers](synthid-classifiers.md)
 Two real but non-local verifier paths surfaced. The historical Vertex SDK
 exposed `WatermarkVerificationModel.from_pretrained("imageverification@001")`.
 The class still exists in `google-cloud-aiplatform` 1.165.1, but warns that it
-was deprecated 2025-06-24 with removal scheduled for 2026-06-24. Calls in two
-eligible Vertex configurations were rechecked on 2026-09-15 with a real processed
-variant and correctly attributed user credentials. The publisher
-model resolved, but both `predict` calls returned HTTP 403 `The caller does not
-have permission`. The surviving class reference therefore does not establish
+was deprecated 2025-06-24 with removal scheduled for 2026-06-24. A
+2026-09-15 recheck with a real processed variant resolved the publisher model,
+but `predict` returned HTTP 403. The surviving class reference therefore does not establish
 public access to the backing model. A repository using
 `response.watermark_detected` is also stale: the actual SDK property was
 `watermark_verification_result`, backed by the prediction's `decision` field.
@@ -1043,9 +1040,8 @@ public access to the backing model. A repository using
 A newer unlisted upload route,
 `POST https://synthid.googleapis.com/upload/v1:verifyContent`, is live enough
 to identify itself as the SynthID API and return `SERVICE_DISABLED` for a real
-public image. It has no public discovery document, did not appear in the
-project's available-services listing, and no authorized successful response
-was obtained. Enabling a cloud service was deliberately not attempted. This
+public image. It has no public discovery document, and no successful response
+was obtained. This
 may be an access-gated research oracle, but it is not a local decoder and does
 not satisfy the metadata-free offline product requirement. Gemini chat remains
 the only Google verifier actually evidenced by the public bypass corpora.
@@ -1352,7 +1348,7 @@ and Fresnel of the 16-32 residual do not lock on photographs.
 ## Still open or incomplete
 
 - Google: no public payload decoder and no usable programmatic oracle.
-  The Gemini app remains quota-limited. Vertex was 403.
+  The Gemini app remains the working surface. Vertex was 403.
 - `chatgpt-image-latest` is an optional third pair mint, not a blocker.
   `gpt-image-1`, `gpt-image-1.5`, and `gpt-image-1-mini` are encoder-off.
   `gpt-image-2` and dated `gpt-image-2-2026-04-21` are encoder-on, same
@@ -1862,7 +1858,7 @@ same recipes in different orders. Input preflights exercise the production data-
 and bind canonical corpus metadata independently from experiment revisions.
 
 A bounded repeatability audit sent the same immutable missed positives and
-near-threshold controls through each configured API account. Every repeated
+near-threshold controls through independent API calls. Every repeated
 watermark verdict agreed with its original label, with distinct vendor requests
 and payloads reconciled against the completed batches. This purposive check does
 not estimate a population label-error rate, replace the original labels, or

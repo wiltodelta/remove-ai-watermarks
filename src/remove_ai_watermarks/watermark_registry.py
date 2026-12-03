@@ -810,7 +810,7 @@ _REGISTRY: tuple[KnownMark, ...] = (
         manufacturer="samsung",
         label_regime=None,
         provenance_signals=("samsung_genai",),
-        platform="Samsung Galaxy AI (visible 'Contenuti generati dall'AI' mark detected)",
+        platform="Samsung Galaxy AI (visible AI content mark detected)",
     ),
     _text_mark(
         "runninghub",

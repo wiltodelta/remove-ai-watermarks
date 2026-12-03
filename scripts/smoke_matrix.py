@@ -487,7 +487,8 @@ def _media_rows(r: Runner, tmp: Path) -> None:
     r.run("text metadata --remove", ["text", "metadata", str(tagged_txt), "--remove", "-o", str(clean_txt)])
     r.check(
         "text metadata --remove strips hidden tag",
-        clean_txt.is_file() and "\ue0063" not in clean_txt.read_text(encoding="utf-8", errors="ignore"),
+        clean_txt.is_file()
+        and not any(0xE0000 <= ord(char) <= 0xE007F for char in clean_txt.read_text(encoding="utf-8", errors="ignore")),
         "missing text output or surviving Unicode Tag",
     )
 

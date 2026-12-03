@@ -26,6 +26,8 @@ import numpy as np
 from remove_ai_watermarks import image_io
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from numpy.typing import NDArray
 
 logger = logging.getLogger(__name__)
@@ -317,6 +319,31 @@ def _template_match_best(
 def template_match_score(box_mask: NDArray[Any], scale_base: int, config: TextMarkConfig) -> float:
     """Zero-mean normalized correlation of the expected glyph against ``box_mask``."""
     return _template_match_best(box_mask, scale_base, config)[0]
+
+
+def iter_match_peaks(
+    scores: NDArray[Any],
+    template_w: int,
+    template_h: int,
+    *,
+    floor: float,
+    limit: int = 16,
+) -> Iterator[tuple[float, int, int]]:
+    """Yield distinct match peaks, strongest first, so a gate can reject one and try the next.
+
+    The strongest peak is always yielded; the rest only at or above ``floor``, so a
+    frame without a plausible match costs one ``minMaxLoc``. Around each consumed peak
+    half a template height is suppressed, and ``limit`` bounds the work on dense texture.
+    """
+    radius = max(1, min(template_w, template_h) // 2)
+    for index in range(limit):
+        _, score, _, (x, y) = cv2.minMaxLoc(scores)
+        if index and score < floor:
+            return
+        yield float(score), int(x), int(y)
+        if index == 0:
+            scores = scores.copy()
+        scores[max(0, y - radius) : y + radius + 1, max(0, x - radius) : x + radius + 1] = -1.0
 
 
 def glyph_detail_ncc(patch: NDArray[Any], template: NDArray[Any]) -> float:

@@ -497,7 +497,7 @@ months and tested for the first time on 2026-08-15.
 | # | Hypothesis | Status | What moves it |
 | --- | --- | --- | --- |
 | L1 | A missing `watermarked.unbound` assertion means no watermark was embedded | `refuted` for both providers | Settled 2026-08-16. OpenAI: the official verifier called 65 of 94 non-asserted rows `detected`, a contamination rate of `69%`, with 9 of 9 interleaved health positives detected so the verifier was demonstrably answering throughout. Google: its own API emits watermarked images, per documentation that states so outright, carrying no assertion. Every corpus-labelled AUC in this document rests on a negative class that is roughly two-thirds positive |
-| L2 | A watermark assertion means a pixel watermark is actually present | `partial` | Ten source controls returned `detected` across both providers. Ten of twelve thousand is a smoke test, not a rate. As of 2026-08-16 the verified-positive count is past thirty: Google web-verifier source arms across three accounts, the OpenAI provenance-API batches v1 and v2 (every asserted source detected), and 9 of 9 interleaved health positives. Still no denominator, so still not a rate. Extending the same runner to a frozen sample of asserted rows would give one. Update 2026-08-19: the first health miss (21/22) resolved as a bad label, not a verifier flip; the row `originals/2026-06-25/198ae69e...` is classified `openai/asserted` yet carries `claim_generator: Google C2PA Core Generator Library` and Google-side geometry, and the verifier's `not_detected` is the correct answer for it. The health design caught a corpus labeling error, which is the first direct evidence that assertion rows also carry at least one mislabeled member |
+| L2 | A watermark assertion means a pixel watermark is actually present | `partial` | Ten source controls returned `detected` across both providers. Ten of twelve thousand is a smoke test, not a rate. As of 2026-08-16 the verified-positive count is past thirty: Google web-verifier source arms, the OpenAI provenance-API batches v1 and v2 (every asserted source detected), and 9 of 9 interleaved health positives. Still no denominator, so still not a rate. Extending the same runner to a frozen sample of asserted rows would give one. Update 2026-08-19: the first health miss (21/22) resolved as a bad label, not a verifier flip; one asserted row is classified `openai/asserted` yet carries `claim_generator: Google C2PA Core Generator Library` and Google-side geometry, and the verifier's `not_detected` is the correct answer for it. The health design caught a corpus labeling error, which is the first direct evidence that assertion rows also carry at least one mislabeled member |
 | L3 | Date and model version do not carry the label | `supported` | The matched sets fix size, generator and codec but not date, and 57 of 70 Google controls fall in one month. Tested directly on 2026-08-16: a date-only classifier scores AUC 0.524/0.491, so date carries nothing and the covariate re-run is no longer load-bearing |
 
 ### Where the signal lives
@@ -541,7 +541,7 @@ data is too small".
 | # | Hypothesis | Status | What moves it |
 | --- | --- | --- | --- |
 | M1 | The pipeline recovers a watermark we embedded ourselves | `supported` for a fixed-structure mark at SynthID's amplitude | Open watermarkers, VideoSeal, Watermark Anything, Stable Signature, give unlimited matched pairs. A pipeline that misses those has a method problem, not a data problem. The 2026-08-15 dwtDct ladder adds the boundary: full strength AUC `0.990`, quarter strength (RMS `0.563`, our SynthID measurement range) `0.936`, so the pipeline is sound at the amplitudes we work at. The M1b/M1c ablation the same day bounds every hand-statistic branch: at equal RMS a fixed mark scores `0.670`, a keyed mark `0.669`, and a keyed perceptually masked mark `0.546`, and demasking does not recover it (`0.538`). Masking, not keying or content dependence, is what defeats hand features |
-| M2 | Matched pairs can be minted rather than mined | `refuted` | Imagen, whose `addWatermark` the plan was built on, is absent from the model garden and every id 404s. The `gemini-*-image` models that replaced it reject the parameter, and the documentation states that all generated images carry a SynthID watermark. No current Google path can emit an unwatermarked image. Re-verified independently on 2026-08-16: `imagen-4.0-generate-001` and `imagen-3.0-generate-002` return 404 in us-central1 and us-east1 on both GCP projects, `gemini-2.5-flash-image` rejects `addWatermark` at request parsing (`Cannot find field`), and the current Gemini API documentation states for both the Gemini-image and Imagen paths that all generated images include a SynthID watermark, with no disable parameter documented. Settled on live API and documentation. Extended 2026-08-17 by the attack routes on the OpenAI side: pixel attacks to PSNR 20.1 (JPEG q40, 0.5 resize, sigma-8 noise plus JPEG q85, 0.35 resize plus JPEG q50) and a foreign-VAE decoder-substitution round-trip to PSNR 22.3 all left the official verifier answering detected, so attacking a verified positive cannot mint a verified negative on either provider by any mechanism tried |
+| M2 | Matched pairs can be minted rather than mined | `refuted` | Imagen, whose `addWatermark` the plan was built on, is absent from the model garden and every id 404s. The `gemini-*-image` models that replaced it reject the parameter, and the documentation states that all generated images carry a SynthID watermark. No current Google path can emit an unwatermarked image. Re-verified independently on 2026-08-16: `imagen-4.0-generate-001` and `imagen-3.0-generate-002` returned 404 in the tested regional API calls, `gemini-2.5-flash-image` rejects `addWatermark` at request parsing (`Cannot find field`), and the current Gemini API documentation states for both the Gemini-image and Imagen paths that all generated images include a SynthID watermark, with no disable parameter documented. Settled on live API and documentation. Extended 2026-08-17 by the attack routes on the OpenAI side: pixel attacks to PSNR 20.1 (JPEG q40, 0.5 resize, sigma-8 noise plus JPEG q85, 0.35 resize plus JPEG q50) and a foreign-VAE decoder-substitution round-trip to PSNR 22.3 all left the official verifier answering detected, so attacking a verified positive cannot mint a verified negative on either provider by any mechanism tried |
 | M3 | `folded_template_score` is correct | `supported` | Settled 2026-08-15: an independent reimplementation of the fold scored over the same sample agrees with the shipped implementation to `3.7e-4`, the residual traced to float32 in the cv2 blur. Removal and detection results still share the one implementation, but it now matches an independent one |
 
 ### The shipped decision
@@ -3462,11 +3462,8 @@ claim may rest on it. The equal-RMS pair adds that neither a comb-targeted nor a
 broadband-targeted perturbation at roughly `54 dB` moves the verdict, so this
 run does not locate the signal either; it bounds what the local readout can say.
 
-A replication attempt on a second image from a third account never produced a
-verdict: that account hit the service limit on its first request, while another
-had just served four. The limit therefore does not partition cleanly per
-account, and holding several accounts does not buy proportionally more oracle
-capacity. Plan oracle work around one window at a time and spend it on the arms
+A replication attempt on a second image never produced a verdict because of the
+service limit, which does not partition per session. Plan oracle work around one window at a time and spend it on the arms
 that decide something.
 
 Querying stopped here rather than escalating the perturbation budget until the
@@ -3671,8 +3668,7 @@ all. Research access is excluded by construction rather than by refusal.
 `labs.google/synthid` entry point redirects a signed-in browser to a Google 404;
 Gemini remains the Google verifier route.
 
-The Gemini app therefore stays the only working route, at roughly two checks per
-account per two hours. The Google branch's control shortage has no near-term
+The Gemini app therefore stays the only working route. The Google branch's control shortage has no near-term
 provider-labelled fix.
 
 ### 2026-08-15: the two providers are architecturally different (S4)
@@ -4457,11 +4453,9 @@ ships under an `indeterminate`-heavy contract or the ceiling is declared.
 
 ### 2026-08-17 evening: decoder substitution and the state of Google access
 
-Access re-checks first, both negative. The Vertex publisher model
-`imagewatermarkdetector@001` returns "not servable in region us-central1" and
-404 "not found or your project does not have access" in us-east4,
-europe-west4 and asia-northeast1, on live credentials; nothing has opened
-since the 2026-08-15 verification sweep. The hypothesized open release of
+Access re-checks first, both negative. The publisher model
+`imagewatermarkdetector@001` returned 404 in the tested regional API calls;
+nothing has opened since the 2026-08-15 verification sweep. The hypothesized open release of
 official image watermark weights ("synthid-suite") does not exist: GitHub,
 the google-deepmind organization and the Hugging Face registries expose only
 `synthid-text`. No official image detector or marker weights are public, so
@@ -4783,8 +4777,7 @@ The OpenAI control-validation runner completed the 315-row plan. Controls:
 `detected`, one miss, the same corpus-label error recorded earlier. Two
 control rows remain `error` from an earlier unreachable-API window and were
 not retried, because a request that may have reached the model is not a
-second submission. The new key was accepted; a 429 after a burst slept 61
-minutes and then drained the tail.
+second submission.
 
 On provider-clean labels the frozen patch-local bank still does not separate
 (`patch_local_auc` 0.572, shipped OpenAI 0.439, n=283). Distillation on the

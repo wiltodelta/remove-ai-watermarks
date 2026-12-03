@@ -27,6 +27,7 @@ import json
 import logging
 import shutil
 import sys
+import wave
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -64,6 +65,20 @@ def bit_accuracy(decoded: Sequence[int], message: Sequence[int]) -> float:
     return sum(int(a == b) for a, b in zip(decoded, message, strict=True)) / len(message)
 
 
+def decode_wav_artifact(path: Path) -> tuple[np.ndarray, str]:
+    """Decode a saved mono PCM16 WAV, requiring the same bytes before and after."""
+    from audioseal_experiment import SAMPLE_RATE
+
+    digest = sha256_file(path)
+    with wave.open(str(path), "rb") as stream:
+        if (stream.getnchannels(), stream.getsampwidth(), stream.getframerate()) != (1, 2, SAMPLE_RATE):
+            raise ValueError(f"unexpected WAV layout: {path}")
+        pcm = np.frombuffer(stream.readframes(stream.getnframes()), dtype="<i2")
+    if sha256_file(path) != digest:
+        raise ValueError(f"artifact changed during measurement: {path}")
+    return pcm.astype(np.float32) / 32768.0, digest
+
+
 def audio_cells(out_dir: Path) -> list[dict[str, object]]:
     import importlib.metadata as md
 
@@ -74,7 +89,8 @@ def audio_cells(out_dir: Path) -> list[dict[str, object]]:
     message_b = message_bits(FORGED_SEED)
     rows: list[dict[str, object]] = []
 
-    def measure(label: str, samples: np.ndarray, path: Path | None = None) -> dict[str, object]:
+    def measure(label: str, path: Path) -> np.ndarray:
+        samples, digest = decode_wav_artifact(path)
         reading = audioseal_oracle.read(detector, samples)
         row: dict[str, object] = {
             "scheme": "audioseal",
@@ -82,12 +98,12 @@ def audio_cells(out_dir: Path) -> list[dict[str, object]]:
             "presence_frac": round(reading.frac_above_threshold, 6),
             "bit_accuracy_vs_a": round(bit_accuracy(reading.decoded_bits, message_a), 6),
             "bit_accuracy_vs_b": round(bit_accuracy(reading.decoded_bits, message_b), 6),
+            "sha256": digest,
+            "measurement_domain": "decoded_artifact",
         }
-        if path is not None:
-            row["sha256"] = sha256_file(path)
         rows.append(row)
         log.info("%s", json.dumps(row, sort_keys=True))
-        return row
+        return samples
 
     carrier_name = "tone_stack"
     clean = synth_audio_carrier(carrier_name, 8.0)
@@ -95,32 +111,32 @@ def audio_cells(out_dir: Path) -> list[dict[str, object]]:
     workdir.mkdir()
     clean_path = workdir / "clean.wav"
     clean_path.write_bytes(wav_pcm16_bytes(clean, SAMPLE_RATE))
-    measure("clean", clean, clean_path)
+    clean = measure("clean", clean_path)
 
     marked_a = np.asarray(audioseal_oracle.embed(generator, clean, message_a), dtype=np.float32)
     marked_a_path = workdir / "marked_a.wav"
     marked_a_path.write_bytes(wav_pcm16_bytes(marked_a, SAMPLE_RATE))
-    measure("marked_a", marked_a, marked_a_path)
+    marked_a = measure("marked_a", marked_a_path)
 
     removed = numpy_attacks(marked_a)["noise_snr10"]
     removed_path = workdir / "removed.wav"
     removed_path.write_bytes(wav_pcm16_bytes(removed, SAMPLE_RATE))
-    measure("removed_noise", removed, removed_path)
+    removed = measure("removed_noise", removed_path)
 
     forged_on_clean = np.asarray(audioseal_oracle.embed(generator, clean, message_b), dtype=np.float32)
     path = workdir / "forged_on_clean.wav"
     path.write_bytes(wav_pcm16_bytes(forged_on_clean, SAMPLE_RATE))
-    measure("forged_b_on_clean", forged_on_clean, path)
+    measure("forged_b_on_clean", path)
 
     forged_on_marked = np.asarray(audioseal_oracle.embed(generator, marked_a, message_b), dtype=np.float32)
     path = workdir / "forged_b_on_marked.wav"
     path.write_bytes(wav_pcm16_bytes(forged_on_marked, SAMPLE_RATE))
-    measure("forged_b_on_marked_a", forged_on_marked, path)
+    measure("forged_b_on_marked_a", path)
 
     forged_on_removed = np.asarray(audioseal_oracle.embed(generator, removed, message_b), dtype=np.float32)
     path = workdir / "forged_on_removed.wav"
     path.write_bytes(wav_pcm16_bytes(forged_on_removed, SAMPLE_RATE))
-    measure("forged_b_on_removed_a", forged_on_removed, path)
+    measure("forged_b_on_removed_a", path)
 
     rows.append(
         {

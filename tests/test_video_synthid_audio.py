@@ -144,7 +144,7 @@ def test_diffusion_extra_includes_scipy_for_audio_dac() -> None:
     assert any(dep.startswith("scipy") for dep in diffusion_deps)
 
 
-def test_remove_video_all_default_invisible_cleans_synthid_audio_even_without_metadata(
+def test_remove_video_all_invisible_needs_a_named_model_without_metadata(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -154,7 +154,7 @@ def test_remove_video_all_default_invisible_cleans_synthid_audio_even_without_me
     monkeypatch.setattr(wan, "can_run_wan_on_source", lambda *_a, **_k: False)
 
     # 1. Default include_invisible=True with omitted include_audio_invisible and profile='auto'
-    #    on a metadata-stripped Veo clip cleans audio via vendor='google' DAC.
+    #    leaves the pixels and audio of a clip whose model nobody named unchanged.
     out_auto = tmp_path / "veo_all_default.mp4"
     res_auto = video.remove_video_all(
         source,
@@ -164,9 +164,23 @@ def test_remove_video_all_default_invisible_cleans_synthid_audio_even_without_me
         temporal_stabilize=False,
         _invisible_runtime=rt,
     )
+    assert seen_vendors == []
+    assert res_auto.invisible_removed is False
+    assert res_auto.audio.stream_action == "copied_if_present"
+
+    #    Naming the model runs both stages.
+    res_named = video.remove_video_all(
+        source,
+        tmp_path / "veo_all_named.mp4",
+        include_invisible=True,
+        invisible_profile="synthid",
+        device="cpu",
+        temporal_stabilize=False,
+        _invisible_runtime=rt,
+    )
     assert seen_vendors == ["google"]
-    assert res_auto.audio.stream_action == "processed"
-    assert res_auto.audio_processed_streams == (0,)
+    assert res_named.audio.stream_action == "processed"
+    assert res_named.audio_processed_streams == (0,)
 
     # 2. Explicit include_audio_invisible=True (boolean True) with synthid profile also routes vendor='google'.
     seen_vendors.clear()

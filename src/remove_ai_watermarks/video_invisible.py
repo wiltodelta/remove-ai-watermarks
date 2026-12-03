@@ -251,7 +251,6 @@ def select_sampled_indices(
     """Return frame indices selected by the uniform relative-timestamp sampling schedule."""
     if not timestamps:
         return []
-    sample_period = 1.0 / effective_fps
     base_ts = float(timestamps[0])
     next_sample_time = 0.0
     selected: list[int] = []
@@ -259,9 +258,10 @@ def select_sampled_indices(
         rel_ts = float(ts) - base_ts
         if duration is not None and rel_ts + 1e-9 >= duration:
             break
-        if rel_ts + 1e-9 >= next_sample_time:
+        # Containers round frame times, some to a millisecond, so allow one.
+        if rel_ts + 1e-3 >= next_sample_time:
             selected.append(index)
-            next_sample_time += sample_period
+            next_sample_time = len(selected) / effective_fps
     return selected
 
 
@@ -775,12 +775,11 @@ def regenerate_video_candidate(
 
             for reference, candidate in _final_pairs():
                 if nut_writer is not None and active_timestamps is not None:
-                    ts_val = (
-                        active_timestamps[frame_count]
-                        if frame_count < len(active_timestamps)
-                        else active_timestamps[-1] + (frame_count - len(active_timestamps) + 1) / effective_fps
-                    )
-                    nut_writer.write(candidate, ts_val)
+                    if frame_count >= len(active_timestamps):
+                        raise ValueError(
+                            f"Decoded more video frames than the {len(active_timestamps)} presentation times"
+                        )
+                    nut_writer.write(candidate, active_timestamps[frame_count])
                 else:
                     write_raw_frame_bytes(frame_pipe, candidate)
                 if compute_metrics:
@@ -809,6 +808,8 @@ def regenerate_video_candidate(
                 nut_writer = None
             if frame_count < 2:
                 raise ValueError("The selected clip produced fewer than two frames")
+            if use_timestamped_nut and active_timestamps is not None and frame_count != len(active_timestamps):
+                raise ValueError(f"Decoded {frame_count} video frames for {len(active_timestamps)} presentation times")
             finish_raw_video_encoder(
                 process,
                 encoded_video,

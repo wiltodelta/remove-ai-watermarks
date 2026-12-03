@@ -62,7 +62,7 @@ remove-ai-watermarks audio batch ./tracks -o ./tracks_clean --mode all --invisib
 `--json`. Inspection reports metadata, a source SHA-256, stream geometry, named
 compatible decoder checks, and a suggested `recommended_recipe` when AI metadata
 or a compatible watermark signal is found. `--no-invisible` skips model inference.
-`--scheme` selects `audioseal` (default on `identify`/`invisible`), `auto` (scans every *installed* non-experimental compatible public decoder — `audioseal`, `wavmark`, and `perth` — without failing when an optional decoder extra is absent or a clip is shorter than WavMark's 1-second minimum window, leaving the overall status `unverified` only if no applicable decoder completes), `wavmark`, `perth`, `silentcipher`, or `all` (requires all named public
+`--scheme` selects `auto` (the default; scans every *installed* non-experimental compatible public decoder — `audioseal`, `wavmark`, and `perth` — without failing when an optional decoder extra is absent or a clip is shorter than WavMark's 1-second minimum window, leaving the overall status `unverified` only if no applicable decoder completes), `audioseal`, `wavmark`, `perth`, `silentcipher`, or `all` (requires all named public
 models, including the experimental SilentCipher-44k receiver). A missing explicitly requested decoder keeps the combined result unverified.
 For validated 24 and 48 kHz sources, AudioSeal checks both a resampled 16 kHz
 clock and the original sample clock. Other native clocks are not added automatically. JSON detections identify the clock in `decoder_sample_rate`;
@@ -98,7 +98,7 @@ See [audio coverage](audio-video-removal.md) for tested families and limits.
 
 `audio metadata` inspects (`--check`, default) or strips (`--remove`) AI creation tags and C2PA manifests on standalone audio files without altering PCM/compressed audio frames via stream-copy remuxing (`-o` / `--output` defaults to `<source>_clean<ext>`; `--keep-standard/--remove-all` controls non-AI tags; `--json` emits JSON).
 
-`audio all` provides the predictable single-file product contract (`<source>_clean<ext>` by default): it always strips verified AI metadata (`--keep-standard/--remove-all`) and, when `--invisible` is passed (`--no-invisible` is the default), runs compatible waveform watermark removal (`--scheme auto` by default, plus `--method`, `--vocoder-device`, `--vendor`, `--allow-unverified`, `--force`, `--verify/--no-verify`, `--low-memory`, `--stream`, `--json`). An explicit `--vendor` cohort implies the waveform stage even without `--invisible`. When `--invisible` finds no positive compatible watermark (and neither `--allow-unverified` nor `--force` is set) and the source carries no AI metadata, `audio all` copies the source file byte-for-byte rather than re-muxing container headers unnecessarily.
+`audio all` provides the predictable single-file product contract (`<source>_clean<ext>` by default). Input without AI metadata that needs no waveform processing or format change is copied byte for byte with `--keep-standard`. Otherwise it always strips verified AI metadata (`--keep-standard/--remove-all`) and, when `--invisible` is passed (`--no-invisible` is the default), runs compatible waveform watermark removal (`--scheme auto` by default, plus `--method`, `--vocoder-device`, `--vendor`, `--allow-unverified`, `--force`, `--verify/--no-verify`, `--low-memory`, `--stream`, `--json`). An explicit `--vendor` cohort implies the waveform stage even without `--invisible`. When `--invisible` finds no positive compatible watermark (and neither `--allow-unverified` nor `--force` is set) and the source carries no AI metadata, `audio all` copies the source file byte-for-byte rather than re-muxing container headers unnecessarily.
 
 `audio batch` processes every supported audio file in a top-level directory (`-o` / `--output-dir` defaults to `<dir>_clean`, `--mode [all|metadata]` defaults to `all`, with `--invisible/--no-invisible`, `--scheme`, `--method`, `--vocoder-device`, `--vendor`, `--allow-unverified`, `--force`, `--verify/--no-verify`, `--low-memory`, `--keep-standard/--remove-all`, and `--json`). Pass `--low-memory` on `audio invisible`, `audio all`, or `audio batch` to evict cached neural codec and detector weights from RAM/VRAM immediately after each call or file.
 
@@ -330,8 +330,8 @@ remove-ai-watermarks erase image.png \
   -o clean.png
 ```
 
-`erase` accepts `cv2` (the default for images), `migan`, `lama`, and `auto`, which
-selects the best installed backend. The corresponding optional extra must be
+`erase` accepts `auto` (the default), which selects the best installed backend
+(LaMa, then MI-GAN, then `cv2`), and an explicit `cv2`, `migan`, or `lama`. The corresponding optional extra must be
 installed for a learned backend. A video input is routed to `video erase`, where
 `--track` tracks moving user-specified boxes across frames via pyramidal Lucas-Kanade
 flow and Sobel/NCC template refinement.
@@ -360,12 +360,13 @@ remove-ai-watermarks metadata image.png --remove -o clean.png
 The same metadata commands accept supported audio containers. With ffprobe
 available, exact native Suno and Suno Studio creation comments are reported as
 `audio_generator`; ffmpeg is required for stream-copy removal outside ISOBMFF.
-The ffmpeg route drops all container tags and chapters, including ordinary
-ones; ISOBMFF uses targeted patches. This unsigned declaration is separate
+The ffmpeg route keeps ordinary tags (title, artist, and similar) and chapters
+with `--keep-standard`; ISOBMFF uses targeted patches. This unsigned declaration is separate
 from C2PA, fingerprints, and waveform
 watermarks. A quiet metadata report does not verify the audio samples.
 
-When `-o` is omitted, removal overwrites the source. Standard metadata is kept
+When `-o` is omitted, removal overwrites the source. If a marker survives, nothing
+is written and the source is left unchanged. Standard metadata is kept
 unless you pass `--remove-all`; that includes the display tags -- the ICC colour
 profile and the EXIF orientation -- which also survive every pixel-command
 re-encode (`all`, `visible`, `invisible`, `erase`), because colour and geometry
@@ -615,7 +616,7 @@ published only after the complete copy succeeds.
 
 For MKV and WebM, the inspector reads the native TC260
 `Segment.Tags.Tag.SimpleTag` entry. Removal uses ffmpeg stream copying to
-discard container tags and chapters without transcoding the streams.
+discard every tag except ordinary ones without transcoding the streams.
 AVI uses the normative `LIST/INFO/AIGC` chunk, while FLV uses the
 `script.onMetaData.AIGC` AMF0 string. Their bounded readers skip media payloads,
 and removal also uses ffmpeg stream copying.
@@ -666,7 +667,7 @@ calibration certifies the shipped operating point; the paired check above is an
 optional runtime audit, not a separate result state.
 
 On completion the command reports that video pixels were regenerated with the
-calibrated profile, not that this file received a fresh negative verdict. By default on SynthID video runs (`video invisible`, `video all --invisible`, `video batch --invisible`) when `[video,diffusion]` is installed, it also scrubs present audio tracks with 44.1 kHz DAC and prints the audio disposition (`ABSENT` when the source has no audio stream, `processed audio stream(s) ...` with `UNVERIFIED` for proprietary SynthID or `NOT_DETECTED` when public decoders verified removal, or `source audio copied unchanged if present` when `--no-audio-invisible` is passed or on clean non-Google Seedance tracks).
+calibrated profile, not that this file received a fresh negative verdict. By default on SynthID video runs (`video invisible`, `video all --invisible`, `video batch --invisible`) when `[video,diffusion]` is installed, it also scrubs present audio tracks with 44.1 kHz DAC and prints the audio disposition (`ABSENT` when the source has no audio stream, `processed audio stream(s) ...` with `UNVERIFIED` for proprietary SynthID or `NOT_DETECTED` when public decoders verified removal, or `source audio copied unchanged if present` when `--no-audio-invisible` is passed or on clean non-Google Seedance tracks). Under `--profile auto`, the inferred Google audio pass needs Google evidence: SynthID metadata or a visible Veo mark. When no metadata, visible mark, `--profile`, or (on `all`/`batch`) `--vendor`/`--force` names the model, invisible layers stay unchanged: `video all --invisible` removes only metadata and visible marks, and `video invisible` writes nothing and exits 2. If the vendor is inferred and there are several audio tracks, none is processed for that reason alone; select them with `--audio-stream`. `--no-audio-invisible` wins over `--audio-vendor`.
 
 For owned audiovisual clips carrying Google Veo/Gemini SynthID on both video frames and audio, `video invisible` and `video all --invisible` run both visual regeneration and the 44.1 kHz 3-codebook DAC audio pass automatically:
 
@@ -727,7 +728,8 @@ directly to the encoder without buffering the full clip in host RAM.
 81-frame chunks on 1080p or `< 16 GiB` CUDA and skipping the UMT5 text encoder
 whenever the static neutral prompt embedding is cached locally) to
 `wan21-seedance` on BF16 CUDA (`seedance` on CPU/MPS) and other eligible clips
-to `wan21-synthid` on BF16 CUDA (`synthid` fallback otherwise):
+to `wan21-synthid` on BF16 CUDA (`synthid` fallback otherwise). A clip whose
+model nothing names keeps its pixels:
 
 ```bash
 remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible --profile auto
@@ -768,10 +770,11 @@ must also remain anchored instead of drifting with a scene object. Matching
 provider provenance may relax the visual score only for registered
 provenance-aware marks; metadata alone never creates a detection.
 
-`--mark auto` is the default. It evaluates all eighteen supported video marks in one decode pass and
+`--mark auto` is the default. It evaluates every supported video mark in one decode pass and
 selects the first stable match in specificity order (`sora`, `veo`, `dreamina`, `jimeng`,
 `jimeng_pill`, `seedance`, `doubao`, `dola`, `hailuo`, `vidu`, `wan`, `qwen`, `yuanbao`,
-`baidu`, `runninghub`, `microsoft`, `generic_ai_label`, then `kling`), co-selecting spatially
+`baidu`, `runninghub`, `microsoft`, `pixverse`, `luma`, `heygen`, `sync_labs`,
+`tiktok_ai`, `runway`, `generic_ai_label`, then `kling`), co-selecting spatially
 disjoint vendor-compatible marks (such as `jimeng` + `jimeng_pill`) in a single pass. Their confidence scores are independently calibrated and
 are not compared across providers. Valid Google AI-video provenance resolves a
 stable Sora/Veo match in favor of Veo when their regions overlap or Veo spans
@@ -788,10 +791,9 @@ timestamped in-memory NUT bridge so the output retains the source frame
 intervals instead of flattening them to a constant rate. A non-zero source
 start PTS and the copied audio start offset are preserved as well.
 Supported input and output containers are MP4, MOV, M4V, WebM, MKV, AVI, and
-FLV; the output extension must match the input. The default `cv2` backend is
-fast but can smear structured backgrounds. Select `--backend migan` or
-`--backend lama` for a learned fill, or `--backend auto` to choose the best
-installed backend.
+FLV; the output extension must match the input. The default `--backend auto`
+chooses the best installed backend (LaMa, then MI-GAN, then `cv2`). `cv2` is fast
+but can smear structured backgrounds; select `migan` or `lama` for a learned fill.
 
 `--temporal-consistency` is enabled by default. It motion-aligns the preceding
 accepted fill, requires overlapping removal masks and matching source context,
@@ -844,7 +846,7 @@ remove-ai-watermarks invisible image.png -o clean.png
 ```
 
 The command normally skips regeneration when no supported local signal is
-detected. Use `--force` when you know the image should be processed:
+detected. A visible Gemini sparkle counts as a Google signal. Use `--force` when you know the image should be processed:
 
 ```bash
 remove-ai-watermarks invisible image.png -o clean.png --force
@@ -1125,8 +1127,8 @@ defaults to 512; output sampling is at most 12 fps. VAE runs float32 on
 The JSON result includes delivered-file SSIM, PSNR, temporal measurements, and
 `quality_passed`.
 
-Processing accepts one video stream with optional audio streams and uniform,
-zero-based video timestamps. Outputs are MP4, MOV, M4V, MKV, WebM, AVI, or FLV, defaulting to
+Processing accepts one video stream with optional audio streams and keeps frame
+times. AVI and FLV output needs a steady frame rate and a zero start. Outputs are MP4, MOV, M4V, MKV, WebM, AVI, or FLV, defaulting to
 `SOURCE_message_processed.mp4`. Audio is copied with packet, timing, decoded
 sample, language, and disposition checks. Its watermarks remain unverified.
 Source metadata is dropped. Additional stream types and unsupported timelines

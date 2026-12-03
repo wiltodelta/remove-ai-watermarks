@@ -105,7 +105,7 @@ def install_processing_stubs(monkeypatch, source, statuses):
     monkeypatch.setattr(video, "_check_copied_audio", lambda *_: ())
     monkeypatch.setattr(invisible, "iter_sampled_frames", lambda *a, **kw: iter([np.zeros((8, 8, 3))] * 2))
     monkeypatch.setattr(
-        invisible, "encode_video_frames", lambda frames, source, target, **kw: target.write_bytes(b"candidate")
+        video, "_encode_timed_frames", lambda frames, source, target, **kw: target.write_bytes(b"candidate")
     )
     monkeypatch.setattr(
         invisible, "regenerate_video_candidate", lambda source, target, **kw: target.write_bytes(b"vae")

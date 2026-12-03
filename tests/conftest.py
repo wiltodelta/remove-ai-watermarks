@@ -2,15 +2,52 @@
 
 from __future__ import annotations
 
+import importlib
 import struct
 import zlib
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import cv2
 import numpy as np
 import pytest
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+@pytest.fixture(autouse=True)
+def isolated_prompt_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Keep stub prompt embeddings out of the user's real cache.
+
+    Only the prompt-embedding path moves, and only while a test leaves the cache root
+    at its default: downloaded models keep their place, and a test that sets its own
+    ``HF_HOME`` still exercises the real path rule.
+    """
+    from remove_ai_watermarks._internal import two_stage_pipeline
+
+    real_path = two_stage_pipeline._prompt_cache_path
+    default_root = two_stage_pipeline._model_cache_dir()
+    isolated: list[Path] = []
+
+    def prompt_cache_path(model_id: str, output_params: tuple[str, ...], prompt: str) -> Path:
+        path = real_path(model_id, output_params, prompt)
+        if not path.is_relative_to(default_root):
+            return path
+        if not isolated:
+            isolated.append(tmp_path_factory.mktemp("prompt-cache"))
+        return isolated[0] / path.relative_to(default_root)
+
+    # A private context: sharing the test's monkeypatch would defer its undo past
+    # the teardown of fixtures that clear patched caches.
+    with pytest.MonkeyPatch.context() as patch:
+        for name in ("two_stage_pipeline", "chroma_zimage_pipeline"):
+            module = importlib.import_module(f"remove_ai_watermarks._internal.{name}")
+            patch.setattr(module, "_prompt_cache_path", prompt_cache_path)
+        patch.setattr("remove_ai_watermarks.video_wan._prompt_cache_path", prompt_cache_path)
+        yield
 
 
 @pytest.fixture

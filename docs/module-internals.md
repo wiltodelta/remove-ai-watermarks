@@ -247,7 +247,9 @@ while its own marks on such tones read anywhere from 0.48 to 1.0. `_read_batch_r
 therefore drops detector probabilities inside stationary tonal spans
 (`tonal_mask`). Consecutive 1024-sample frames join a run while their
 Hann-windowed energy stays within `TONAL_MAX_ENERGY_SPREAD` and their normalized
-spectrum within cosine distance `TONAL_MAX_SHAPE_DISTANCE` of the previous frame.
+spectrum within cosine distance `TONAL_MAX_SHAPE_DISTANCE` of the previous frame. Each
+frame's Hann-weighted mean is removed first, and frames below `TONAL_MIN_FRAME_RMS` never
+join a run, so silence with a DC offset is not a tone.
 A run of `TONAL_MIN_RUN_FRAMES` (`TONAL_MIN_EDGE_RUN_FRAMES` when cut by either
 end of the input, so a tone crossing a window boundary is excluded on both
 sides) is masked, with one frame of margin, when its summed frame power holds at
@@ -271,7 +273,9 @@ same file still reads `detected`. These windows are not `inapplicable`, so
 `scheme="auto"` cannot drop AudioSeal and report a negative from the other
 decoders alone. The status caveat and `verification_failure_reason`
 (`TONAL_UNVERIFIED_REASON`) read the same field, so a removal candidate with such
-a window is unverified, not verified. On 16, 44.1, and 48 kHz inputs (both
+a window stays `unverified`. `verification_outcome` still accepts it when the
+source-positive checks are negative and the AudioSeal check for that channel and
+clock was already unverified over the same tonal spans in the source. On 16, 44.1, and 48 kHz inputs (both
 AudioSeal clocks) in WAV, MP3, and AAC, every pure-tone, square, sawtooth, and
 chord window was masked, and none of 1378 one-second windows of instrumental
 music, synthesized speech, alert sounds, and noise was.
@@ -411,10 +415,13 @@ PTS/DTS within one output time-base tick (durations allow one source or output
 tick), copied-audio skip-sample/discard-padding side data, stream languages and
 dispositions, exact decoded audio frame count and start offset, then repeats the
 compatible decoder on the actual mux. AAC priming and tail trimming must preserve
-the native decoded count and offset; there is no padding, truncation, or timing
-repair. Final fidelity also uses decoded mux audio, with the final source-SHA256
+the native decoded count and offset; there is no padding or truncation. The one
+timing repair is `_repair_isobmff_aac_priming_elst`: on an MP4/MOV/M4V AAC track
+with a positive start offset and up to 4096 extra decoded samples, it rewrites a
+two-entry edit list whose media time is zero. The mux is then measured again, and
+any remaining count or offset error still rejects it. Final fidelity also uses decoded mux audio, with the final source-SHA256
 immutability assertion evaluated after all staged reads complete.
-Its CLI route is `video audio` (by default inspecting all tracks and cleaning every watermarked track via `remove_video_audio_all_streams`, or targeting one track via `--stream N` / `remove_video_audio` or selected tracks via repeated `--stream N`), separate from visible/metadata-only processing unless `--audio-invisible` (`include_audio_invisible=True` or `"auto"`) is passed, and enabled automatically (`include_audio_invisible="auto"`) on `remove_video_invisible` and whenever `include_invisible` is enabled on `remove_video_all` or `remove_video_batch` (which inspects `stream_inventory` first so silent videos do not require `scipy`, gracefully falls back to `copied_if_present` under `"auto"` when `scipy` is absent, auto-routes SynthID video runs to `vendor="google"` 44.1 kHz DAC scrubbing when `audio_vendor="auto"`, probes canonical `audio_io.probe_audio` channel layouts with untagged 1/2-channel fallbacks, checks `adaptive_auto_profiles`, returns reusable source `AudioProvenanceReport` readings to avoid duplicate packet scans, wraps `remove_video_all` and `remove_video_invisible` in an outer `atomic_video_output` transaction across final `get_ai_metadata` verification, and copies completely clean videos byte-for-byte). Post-processing verification across `audio.py` and `video_audio.py` delegates to `audio.verification_outcome`, requiring every source-positive `(scheme, channel, decoder_sample_rate)` check to return `not_detected` on the saved output while distinguishing short-clip window inapplicability from execution failures under `scheme="auto"`. Other stream
+Its CLI route is `video audio` (by default inspecting all tracks and cleaning every watermarked track via `remove_video_audio_all_streams`, or targeting one track via `--stream N` / `remove_video_audio` or selected tracks via repeated `--stream N`), separate from visible/metadata-only processing unless `--audio-invisible` (`include_audio_invisible=True` or `"auto"`) is passed, and enabled automatically (`include_audio_invisible="auto"`) on `remove_video_invisible` and whenever `include_invisible` is enabled on `remove_video_all` or `remove_video_batch` (which inspects `stream_inventory` first so silent videos do not require `scipy`, gracefully falls back to `copied_if_present` under `"auto"` when `scipy` is absent, auto-routes clips with Google evidence or an explicit SynthID profile to `vendor="google"` 44.1 kHz DAC scrubbing when `audio_vendor="auto"`, probes canonical `audio_io.probe_audio` channel layouts with untagged 1/2-channel fallbacks, checks `adaptive_auto_profiles`, returns reusable source `AudioProvenanceReport` readings to avoid duplicate packet scans, wraps `remove_video_all` and `remove_video_invisible` in an outer `atomic_video_output` transaction across final `get_ai_metadata` verification, and copies completely clean videos byte-for-byte). Post-processing verification across `audio.py` and `video_audio.py` delegates to `audio.verification_outcome`, requiring every source-positive `(scheme, channel, decoder_sample_rate)` check to return `not_detected` on the saved output while distinguishing short-clip window inapplicability from execution failures under `scheme="auto"`. Other stream
 marks and metadata remain outside standalone `video audio`'s verification scope. The packet format is
 FFmpeg's [per-packet hash muxer](https://ffmpeg.org/ffmpeg-formats.html#framemd5).
 
@@ -462,7 +469,8 @@ removal path would reject. It reports an empty local result as unknown rather
 than clean. A C2PA manifest alone is not an AI signal: `_video_markers_claim_ai`
 requires what the image path requires, an AI digital source type or disclosure,
 another AI marker (SynthID, TC260, xAI signature), or an AI-generator identity
-(a registered AI signer or an AI product as claim generator). Since YouTube
+(a registered AI signer or an AI product as claim generator). A C2PA manifest
+that fails validation adds no AI claim. Since YouTube
 re-signs every upload as Google LLC with only `opened` and `transcoded`, the
 earlier any-manifest rule read a re-encoded xAI Grok video as Google AI with
 SynthID (measured 2026-09-24, fixture `youtube-reencode-grok.mp4`); on the
@@ -595,7 +603,7 @@ bits (`0x80`), and `ebml.scrub_ebml_av1_ai_obus` recomputes any parent `Tracks` 
 corresponding bounded Matroska/WebM reader. It seeks over clusters and accepts
 only a `Segment.Tags.Tag.SimpleTag` pairing `TagName=AIGC` with a JSON
 `TagString` carrying a TC260 field. The existing ffmpeg stream-copy path removes
-those container tags without transcoding the encoded streams.
+those tags, keeping ordinary ones, without transcoding the encoded streams.
 `c2pa_attachment_payloads` also reads `Attachments.AttachedFile` entries whose
 MIME type is `application/c2pa` or `application/x-c2pa-manifest-store` (each
 bounded by `_MAX_C2PA_ATTACHMENT_BYTES`); `get_ai_metadata` parses them as C2PA,
@@ -823,7 +831,7 @@ and `_REGENERATED_VIDEO_EXTENSIONS` both cover all 7 video containers (`.mp4`,
 `profile="auto"`, routing eligible ByteDance/Seedance clips
 (`WAN21_MIN_CUDA_VRAM_BYTES = 8 GiB`, stepping down to `WAN21_MPS_CHUNK_FRAMES = 33` / `WAN21_MPS_OVERLAP_FRAMES = 9` on `mps` or `WAN21_COMPACT_CHUNK_FRAMES = 81` on `1080p` or `< 16 GiB` CUDA, and passing float32 tensors directly for 10-bit/16-bit sources) to `wan21-seedance` on BF16 CUDA
 (`seedance` fallback on CPU/MPS, which streams SD-VAE guides in memory without an intermediate lossy `guide.mp4`, applies guide-resolution `iter_stabilized_regenerated_frames` plus ultra-low-frequency `anchor_low_freq_color` in CIE Lab before sigma-1 texture restoration) and other eligible clips to `wan21-synthid` on BF16 CUDA
-(`synthid` fallback otherwise, with `temporal_stabilize=True` and `anchor_low_freq_color` enabled by default). Coverage in
+(`synthid` fallback otherwise; `video_source_is_known` must first find a named model, with `temporal_stabilize=True` and `anchor_low_freq_color` enabled by default). Coverage in
 `tests/test_video_seedance.py` includes source-detail separation, quantization,
 VFR/nonzero-start/audio-tail preservation, and failure-before-publication.
 
@@ -954,7 +962,9 @@ USCC `91110108MACC4D63XF`. Doubao accepts its
 registry-listed TC260 producer codes, including their structured USCC form;
 an unrelated or absent producer does not confirm Doubao. Provenance can relax a low-contrast run only
 after recurring visual evidence exists. Sora transition frames follow the
-nearest confirmed moving position only with Sora provenance. Seedance, Doubao,
+nearest confirmed moving position only with Sora provenance. Carry reaches
+`min_stable_frames` either side of each confirmed run; a chain of transition matches
+extends it. Seedance, Doubao,
 Dola, Hailuo AI, and Kling AI additionally require candidates to remain anchored to the
 start of a run. This rejects slowly drifting scene details that still have
 high frame-to-frame overlap. Technical encoder tags do not establish provider
@@ -1368,7 +1378,11 @@ Key contracts:
   with explicit `-map 0` to preserve every input stream. A same-directory
   temporary output is published atomically, including for in-place removal.
 - `keep_standard=False` removes EXIF (including GPS) and ICC profiles rather
-  than restoring them through the Pillow save arguments.
+  than restoring them through the Pillow save arguments. For TIFF/DNG it also
+  removes the GPS and Interop blocks and identifying tags (dates, model, host,
+  serial numbers, original file name).
+- Animated PNG and WebP are stripped chunk by chunk; other multi-frame rasters
+  are refused. JPEG/MPO is exempt.
 - The low-level remover is fail-safe and can copy an undecodable file through
   unchanged.
 - A caller that reports success must use `strip_and_verify`, which scans the
@@ -4164,7 +4178,7 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   overrides), `U+1F3F4..U+E007F` flag tag sequences for valid CLDR subdivision
   and numeric region codes, and `U+200C`/`U+200D` joiners inside emoji or
   joining scripts (excluding `U+200C` after right-non-joining Arabic letters)
-  are preserved during zero-width/VS/PUA stripping.
+  are preserved during zero-width/VS/citation-delimiter stripping.
   `_is_explicit_virama_join` also recognizes standalone Devanagari half forms
   and five legacy Malayalam chillus at end of input or before whitespace or
   punctuation, and Saurashtra consonant–virama–ZWJ–consonant sequences.
@@ -4611,7 +4625,8 @@ candidate (infinite PSNR) is judged on SSIM alone. A failing candidate moves to
 the next profile, and only `force` on the last profile keeps it.
 `_internal/video_message_regeneration.py` checks revision-pinned config and
 safetensors hashes, complete state loading, and latent scale before using the
-float32 graph. The legacy SynthID profile is separate. Processing accepts one video stream (CFR, VFR, or non-zero start PTS) plus audio, and checks copied packet payloads,
+float32 graph. The legacy SynthID profile is separate. Processing accepts one video stream (CFR, VFR, or non-zero start PTS) plus audio. Sampled frames keep their source
+presentation times; AVI and FLV outputs stay constant-rate and refuse a source they would shift. It checks copied packet payloads,
 timing, exact decoded samples, languages, and dispositions. Source and saved
 candidate hashes are checked again before atomic publication. Force never
 converts unverified evidence into verified removal.

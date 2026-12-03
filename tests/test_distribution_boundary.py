@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,5 +63,29 @@ def test_scripts_carry_no_cloud_gpu_harness() -> None:
         path.name
         for path in sorted((ROOT / "scripts").rglob("*.py"))
         if re.search(r"^\s*(?:import modal|from modal import)\b", path.read_text(encoding="utf-8"), re.MULTILINE)
+    ]
+    assert offenders == []
+
+
+def test_tracked_text_carries_no_private_chat_links() -> None:
+    """A signed-in chat link names one person's private conversation.
+
+    The pattern is generic on purpose: it matches the shape of a link and lists no
+    private value.
+    """
+    private_link = re.compile(
+        r"gemini\.google\.com/(?:u/\d+/)?app/[0-9a-f]{6,}|/u/\d+/app/[0-9a-f]{6,}|(?:chatgpt\.com|claude\.ai)/c(?:hat)?/[0-9a-f]{8}-"
+    )
+    files = subprocess.run(
+        ["git", "ls-files", "-z", "*.md", "*.csv", "*.json", "*.jsonl", "*.py", "*.txt", "*.yml", "*.html"],  # noqa: S607
+        cwd=ROOT,
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout.split("\0")
+    paths = [ROOT / name for name in files if name and (ROOT / name).is_file()]
+    assert len(paths) > 100
+    offenders = [
+        str(path.relative_to(ROOT)) for path in paths if private_link.search(path.read_text("utf-8", errors="ignore"))
     ]
     assert offenders == []

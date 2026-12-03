@@ -39,8 +39,8 @@ Exact Suno and Suno Studio creation comments are supported as unsigned
 `audio_generator` declarations when ffprobe is installed. The parser requires
 a valid complete timestamp and, outside Studio, a canonical UUID. Audio-only
 ISOBMFF comments are blanked without moving media offsets. Other supported
-audio containers use stream-copy removal, which drops container tags and
-chapters, including ordinary ones. Attached cover images are allowed;
+audio containers use stream-copy removal, which keeps ordinary
+tags and chapters unless `--remove-all` is passed. Attached cover images are allowed;
 a comment on an audio/video clip does not attribute its video pixels.
 
 Suno C2PA credentials, an embedded fingerprint declaration, and a waveform
@@ -497,10 +497,10 @@ window. This supports a bounded fallback, not a universal success claim.
 ### Native SynthID audio check
 
 A frozen four-file package contains an extracted Veo audio source, its PCM16
-control, a clean system voice, and a combined-processing candidate. The personal
-and Lorsey Gemini slots detected SynthID in both source controls and the candidate,
+control, a clean system voice, and a combined-processing candidate. Slots A
+and B detected SynthID in both source controls and the candidate,
 while the clean voice was negative. Thus this candidate did not remove that native
-mark. Veedma's control request stalled; Veryfi's control response was ambiguous.
+mark. Slot C's control request stalled; slot D's control response was ambiguous.
 Their remaining candidate rows were left unsubmitted. The anonymous detector
 requested sign-in; the existing authenticated Chrome route returned a service
 error on the source. These are indeterminate results, not negatives, and remain
@@ -574,8 +574,7 @@ multi-window and full-audiovisual evaluation on `google-gemini-omni-flash-api`
   `descript/dac_44khz@c1bc521685adf9cfe247bc39a5ca58917eda1ac4`, raw M/S stereo
   with stem RMS preservation) returned explicit `not_detected` verdicts across
   all **4/4** source-positive native audio tracks (`veo-flow` bitexact WAV,
-  192 kbps AAC-decoded WAV, and muxed MP4; `veo-lite`; `spaces-01` after quota
-  reset; and held-out `google-gemini-omni-flash-api`, whose matched source WAV
+  192 kbps AAC-decoded WAV, and muxed MP4; `veo-lite`; `spaces-01`; and held-out `google-gemini-omni-flash-api`, whose matched source WAV
   control returned `detected`) while preserving full `22.05 kHz` stereo bandwidth.
   On held-out `veo-3-1` isolated audio WAVs, Gemini returned a generic Google-AI
   origin sentence on the source WAV and stalled in `Connecting toVerify AI` on

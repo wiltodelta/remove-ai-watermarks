@@ -78,7 +78,8 @@ GLOBAL_CONTROLNET_SCALE = 1.0
 # itself produced, so the output stays byte-identical. Bump the version when the
 # stored shape changes; the model id and prompt are already part of the key, so a
 # model or prompt change invalidates itself.
-_PROMPT_CACHE_VERSION = 1
+# 2: version 1 caches may hold stub embeddings an unisolated test wrote before 0.82.1.
+_PROMPT_CACHE_VERSION = 2
 _PROMPT_CACHE_DIRNAME = "prompt-embeddings"
 # DiffSynth identifies a pipeline unit by what it produces, so these tuples are how
 # the prompt stage is located inside each pipeline and how its cache file is keyed.

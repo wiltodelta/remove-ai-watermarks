@@ -416,3 +416,63 @@ def test_standalone_benchmark_script_summarizes_and_formats_metrics() -> None:
     assert "0.0% (0/1)" in md
     assert "Native AI Recall (`1`)" in md
     assert "Arena AI Recall (`1`)" in md
+
+
+_RELEASE_READS = {("gh", "release", "view")}
+
+
+def _reject_writes(monkeypatch: pytest.MonkeyPatch, stdout: str, returncode: int) -> list[tuple[str, ...]]:
+    import subprocess
+
+    seen: list[tuple[str, ...]] = []
+
+    def run(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        key = tuple(command[:3])
+        seen.append(key)
+        assert key in _RELEASE_READS, f"dry run executed a write: {key}"
+        return subprocess.CompletedProcess(command, returncode, stdout, "")
+
+    def no_download(*_args: object, **_kwargs: object) -> Path:
+        raise AssertionError("dry run downloaded weights")
+
+    monkeypatch.setattr(publish, "_run_checked", run)
+    monkeypatch.setattr(publish, "_download_verified_weights_for_release", no_download)
+    return seen
+
+
+@pytest.mark.parametrize(
+    ("stdout", "returncode", "planned"),
+    [
+        ("", 1, {"create"}),
+        ('{"assets": [], "body": "old", "isPrerelease": true, "name": "old"}', 0, {"edit", "upload"}),
+    ],
+)
+def test_ensure_release_dry_run_only_reads(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, stdout: str, returncode: int, planned: set[str]
+) -> None:
+    seen = _reject_writes(monkeypatch, stdout, returncode)
+    with caplog.at_level("INFO"):
+        assert publish.main(["--ensure-github-release", "--dry-run"]) == 0
+    assert seen == [("gh", "release", "view")]
+    logged = re.findall(r"dry-run: gh release (\w+)", caplog.text)
+    assert set(logged) == planned
+
+
+def test_sync_checkout_dry_run_changes_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _reject_writes(monkeypatch, "", 1)
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (checkout / "mine.txt").write_text("keep", encoding="utf-8")
+    missing = tmp_path / "absent"
+
+    assert publish.main(["--sync-github-checkout", str(checkout), "--dry-run"]) == 0
+    assert publish.main(["--sync-github-checkout", str(missing), "--dry-run"]) == 0
+
+    assert [path.name for path in checkout.iterdir()] == ["mine.txt"]
+    assert not missing.exists()
+
+
+def test_single_purpose_modes_cannot_be_combined(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit) as exit_info:
+        publish.main(["--ensure-github-release", "--sync-github-checkout", str(tmp_path), "--dry-run"])
+    assert exit_info.value.code == 2

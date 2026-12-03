@@ -27,7 +27,8 @@ change.
 
 Refuse automatic removal of stock-agency, marketplace, classifieds,
 tiled-preview, or other marks that protect a third party's paid or copyrighted
-asset, or product branding a paid plan removes, such as "Made with Gamma". A
+asset, or non-AI product branding, such as "Made with Gamma" or a general editor
+badge on a non-AI camera clip. A
 mark its vendor describes as identifying AI-generated content (the Gemini
 sparkle, the Gemini Notebook watermark) stays in scope whatever plan hides it.
 `erase --region` is allowed only when the user names the file they own and

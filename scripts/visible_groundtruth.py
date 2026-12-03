@@ -24,8 +24,13 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+# Schema 2 records provenance and vetoed_marks from the production context.
+GROUNDTRUTH_SCHEMA = 2
 SEEN_TO_MARK = {
     "doubao": "doubao",
     "jimeng": "jimeng",
@@ -49,32 +54,21 @@ ROUNDS = [
 _HELP_DESCRIPTION = "Consolidate hand-labeled contact-sheet rounds into one ground-truth file."
 
 
-def metadata_provenance(path: str) -> list[str]:
-    """The vendor keys LOCAL METADATA confirms -- what cli._visible_provenance reads.
+def metadata_context(path: str) -> dict[str, list[str]]:
+    """The provenance and vetoes LOCAL METADATA confirms -- ``api._visible_context``.
 
     Must come from the file's own metadata, never from the labels: deriving it from
     the ground truth would hand the detector the answer it is being scored on (a
     relaxation only fires when provenance names the vendor, so label-derived
-    provenance makes every arm look near-perfect). Read from the corpus `identify`
-    sidecar, which is the same signal production computes.
+    provenance makes every arm look near-perfect).
     """
-    p = Path(path)
-    sidecar = Path(str(p.parent).replace("/originals/", "/identify/")) / (p.name.split("_src")[0] + ".json")
-    if not sidecar.exists():
-        return []
-    try:
-        with sidecar.open() as fh:
-            wm = " | ".join(json.load(fh).get("watermarks", []))
-    except Exception:
-        return []
-    keys: list[str] = []
-    if "China AIGC label" in wm:
-        keys += ["doubao", "jimeng"]
-    if "C2PA Content Credentials (Google LLC" in wm:
-        keys.append("gemini")
-    if "Samsung Galaxy AI" in wm:
-        keys.append("samsung")
-    return keys
+    from remove_ai_watermarks import api
+
+    # _visible_context reads every failure as "no provenance"; refuse a missing file here.
+    if not Path(path).is_file():
+        raise FileNotFoundError(path)
+    provenance, vetoed = api._visible_context(Path(path))
+    return {"provenance": sorted(provenance), "vetoed_marks": sorted(vetoed)}
 
 
 def main() -> None:
@@ -124,7 +118,8 @@ def main() -> None:
                 rec["rounds"].append(round_name)
 
     for r in rows.values():
-        r["provenance"] = metadata_provenance(r["path"])
+        r["schema"] = GROUNDTRUTH_SCHEMA
+        r.update(metadata_context(r["path"]))
     with out.open("w") as fh:
         for r in rows.values():
             fh.write(json.dumps(r) + "\n")

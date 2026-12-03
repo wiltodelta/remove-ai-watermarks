@@ -1183,6 +1183,41 @@ C2PA_STRUCTURAL_MARKERS: frozenset[str] = frozenset(
 )
 
 
+# Metadata keys whose presence alone states AI origin. Anything else a container can
+# carry (validation fields, transport keys, ``app_provenance``) is neutral.
+_AI_MARKER_KEYS: frozenset[str] = frozenset(
+    {
+        "audio_generator",
+        "aigc_label",
+        "app_aigc",
+        "kling_sei",
+        "ai_sei",
+        "ai_obu",
+        "xai_signature",
+        "ai_system",
+        "huggingface_job",
+        "samsung_genai",
+        "exif_generator",
+        # Reported by isobmff.ai_metadata_tags only when the value names Topaz AI.
+        "description",
+        "com.apple.quicktime.description",
+    }
+)
+
+
+def _marker_key_asserts_ai(key: str) -> bool:
+    """Return whether a non-C2PA metadata key is an AI declaration by itself."""
+    from remove_ai_watermarks.metadata import TOPAZ_VIDEO_METADATA_KEYS, is_ai_key
+
+    if key in _AI_MARKER_KEYS:
+        return True
+    lowered = key.lower()
+    if lowered in TOPAZ_VIDEO_METADATA_KEYS:
+        return True
+    # ``Software`` names any encoder, and the c2pa/synthid keys are judged with the manifest.
+    return "c2pa" not in lowered and "synthid" not in lowered and lowered != "software" and is_ai_key(key)
+
+
 def _claim_generator_asserts_ai(value: str) -> bool:
     if not value:
         return False
@@ -1197,9 +1232,14 @@ def markers_claim_ai(markers: dict[str, str]) -> bool:
     if not markers:
         return False
 
-    source_type = markers.get("source_type", "")
-    if any(key not in C2PA_STRUCTURAL_MARKERS and key != "source_type" for key in markers):
+    if any(_marker_key_asserts_ai(key) for key in markers):
         return True
+    # A failed binding or signature establishes nothing, as on the image path.
+    if c2pa_info_has_invalid_credential(markers):
+        return False
+    if "synthid_watermark" in markers:
+        return True
+    source_type = markers.get("source_type", "")
     source_type_cf = source_type.casefold()
     if (
         "trainedalgorithmicmedia" in source_type_cf

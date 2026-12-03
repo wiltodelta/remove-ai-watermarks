@@ -11,6 +11,7 @@ import scipy.signal as sig
 
 from remove_ai_watermarks import video_decode, video_invisible, video_messages
 from remove_ai_watermarks._internal import audio_dac
+from remove_ai_watermarks.video_invisible import select_sampled_indices
 from remove_ai_watermarks.video_tools import require_video_tool
 
 if TYPE_CHECKING:
@@ -71,7 +72,7 @@ def test_pyav_capture_grab_skips_bgr24_conversion() -> None:
 
 
 def test_video_messages_supports_vfr_and_nonzero_start_pts(tmp_path: Path) -> None:
-    """_processing_source and _expected_sampled_frames accept non-zero start PTS and VFR timelines."""
+    """_processing_source and select_sampled_indices accept non-zero start PTS and VFR timelines."""
     ffmpeg = require_video_tool("ffmpeg")
     src = tmp_path / "nonzero_start.mp4"
     # Generate 24-frame clip with start_pts shifted by +1.5s
@@ -103,7 +104,7 @@ def test_video_messages_supports_vfr_and_nonzero_start_pts(tmp_path: Path) -> No
     assert timestamps[0] >= 1.4
 
     effective_fps = min(12.0, geometry[2])
-    expected = video_messages._expected_sampled_frames(timestamps, effective_fps)
+    expected = len(select_sampled_indices(timestamps, effective_fps))
     sampled = list(
         video_invisible.iter_sampled_frames(
             src,
@@ -119,7 +120,7 @@ def test_video_messages_supports_vfr_and_nonzero_start_pts(tmp_path: Path) -> No
 
     # VFR relative-timestamp sampling works cleanly
     vfr_ts = (0.5, 0.52, 0.60, 0.72, 0.90, 1.05)
-    assert video_messages._expected_sampled_frames(vfr_ts, 4.0) == 3
+    assert len(select_sampled_indices(vfr_ts, 4.0)) == 3
 
 
 def test_blend_hf_crossover_preserves_high_frequency_transients_and_validates() -> None:

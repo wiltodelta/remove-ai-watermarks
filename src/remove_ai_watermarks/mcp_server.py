@@ -38,7 +38,7 @@ from remove_ai_watermarks._internal.constants import (
     VIDEO_MESSAGE_METHODS,
     VIDEO_MESSAGE_SCHEMES,
 )
-from remove_ai_watermarks.integration import input_schema, plan_operation, run_operation
+from remove_ai_watermarks.integration import input_schema, plan_operation, require_distinct_output, run_operation
 from remove_ai_watermarks.text import TEXT_EXTENSIONS
 from remove_ai_watermarks.video import VIDEO_EXTENSIONS
 
@@ -379,9 +379,10 @@ def _identify_command(values: dict[str, Any]) -> tuple[list[str], str | None]:
 
 
 def _require_distinct_output(source: Path, output: str, *, message: str) -> None:
-    out_path = Path(output)
-    if out_path.resolve() == source.resolve() or (out_path.exists() and source.exists() and out_path.samefile(source)):
-        raise ToolInputError(message)
+    try:
+        require_distinct_output(source, output, message=message)
+    except ValueError as exc:
+        raise ToolInputError(str(exc)) from exc
 
 
 def _remove_command(values: dict[str, Any]) -> tuple[list[str], str | None]:
@@ -412,8 +413,7 @@ def _batch_command(values: dict[str, Any]) -> tuple[list[str], str | None]:
     directory = values["directory"]
     resolved = Path(directory).resolve()
     output_dir = values.get("output_dir") or str(resolved.with_name(resolved.name + "_clean"))
-    if Path(output_dir).resolve() == resolved:
-        raise ToolInputError("'output_dir' must differ from the input directory")
+    _require_distinct_output(resolved, output_dir, message="'output_dir' must differ from the input directory")
     preset = values.get("preset")
     if preset is not None:
         if values["media"] in {"video", "audio"}:

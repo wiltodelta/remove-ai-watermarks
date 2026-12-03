@@ -44,6 +44,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from remove_ai_watermarks._internal.tc260_producers import producer_codes_for_mark, producer_for_code
 from remove_ai_watermarks._internal.tc260_producers import tc260_producer_in as tc260_producer_in
+from remove_ai_watermarks._text_mark_engine import iter_match_peaks
 from remove_ai_watermarks.video import VIDEO_VISIBLE_MARKS
 from remove_ai_watermarks.video_decode import open_video_capture, open_video_capture_16bit
 from remove_ai_watermarks.video_encoding import (
@@ -1569,6 +1570,8 @@ def detect_runway_frame(
     tmpl_base = _template_sources()["runway"]
     min_margin = round(nshort * 0.024)
     max_margin = round(nshort * 0.062)
+    # Below this a candidate can support neither a run nor a transition frame.
+    candidate_floor = VISIBLE_MARK_POLICIES["runway"].transition_floor
     best_conf = 0.0
     best_region: Region | None = None
     for th in dict.fromkeys(max(10, round(nshort * rel)) for rel in (0.025, 0.027, 0.029, 0.031, 0.033)):
@@ -1582,61 +1585,68 @@ def detect_runway_frame(
             feat = cv2.morphologyEx(roi, cv2.MORPH_TOPHAT, _morph_kernel(kernel_size))
             prep.feature_cache[cache_key] = feat
         _, t_feat = _resized_template_feature("runway", tw, th, kernel_size, zero_border=True)
-        _, conf, _, loc = cv2.minMaxLoc(cv2.matchTemplate(feat, t_feat, cv2.TM_CCOEFF_NORMED))
-        if conf <= best_conf:
+        scores = cv2.matchTemplate(feat, t_feat, cv2.TM_CCOEFF_NORMED)
+        # Search only placements inside the measured corner margins.
+        x_lo, x_hi = max(0, roi_w - tw - max_margin), roi_w - tw - min_margin
+        y_lo, y_hi = max(0, roi_h - th - max_margin), roi_h - th - min_margin
+        if x_lo > x_hi or y_lo > y_hi:
             continue
-        lx, ly = loc
-        x, y = sx + lx, sy + ly
-        rm = nw - (x + tw)
-        bm = nh - (y + th)
-        if not (min_margin <= rm <= max_margin and min_margin <= bm <= max_margin):
-            continue
-        patch_feat = feat[ly : ly + th, lx : lx + tw]
-        if patch_feat.size == 0 or int(patch_feat.max()) < 10:
-            continue
-        raw_patch = roi[ly : ly + th, lx : lx + tw]
-        fg_mask, bg_mask = _template_contrast_masks("runway", tw, th)
-        fg = raw_patch[fg_mask]
-        bg = raw_patch[bg_mask]
-        if fg.size == 0 or bg.size == 0:
-            continue
-        fg_mean = float(fg.mean())
-        if fg_mean < 110.0 or (fg_mean - float(bg.mean())) < 6.0:
-            continue
-        if conf >= 0.36 and any(
-            float(
-                cv2.matchTemplate(
-                    patch_feat,
-                    _resized_template_feature(r_key, tw, th, kernel_size)[1],
-                    cv2.TM_CCOEFF_NORMED,
-                )[0, 0]
-            )
-            >= conf - 0.02
-            for r_key in ("hailuo", "vidu")
+        for conf, peak_x, peak_y in iter_match_peaks(
+            scores[y_lo : y_hi + 1, x_lo : x_hi + 1], tw, th, floor=candidate_floor
         ):
-            continue
-        best_conf = float(conf)
-        pad_left = max(2, round(th * 0.24))
-        pad_right = max(1, round(th * 0.14))
-        pad_y = max(1, round(th * 0.08))
-        padded_box = _bounded_region(
-            x - pad_left,
-            y - pad_y,
-            tw + pad_left + pad_right,
-            th + 2 * pad_y,
-            frame_width=nw,
-            frame_height=nh,
-        )
-        best_region = _restore_region(
-            padded_box,
-            scale=scale,
-            frame_width=frame_width,
-            frame_height=frame_height,
-        )
+            if conf <= best_conf or conf < candidate_floor:
+                break
+            lx, ly = x_lo + peak_x, y_lo + peak_y
+            x, y = sx + lx, sy + ly
+            patch_feat = feat[ly : ly + th, lx : lx + tw]
+            if patch_feat.size == 0 or int(patch_feat.max()) < 10:
+                continue
+            raw_patch = roi[ly : ly + th, lx : lx + tw]
+            fg_mask, bg_mask = _template_contrast_masks("runway", tw, th)
+            fg = raw_patch[fg_mask]
+            bg = raw_patch[bg_mask]
+            if fg.size == 0 or bg.size == 0:
+                continue
+            fg_mean = float(fg.mean())
+            if fg_mean < 110.0 or (fg_mean - float(bg.mean())) < 6.0:
+                continue
+            if conf >= 0.36 and any(
+                float(
+                    cv2.matchTemplate(
+                        patch_feat,
+                        _resized_template_feature(r_key, tw, th, kernel_size)[1],
+                        cv2.TM_CCOEFF_NORMED,
+                    )[0, 0]
+                )
+                >= conf - 0.02
+                for r_key in ("hailuo", "vidu")
+            ):
+                continue
+            pad_left = max(2, round(th * 0.24))
+            pad_right = max(1, round(th * 0.14))
+            pad_y = max(1, round(th * 0.08))
+            padded_box = _bounded_region(
+                x - pad_left,
+                y - pad_y,
+                tw + pad_left + pad_right,
+                th + 2 * pad_y,
+                frame_width=nw,
+                frame_height=nh,
+            )
+            region = _restore_region(
+                padded_box,
+                scale=scale,
+                frame_width=frame_width,
+                frame_height=frame_height,
+            )
+            if region is None:
+                continue
+            rx, ry, rw, rh = region
+            if _white_fraction(image_bgr[ry : ry + rh, rx : rx + rw]) < _RUNWAY_MIN_WHITE_FRACTION:
+                continue
+            best_conf, best_region = conf, region
+            break
     if best_region is None:
-        return FrameLocalization(frame_index, 0.0, None)
-    rx, ry, rw, rh = best_region
-    if _white_fraction(image_bgr[ry : ry + rh, rx : rx + rw]) < _RUNWAY_MIN_WHITE_FRACTION:
         return FrameLocalization(frame_index, 0.0, None)
     return FrameLocalization(frame_index, best_conf, best_region)
 
@@ -2506,38 +2516,49 @@ def _stabilize_localizations(
     # after its longer, strong fixed-position run. Cover low-contrast transition
     # frames with the nearest confirmed position.
     #
-    # The carry stops ``min_stable_frames`` after the last frame that still shows the
+    # The carry reaches ``min_stable_frames`` either side of the frames that show the
     # mark. China's labeling rules (CAC Measures, Article 4) require a video label only
     # on the opening frames; without this bound a label seen for 2 s had its box
     # inpainted over the whole clip (measured 2026-09-23: 240 of 240 frames for a
-    # 48-frame label on every policy with cover_after_confirmation). No committed
-    # provider clip relied on a tail carry longer than zero frames.
+    # 48-frame label on every policy with cover_after_confirmation). The same bound
+    # keeps the clean frames before a late mark and between two marked runs intact.
     confirmed_positions = [position for position, region in enumerate(accepted) if region is not None]
     if (provenance or cover_after_confirmation) and confirmed_positions:
-        confirmed_regions = [accepted[position] for position in confirmed_positions]
-        carry_position = confirmed_positions[0]
-        last_supported = confirmed_positions[-1]
-        for position, region in enumerate(accepted):
-            if region is not None:
-                carry_position = position
-                continue
-            raw = detections[position]
+        confirmed_regions = list(dict.fromkeys(region for region in accepted if region is not None))
+        for position, raw in enumerate(detections):
             if (
-                raw.region is not None
+                accepted[position] is None
+                and raw.region is not None
                 and raw.confidence >= transition_floor
-                and any(
-                    confirmed_region is not None and _region_iou(raw.region, confirmed_region) >= _STABLE_IOU
-                    for confirmed_region in confirmed_regions
-                )
+                and any(_region_iou(raw.region, region) >= _STABLE_IOU for region in confirmed_regions)
             ):
                 accepted[position] = raw.region
-                last_supported = max(last_supported, position)
-                continue
-            if position > last_supported + min_stable_frames:
-                continue
-            accepted[position] = accepted[carry_position]
+        _carry_supported_regions(accepted, confirmed_positions, min_stable_frames)
 
     return accepted
+
+
+def _carry_supported_regions(accepted: list[Region | None], confirmed_positions: list[int], reach: int) -> None:
+    """Cover frames within ``reach`` of a confirmed run, in place.
+
+    A transition match extends the cover only when it continues that span: a chain of
+    weak matches through a fade is followed, an isolated one far from every run is not.
+    """
+    confirmed = set(confirmed_positions)
+    matched = list(accepted)
+    positions = range(len(matched))
+    # Forward first: a moving mark keeps its previous position until the next is seen.
+    for ordered in (positions, reversed(positions)):
+        carried: Region | None = None
+        last = 0
+        for position in ordered:
+            if position in confirmed:
+                carried, last = matched[position], position
+            elif carried is not None and abs(position - last) <= reach:
+                if matched[position] is not None:
+                    last = position
+                elif accepted[position] is None:
+                    accepted[position] = carried
 
 
 _COARSE_SCAN_STRIDE = 4

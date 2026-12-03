@@ -297,7 +297,9 @@ Suno's proprietary technology. The public AudioSeal detector cannot assess
 stationary tonal audio such as pure tones, square or sawtooth waves, or fixed
 chords: it reads some unmarked tones as marked. Those spans are excluded and
 reported unverified, so a file that is only a tone has no AudioSeal verdict, and
-a mark elsewhere in the file is still detected. After neural-codec resynthesis
+a mark elsewhere in the file is still detected. A tonal span already unverified
+in the source does not block verified removal of another mark, but the output
+still reports `unverified`. After neural-codec resynthesis
 (`combined` or `encodec`) a tone is no longer recognized as stationary, and the
 detector can read it as a retained mark. Quiet sampled windows from AudioSeal, WavMark,
 or SilentCipher do not certify an entire song or an unsupported provider.
@@ -337,7 +339,7 @@ temporal crossfades directly to the encoder, have oracle evidence from an NVIDIA
 H100 at `1280x720`, and likewise perform no runtime detector
 verification.
 
-Google's Gemini verifier scores audio and visual tracks separately on Veo and Gemini videos. By default (`include_audio_invisible="auto"`), SynthID video paths (`remove_video_invisible`, `remove_video_all(..., include_invisible=True)`, and `remove_video_batch(..., include_invisible=True)`, plus CLI `video invisible`, `video all --invisible`, `video batch --invisible`, and `all`) automatically clean audio tracks via the oracle-certified 44.1 kHz 3-codebook DAC profile (`preserve_hf_hz=14000.0` on `>= 44.1 kHz`) whenever `remove-ai-watermarks[video,diffusion]` (which includes `scipy` and `transformers`) is installed. Passing `--no-audio-invisible` (`include_audio_invisible=False`), running visible/metadata-only modes without `--audio-invisible`, or running Seedance profiles without `--audio-vendor` copies non-public audio bitstreams unchanged.
+Google's Gemini verifier scores audio and visual tracks separately on Veo and Gemini videos. By default (`include_audio_invisible="auto"`), SynthID video paths (`remove_video_invisible`, `remove_video_all(..., include_invisible=True)`, and `remove_video_batch(..., include_invisible=True)`, plus CLI `video invisible`, `video all --invisible`, `video batch --invisible`, and `all`) automatically clean audio tracks of clips with Google evidence or an explicit SynthID profile via the oracle-certified 44.1 kHz 3-codebook DAC profile (`preserve_hf_hz=14000.0` on `>= 44.1 kHz`) whenever `remove-ai-watermarks[video,diffusion]` (which includes `scipy` and `transformers`) is installed. Passing `--no-audio-invisible` (`include_audio_invisible=False`), running visible/metadata-only modes without `--audio-invisible`, or running Seedance profiles without `--audio-vendor` copies non-public audio bitstreams unchanged.
 
 Frozen oracle checks on extracted Veo and Gemini Omni Flash audio carriers (`higgsfield-veo-3-1-lite.mp4` and `google-gemini-omni-flash-api.mp4`) confirmed positive SynthID verdicts on the untouched audio tracks and explicit `not_detected` verdicts after 44.1 kHz 3-codebook DAC resynthesis (`data/evaluations/audio-synthid-oracle.csv`, `data/evaluations/video-wan-oracle.csv`). No local SynthID audio decoder exists, so local `watermark_status` remains `unverified` (`stream_action="processed"`) unless a public watermark was also detected. Since 2026 OpenAI (ChatGPT and API audio) and ElevenLabs also embed SynthID in generated audio, Microsoft lists provenance for Azure speech and GPT audio models, and Suno embeds audio watermarks/fingerprints; when metadata was stripped on non-SynthID video profiles (such as Seedance or visible-only runs) carrying third-party AI voice-over or music, pass `--audio-invisible --audio-vendor <vendor>` explicitly.
 

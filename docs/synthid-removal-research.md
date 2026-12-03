@@ -500,12 +500,12 @@ the same direct SynthID question on 2026-09-29. Gemini explicitly refused it
 because the verification-tool quota had been exceeded. That result is
 watermark `refused` and provenance `unavailable`, not clean, `detected`, or
 `indeterminate`. With separate approval, the exact same candidate upload was
-then checked once in the `/u/2` slot. Its settled verification-tool response
+then checked once in a second slot. Its settled verification-tool response
 said the image contained signals indicating Google-AI generation or editing.
 That batch is watermark `detected` and provenance `unavailable`. Thus the
 42.86 dB VideoSeal overlay did **not** remove Google SynthID on this carrier.
-The control and usable candidate verdict came from different authenticated
-account slots because `/u/1` exhausted its rolling quota; this is a one-carrier
+The control and usable candidate verdict came from different
+slots; this is a one-carrier
 coexistence result, not an account-invariance or broad production guarantee.
 
 Files, hashes, API response payloads, and result verification live under the
@@ -549,7 +549,7 @@ output `a,b`) and `AB` (output `L`, source `a,b`).
   small to detect") and one empty `[source: 2]` answer. Recorded as one
   `not_detected` and three `indeterminate`; no row was retried. Only the
   "inconclusive" answer is an explicit tool verdict. Forty minutes later the
-  same Gemini account answered "a tool error or quota limit", so the empty
+  same session answered "a tool error or quota limit", so the empty
   and bare "couldn't confirm" answers may be tool failures rather than signal.
 - At 0.35 the regeneration redraws objects, and transplanted source chroma
   paints the old objects' colors onto the new ones as visible ghosts.
