@@ -49,7 +49,7 @@ detector, and metadata stripping leaves any such mark in the audio.
 
 Some signers expose the product in `signature_info` while retaining a generic
 claim generator. xAI Grok Imagine is recognized from that signed identity even
-when the generator is only `c2pa-rs`; Producer.ai is handled the same way.
+when the generator is only `c2pa-rs`; Google Flow Music (signed as Producer.ai) is handled the same way.
 FastVid has an exact claim-generator mapping. SPRING (SG) PTE. LTD. is retained
 as the signer on AI-source claims without guessing which of its products created
 the file. TikTok, ByteDance, CapCut, Anthropic Claude file provenance, and vivo

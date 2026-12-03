@@ -416,10 +416,11 @@ def _provenance_from_report(report: Any, path: Path) -> frozenset[str]:
     Shared by :func:`visible_provenance` and the evidence holder so the two cannot
     drift; which evidence confirms which mark is data on the registry row.
     """
+    from remove_ai_watermarks._internal.constants import watermark_platform_text
     from remove_ai_watermarks.watermark_registry import known_marks
 
     signal_names = {signal.name for signal in report.signals}
-    platform = (report.platform or "").lower()
+    platform = watermark_platform_text(report.platform)
     keys: set[str] = set()
     aigc = False
     for mark in known_marks():

@@ -155,6 +155,18 @@ class TestVisibleProvenance:
         monkeypatch.setattr(metadata, "aigc_label", lambda _p: {"ContentProducer": producer})
         assert raiw.visible_provenance(tmp_path / "x.png") == frozenset()
 
+    def test_google_flow_music_does_not_confirm_a_gemini_sparkle(self, monkeypatch, tmp_path):
+        """The label names Google, but a music product is no evidence of the image mark."""
+        from types import SimpleNamespace
+
+        from remove_ai_watermarks import identify
+        from remove_ai_watermarks._internal.constants import GOOGLE_FLOW_MUSIC_PLATFORM
+
+        monkeypatch.setattr(
+            identify, "identify", lambda *a, **k: SimpleNamespace(platform=GOOGLE_FLOW_MUSIC_PLATFORM, signals=[])
+        )
+        assert raiw.visible_provenance(tmp_path / "x.png") == frozenset()
+
     def test_known_tc260_producer_names_a_single_vendor(self, monkeypatch, tmp_path):
         from types import SimpleNamespace
 
