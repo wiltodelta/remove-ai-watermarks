@@ -29,7 +29,7 @@ rebuild and validate the detection silhouette used by
 
 ## Use doubao.com specifically
 
-The "豆包AI生成" mark is Doubao's. Jimeng / Dreamina use a different mark. Generate on doubao.com so
+The "豆包AI生成" mark is Doubao's. Jimeng AI uses a different mark. Generate on doubao.com so
 the captured template matches our target.
 
 ## How to capture (image-edit path, most reliable)

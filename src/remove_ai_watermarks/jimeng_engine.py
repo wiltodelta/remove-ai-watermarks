@@ -1,4 +1,4 @@
-"""Jimeng / Dreamina visible watermark detector/localizer.
+"""Jimeng AI visible watermark detector/localizer.
 
 Jimeng (即梦AI, ByteDance) stamps generated images with a visible "★ 即梦AI" wordmark
 in the bottom-right corner -- a near-white semi-transparent overlay, the same overlay

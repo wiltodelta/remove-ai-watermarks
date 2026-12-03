@@ -372,7 +372,7 @@ C2PA_CLAIM_GENERATOR_PLATFORMS: tuple[tuple[str, str], ...] = (
     ("adobe_firefly", "Adobe Firefly"),
     ("firefly", "Adobe Firefly"),
     ("dreamina", "ByteDance Dreamina"),
-    ("pippit", "ByteDance Pippit AI"),
+    ("pippit", "ByteDance Pippit"),
     ("dola", "ByteDance Dola"),
     ("sync labs", "sync. labs"),
     ("pixelbin.io", "Pixelbin"),

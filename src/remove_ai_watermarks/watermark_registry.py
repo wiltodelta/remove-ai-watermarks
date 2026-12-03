@@ -20,7 +20,7 @@ small worker; the heavy fill (MI-GAN / LaMa) is opt-in and chosen by the caller.
 Entries:
   - ``gemini`` -- Google Gemini / Nano Banana visible watermark (sparkle), bottom-right.
   - ``doubao`` -- ByteDance Doubao "豆包AI生成" text strip, bottom-right.
-  - ``jimeng`` -- ByteDance Jimeng / Dreamina "★ 即梦AI" wordmark, bottom-right.
+  - ``jimeng`` -- ByteDance Jimeng AI "★ 即梦AI" wordmark, bottom-right.
   - ``qwen`` -- Alibaba Cloud Qwen "千问AI生成" text or three-lobe symbol, bottom-right.
   - ``wan`` -- Alibaba Wan logo and "Wan" wordmark, bottom-right.
   - ``kling`` -- Kuaishou Kling AI "可灵AI 3.0/4.0" / "KlingAI 3.0/4.0" strip, bottom-right.
@@ -754,7 +754,7 @@ _REGISTRY: tuple[KnownMark, ...] = (
         "jimeng",
         "Jimeng 即梦AI wordmark",
         "bottom-right",
-        platform="ByteDance Jimeng / Dreamina (visible 即梦AI mark detected)",
+        platform="ByteDance Jimeng AI (visible 即梦AI mark detected)",
         manufacturer="bytedance",
     ),
     _text_mark(

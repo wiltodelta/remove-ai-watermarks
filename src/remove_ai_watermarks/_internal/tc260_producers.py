@@ -28,8 +28,10 @@ TC260_PRODUCERS = (
     # YOYO JPEG exports and Honor AI video clips; USCC independently verified in Honor's privacy statement.
     Tc260Producer("honor", ("91440300MA5G49LC9K", "HZ_XYKJ"), "Honor", video_platform="Honor", image_platform="Honor"),
     Tc260Producer("doubao", ("91110102MACQD9K640", "doubao"), "ByteDance", "doubao", "doubao", "ByteDance Doubao"),
+    # Shenzhen Lianmeng, the publisher of the mainland Jimeng AI app. Dreamina, its
+    # international counterpart, signs C2PA instead.
     Tc260Producer(
-        "jimeng", ("9144030008867405X2",), "ByteDance", "jimeng", "dreamina", video_platform="ByteDance Dreamina"
+        "jimeng", ("9144030008867405X2",), "ByteDance", "jimeng", "dreamina", video_platform="ByteDance Jimeng AI"
     ),
     Tc260Producer(
         "volcengine",

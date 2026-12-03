@@ -325,8 +325,8 @@ class VideoBatchResult:
 _VISIBLE_PLATFORM = {
     "sora": "OpenAI Sora",
     "veo": "Google Veo",
-    "jimeng": "ByteDance Jimeng",
-    "jimeng_pill": "ByteDance Jimeng",
+    "jimeng": "ByteDance Jimeng AI",
+    "jimeng_pill": "ByteDance Jimeng AI",
     "seedance": "ByteDance Seedance",
     "dola": "ByteDance Dola",
     "runninghub": "RunningHub",
@@ -344,6 +344,8 @@ _VISIBLE_PLATFORM = {
         for row in TC260_PRODUCERS
         if row.video_mark is not None and row.video_platform is not None
     },
+    # The Jimeng TC260 producer corroborates the Dreamina badge, but the badge names its own product.
+    "dreamina": "ByteDance Dreamina",
 }
 
 _VIDEO_MARK_VENDOR_GROUP: dict[str, str] = {

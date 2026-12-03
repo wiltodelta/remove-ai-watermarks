@@ -5,7 +5,7 @@
 > and mask geometry only. Current removal localizes the wordmark and uses the
 > shared fill backend. The text below records the capture and calibration work.
 
-Goal: capture the Jimeng / Dreamina "★ 即梦AI" visible wordmark over known flat
+Goal: capture the Jimeng AI "★ 即梦AI" visible wordmark over known flat
 backgrounds so we can rebuild and validate the silhouette used by
 `src/remove_ai_watermarks/jimeng_engine.py`.
 

@@ -2757,7 +2757,7 @@ class TestSignalDiscovery20261027Gaps:
                     "ai_tool": "Pippit",
                     "c2pa_identity_ai": True,
                 },
-                "ByteDance Pippit AI",
+                "ByteDance Pippit",
             ),
         ],
     )
