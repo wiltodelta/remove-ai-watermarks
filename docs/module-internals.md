@@ -442,6 +442,9 @@ the tuple until an exact watermark algorithm identifier establishes the kind.
 It does not decode pixels or change the existing provenance verdict or removal
 routing. The CLI exposes the tuple as a JSON array and a text hint list, with
 an explicit caveat separating these claims from surviving pixel watermarks.
+`ai_model` is the model name a C2PA action records (`parameters.model_name`, for
+example `dreamina-seedance-2-5` in BytePlus exports). It is shown as is and never
+names the platform or makes an AI claim.
 `soft_binding`, `soft_binding_algorithm`, and `soft_binding_value` belong to the
 non-AI-asserting C2PA structure: an algorithm name or opaque payload can describe
 a human-created video. Independent AI source types, generator identity, or a

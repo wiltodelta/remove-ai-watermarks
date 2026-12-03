@@ -1599,6 +1599,7 @@ def get_ai_metadata(image_path: Path) -> dict[str, str]:
         "c2pa_manifest",
         "claim_generator",
         "ai_tool",
+        "ai_model",
         "c2pa_spec",
         "issuer",
         "source_type",
