@@ -462,7 +462,7 @@ Registered fingerprint algorithms remain metadata, outside the watermark hints.
 | ByteDance generators | Doubao, Jimeng, Dola, and Seedance marks | Seedance reconstruction (`seedance` and CUDA `wan21-seedance`); no local pixel decoder | TC260 AIGC (Doubao, Jimeng, Volcano Engine), supported C2PA (Dreamina, Dola, Pippit AI, BytePlus), and exact app-export AIGC disclosures |
 | Tencent Yuanbao and WorkBuddy | Yuanbao and WorkBuddy image marks | No registered pixel decoder | TC260 AIGC (with raw-hex SM2 `SecurityData` on Yuanbao) |
 | Meitu, vivo, Xiaomi, and Agnes AI | Generic `AI生成` label on vivo and Xiaomi Gallery AI edits | No registered pixel decoder | TC260 AIGC producer attribution |
-| Sync Labs, PixelBin.io, and TikTok AI | None registered | No registered pixel decoder | C2PA attribution |
+| sync. labs, Pixelbin, and TikTok AI | None registered | No registered pixel decoder | C2PA attribution |
 | Qwen | Qwen mark | No registered pixel decoder | TC260 AIGC |
 | Kling AI | Kling AI image and video marks | No pixel-domain mark found on tested exports (`provider-original.mp4`, `Kling 3.0 Turbo`, `Kling O3 Standard` with AAC audio, `Kling Image v3`); `kling.ai/detection`'s `"Invisible watermark"` row reads the H.264 `kling-ai` SEI tag (`3/3` MP4 originals `Detected -> Not detected` after lossless `video metadata --remove`) | TC260 AIGC and the video SEI tag (verified `0/5` on `kling.ai/detection` after lossless metadata/SEI strip) |
 | Vidu (ShengShu) | Vidu video mark | No registered pixel decoder | TC260 AIGC in the MP4 `AIGC` key |

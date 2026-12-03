@@ -564,7 +564,7 @@ class TestIdentifyNonPng:
         report = identify(path, check_visible=False, check_invisible=False)
 
         assert report.is_ai_generated is True
-        assert report.platform == "fal.ai"
+        assert report.platform == "fal"
         assert report.confidence == "high"
         assert any(signal.name == "c2pa" and "fal-ai/hunyuan-image" in signal.detail for signal in report.signals)
 
@@ -619,7 +619,7 @@ class TestIdentifyNonPng:
         path = self._c2pa_jpeg(tmp_path, b"fal - Features & Labels Inc. fal-ai/seedvr trainedAlgorithmicMedia")
         r = identify(path, check_visible=False, check_invisible=False)
         assert r.is_ai_generated is True
-        assert r.platform == "fal.ai"
+        assert r.platform == "fal"
 
     def test_bria_attributed_without_source_type(self, tmp_path: Path):
         # Bria signs as "Bria Artificial Intelligence" with source type ``empty``
@@ -756,7 +756,7 @@ class TestIdentifyDiscoveredC2paSigners:
         ("issuer", "claim_generator", "platform"),
         [
             ("xAI Grok Imagine", "c2pa-rs", "xAI Grok Imagine"),
-            ("Producer.ai", "producer_ai", "Producer.ai"),
+            ("Producer.ai", "producer_ai", "Google Flow Music"),
             ("", "FastVid", "FastVid"),
             ("SPRING (SG) PTE. LTD.", "c2pa-rs", "SPRING (SG) PTE. LTD."),
         ],
@@ -2726,7 +2726,7 @@ class TestSignalDiscovery20261027Gaps:
                     "source_type": "compositeWithTrainedAlgorithmicMedia (AI-enhanced)",
                     "ai_source_kind": "enhanced",
                 },
-                "Sync Labs",
+                "sync. labs",
             ),
             (
                 {
@@ -2736,7 +2736,7 @@ class TestSignalDiscovery20261027Gaps:
                     "source_type": "compositeWithTrainedAlgorithmicMedia (AI-enhanced)",
                     "ai_source_kind": "enhanced",
                 },
-                "PixelBin.io",
+                "Pixelbin",
             ),
             (
                 {

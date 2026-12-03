@@ -183,6 +183,18 @@ def _vendor(
     )
 
 
+GOOGLE_FLOW_MUSIC_PLATFORM = "Google Flow Music"
+
+
+def watermark_platform_text(platform: str | None) -> str:
+    """Lowercased platform label for watermark inference; empty when it implies no mark.
+
+    Google Flow Music names Google as its vendor, but a music product is no evidence
+    of a Gemini sparkle or of video SynthID.
+    """
+    return "" if platform is None or platform == GOOGLE_FLOW_MUSIC_PLATFORM else platform.lower()
+
+
 # Order is product priority when a manifest mentions more than one organization.
 C2PA_AI_VENDORS: tuple[C2paAiVendor, ...] = (
     _vendor(b"Microsoft", "Microsoft", "Microsoft (Copilot / Designer)", "Microsoft"),
@@ -227,8 +239,8 @@ C2PA_AI_VENDORS: tuple[C2paAiVendor, ...] = (
     _vendor(b"Eleven Labs", "ElevenLabs", "ElevenLabs", "ElevenLabs"),
     # fal signs as "fal - Features & Labels Inc." (common name "fal.ai"); "fal-ai" is
     # its claim-generator and software-agent prefix, which only the byte fallback reads.
-    _vendor(b"Features & Labels", "fal.ai", "fal.ai", "fal.ai", asserts_ai=True),
-    _vendor(b"fal-ai", "fal.ai", "fal.ai", "fal.ai", asserts_ai=True),
+    _vendor(b"Features & Labels", "fal.ai", "fal", "fal.ai", asserts_ai=True),
+    _vendor(b"fal-ai", "fal.ai", "fal", "fal.ai", asserts_ai=True),
     _vendor(b"Bria", "Bria Artificial Intelligence", "Bria AI", "Bria", asserts_ai=True),
     # Ideogram signs its downloads' Content Credentials with "Ideogram, Inc"; the
     # issuer token is the org prefix (same substring-match class as "Bria" in
@@ -236,12 +248,13 @@ C2PA_AI_VENDORS: tuple[C2paAiVendor, ...] = (
     # uploads 2026-08-08 that identify reported as unknown-signer C2PA.
     _vendor(b"Ideogram", "Ideogram", "Ideogram", "Ideogram", asserts_ai=True),
     _vendor(b"xAI Grok Imagine", "xAI Grok Imagine", "xAI Grok Imagine", "xAI", asserts_ai=True),
-    _vendor(b"Producer.ai", "Producer.ai", "Producer.ai", "Producer.ai", asserts_ai=True),
-    _vendor(b"Synchronicity Labs", "Sync Labs", "Sync Labs", "Sync Labs", asserts_ai=True),
+    # The signer keeps its original name; the product is now Google Flow Music.
+    _vendor(b"Producer.ai", "Producer.ai", GOOGLE_FLOW_MUSIC_PLATFORM, "Producer.ai", asserts_ai=True),
+    _vendor(b"Synchronicity Labs", "Sync Labs", "sync. labs", "Sync Labs", asserts_ai=True),
     _vendor(b"PixVerse", "PixVerse", "PixVerse", "PixVerse", asserts_ai=True),
     _vendor(b"Suno Inc", "Suno", "Suno", "Suno", asserts_ai=True),
     _vendor(b"Udio", "Udio", "Udio", "Udio", asserts_ai=True),
-    _vendor(b"pixelbin.io", "PixelBin.io", "PixelBin.io", "PixelBin.io"),
+    _vendor(b"pixelbin.io", "PixelBin.io", "Pixelbin", "PixelBin.io"),
     # This signature names only SPRING's legal entity, not a product. Preserve
     # that signer identity without guessing which product produced a file.
     _vendor(b"SPRING (SG) PTE. LTD.", "SPRING (SG) PTE. LTD.", "SPRING (SG) PTE. LTD.", "SPRING"),
@@ -350,8 +363,8 @@ C2PA_CLAIM_GENERATOR_PLATFORMS: tuple[tuple[str, str], ...] = (
     ("dreamina", "ByteDance Dreamina"),
     ("pippit", "ByteDance Pippit AI"),
     ("dola", "ByteDance Dola"),
-    ("sync labs", "Sync Labs"),
-    ("pixelbin.io", "PixelBin.io"),
+    ("sync labs", "sync. labs"),
+    ("pixelbin.io", "Pixelbin"),
     ("higgsfield ai", "Higgsfield AI"),
     ("recraft.ai", "Recraft"),
     ("topaz labs image api", "Topaz Labs"),

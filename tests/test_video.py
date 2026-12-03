@@ -3896,7 +3896,7 @@ class TestSignalDiscovery20261027VideoGaps:
                     "claim_generator": "Sync Labs sync-3",
                     "issuer": "Sync Labs",
                 },
-                "Sync Labs",
+                "sync. labs",
             ),
             (
                 {
@@ -4465,3 +4465,17 @@ class TestVideoInvisibleStabilizeKeepFpsAndFourLayerAll:
         )
         assert b_res.items[0].audio_verification_scope == ("audioseal",)
         assert b_res.items[0].audio_quality_passed is True
+
+
+def test_google_flow_music_video_is_not_recommended_synthid_cleanup(monkeypatch):
+    from remove_ai_watermarks import video
+    from remove_ai_watermarks._internal.constants import GOOGLE_FLOW_MUSIC_PLATFORM
+
+    def recipe(platform: str) -> str | None:
+        monkeypatch.setattr(video, "_platform_from_video_metadata", lambda _markers: platform)
+        return video._recommend_video_recipe(
+            markers={}, selected_mark=None, claims_ai=True, invisible_hints=(), audio_streams=()
+        )
+
+    assert "--invisible" in (recipe("Google Veo") or "")
+    assert "--invisible" not in (recipe(GOOGLE_FLOW_MUSIC_PLATFORM) or "")

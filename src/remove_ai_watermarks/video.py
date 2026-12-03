@@ -24,6 +24,7 @@ from remove_ai_watermarks._internal.constants import (
     WAN_EXPERIMENTAL_PROFILES,
     WAN_PROFILES,
     VideoInvisibleProfile,
+    watermark_platform_text,
 )
 from remove_ai_watermarks._internal.tc260_producers import TC260_PRODUCERS
 from remove_ai_watermarks.video_synthid import (
@@ -330,7 +331,7 @@ _VISIBLE_PLATFORM = {
     "pixverse": "PixVerse",
     "luma": "Luma AI",
     "heygen": "HeyGen",
-    "sync_labs": "Sync Labs",
+    "sync_labs": "sync. labs",
     "tiktok_ai": "TikTok",
     "runway": "Runway",
     "generic_ai_label": "AI-generated content (GB 45438-2025 label)",
@@ -798,7 +799,7 @@ def _recommend_video_recipe(
     platform = _platform_from_video_metadata(markers) if claims_ai else None
     is_google = (
         any("synthid" in h.lower() for h in invisible_hints)
-        or (platform is not None and "google" in platform.lower())
+        or "google" in watermark_platform_text(platform)
         or selected_mark == "veo"
     )
     if is_google:
