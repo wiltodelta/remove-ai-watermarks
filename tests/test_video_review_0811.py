@@ -17,6 +17,7 @@ from click.testing import CliRunner
 from remove_ai_watermarks import audio, cli, video, video_audio
 from remove_ai_watermarks import video_wan as wan
 from remove_ai_watermarks.video_invisible import RegenerationMetrics
+from remove_ai_watermarks.video_tools import require_video_tool
 from tests.test_video_synthid_audio import _install_audio_spy, _mp4_with_audio, _stub_2d_vae_runtime
 
 GOOGLE = {
@@ -31,7 +32,7 @@ needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which
 
 
 def _ffmpeg(*args: object) -> None:
-    subprocess.run([shutil.which("ffmpeg"), "-v", "error", "-y", *map(str, args)], check=True)  # noqa: S603
+    subprocess.run([require_video_tool("ffmpeg"), "-v", "error", "-y", *map(str, args)], check=True)  # noqa: S603
 
 
 def _tracks(tmp_path: Path, layout: str, name: str = "src.mkv", *, chapters: bool = False) -> Path:

@@ -1609,21 +1609,19 @@ def _is_wide_char(ch: str) -> bool:
     return unicodedata.east_asian_width(ch) in ("W", "F")
 
 
-def _is_indent_or_ideographic_space(text: str, idx: int) -> bool:
-    """Recognize em/en/ideographic indentation and ideographic spaces beside East Asian text."""
+def _indent_space_run(text: str, idx: int) -> tuple[int, bool]:
+    """Return the end and typography classification of an identical-space run."""
     ch = text[idx]
     if ch not in _INDENT_SPACES:
-        return False
+        return idx + 1, False
     left, right = idx - 1, idx + 1
     while left >= 0 and text[left] == ch:
         left -= 1
-    if left < 0 or text[left] in "\r\n":
-        return True
-    if ch != "\u3000":
-        return False
     while right < len(text) and text[right] == ch:
         right += 1
-    return _is_wide_char(text[left]) or (right < len(text) and _is_wide_char(text[right]))
+    if left < 0 or text[left] in "\r\n":
+        return right, True
+    return right, ch == "\u3000" and (_is_wide_char(text[left]) or (right < len(text) and _is_wide_char(text[right])))
 
 
 def _is_punctuation_space(text: str, idx: int) -> bool:
@@ -1656,14 +1654,18 @@ def _normalize_exotic_spaces_in_prose(
 
     to_normalize: list[int] = []
     punctuation: list[int] = []
+    run_end, preserve_run = 0, False
     for idx in candidates:
-        if not force_innamark_clean and (
-            _is_legitimate_typographic_nbsp(text, idx) or _is_indent_or_ideographic_space(text, idx)
-        ):
-            continue
+        if not force_innamark_clean:
+            if idx >= run_end:
+                run_end, preserve_run = _indent_space_run(text, idx)
+            if preserve_run or _is_legitimate_typographic_nbsp(text, idx):
+                continue
         (punctuation if _is_punctuation_space(text, idx) else to_normalize).append(idx)
     if force_innamark_clean or to_normalize or len({text[idx] for idx in punctuation}) >= 3:
         to_normalize += punctuation
+    if not to_normalize:
+        return text, 0
 
     out = list(text)
     for idx in to_normalize:
@@ -1872,7 +1874,9 @@ def _extract_and_strip_stego_codepoints(
         offset = 0
         for span in split_protected_text_spans(text):
             if span.kind in _CODE_LOCKED_KINDS:
-                code_citation_indices.update(range(offset, offset + len(span.text)))
+                code_citation_indices.update(
+                    offset + match.start() for match in _ASSISTANT_CITATION_CP_RE.finditer(span.text)
+                )
             offset += len(span.text)
     out: list[str] = []
     n = len(text)

@@ -290,10 +290,11 @@ def test_in_place_strip_keeps_permissions_and_symlink(tmp_path):
     real, link = tmp_path / "real.png", tmp_path / "link.png"
     Image.new("RGB", (8, 8)).save(real)
     real.chmod(0o600)
+    original_permissions = real.stat().st_mode & 0o777
     link.symlink_to(real)
     strip_and_verify(link)
     assert link.is_symlink()
-    assert real.stat().st_mode & 0o777 == 0o600
+    assert real.stat().st_mode & 0o777 == original_permissions
 
 
 # ── Animations ──
