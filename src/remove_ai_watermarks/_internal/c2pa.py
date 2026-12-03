@@ -546,6 +546,7 @@ def _structured_manifest_fields(store: dict[str, Any]) -> dict[str, Any]:
     source_types: list[str] = []
     soft_binding_algorithms: list[str] = []
     soft_binding_values: list[str] = []
+    model_names: list[str] = []
     # Raw signer/generator identity strings, used to scope SynthID evidence to
     # the vendor that actually asserted the manifest. A vendor token appearing
     # anywhere else in the chain (e.g. Microsoft Designer's "Azure OpenAI
@@ -646,6 +647,9 @@ def _structured_manifest_fields(store: dict[str, Any]) -> dict[str, Any]:
                     source_types.append(source_type)
                 parameters = action.get("parameters")
                 if isinstance(parameters, dict):
+                    model_name = cast("dict[object, object]", parameters).get("model_name")
+                    if isinstance(model_name, str) and model_name.isprintable() and 0 < len(model_name) <= 256:
+                        model_names.append(model_name)
                     adobe_source_type = cast("dict[object, object]", parameters).get("com.adobe.digitalSourceType")
                     if isinstance(adobe_source_type, str):
                         source_types.append(adobe_source_type)
@@ -664,6 +668,8 @@ def _structured_manifest_fields(store: dict[str, Any]) -> dict[str, Any]:
         info["ai_tool"] = ", ".join(tools)
     if actions:
         info["actions"] = ", ".join(actions)
+    if model_names:
+        info["ai_model"] = ", ".join(dict.fromkeys(model_names))
     signer_identity_asserts_ai = not C2PA_IDENTITY_AI_ORGS.isdisjoint(issuers)
     if claim_generator_asserts_ai or signer_identity_asserts_ai:
         info["c2pa_identity_ai"] = True
@@ -1160,6 +1166,7 @@ C2PA_STRUCTURAL_MARKERS: frozenset[str] = frozenset(
         "c2pa_manifest",
         "claim_generator",
         "ai_tool",
+        "ai_model",
         "c2pa_spec",
         "issuer",
         "actions",

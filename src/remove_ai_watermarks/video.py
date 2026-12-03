@@ -692,7 +692,7 @@ def _platform_from_video_metadata(markers: dict[str, str]) -> str | None:
         or claim_generator_platform(ai_tool)
         or c2pa_vendor_platform(ai_tool)
         or c2pa_vendor_platform(markers.get("app_provenance", ""))
-        or c2pa_vendor_platform("\n".join(markers.values()))
+        or c2pa_vendor_platform("\n".join(value for key, value in markers.items() if key != "ai_model"))
     ):
         return platform
     issuer = markers.get("issuer", "")

@@ -2373,6 +2373,45 @@ class TestRegistryTokenMatching:
         assert "Adobe" in registry_word_matches("Adobe_Firefly", C2PA_ISSUERS)
         assert "Firefly" in registry_word_matches("Adobe_Firefly", C2PA_AI_TOOLS)
 
+    @pytest.mark.parametrize(
+        ("name", "expected"), [("dreamina-seedance-2-5", "dreamina-seedance-2-5"), ("bad\nname", None), (7, None)]
+    )
+    def test_action_model_name_is_read(self, name: object, expected: str | None):
+        from remove_ai_watermarks._internal.c2pa import markers_claim_ai
+        from remove_ai_watermarks.video import _platform_from_video_metadata
+
+        store = {
+            "active_manifest": "m",
+            "manifests": {
+                "m": {
+                    "signature_info": {"issuer": "Byteplus Pte. Ltd."},
+                    "assertions": [
+                        {
+                            "label": "c2pa.actions.v2",
+                            "data": {
+                                "actions": [
+                                    {
+                                        "action": "c2pa.created",
+                                        "softwareAgent": {"name": "byteplus-modelark-us"},
+                                        "parameters": {"model_name": name},
+                                        "digitalSourceType": "http://cv.iptc.org/newscodes/digitalsourcetype/"
+                                        "trainedAlgorithmicMedia",
+                                    }
+                                ]
+                            },
+                        }
+                    ],
+                }
+            },
+        }
+        info = c2pa_info_from_manifest_store(store)
+        assert info.get("ai_model") == expected
+        # The model name must not turn the signer into another ByteDance product.
+        markers = {key: str(info[key]) for key in ("issuer", "ai_model", "source_type") if key in info}
+        assert _platform_from_video_metadata(markers) == "BytePlus (ByteDance)"
+        # A model name alone is no AI claim: an editor can record one for a camera clip.
+        assert not markers_claim_ai({"c2pa_manifest": "present", "ai_model": "denoise-v2"})
+
     @staticmethod
     def _unknown_signer_report(tmp_path: Path, raw_extra: bytes = b"", agent: str = "Example Renderer"):
         """A reader-decoded AI manifest from an unregistered signer, with ``raw_extra`` in its bytes."""
