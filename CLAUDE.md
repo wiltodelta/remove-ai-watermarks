@@ -10,6 +10,7 @@ The project gives users control over provenance marks on content they generated 
 - Do not add stock, agency, or classifieds marks to `watermark_registry.py`.
 - Do not add templates for regulator-defined disclosure icons (EU Code of Practice Annex 1).
 - Post-hoc stylometric/perplexity AI-text detectors (GPTZero, Originality.ai, Binoculars) are out of scope; deterministic text provenance (`C2PATXT`, C2PA HTML/ASCII armor, `VSRMark`, Unicode steganography) and span-protected local regeneration for token-level LLM watermarks (`text`) are supported ([`docs/text-watermark-research.md`](docs/text-watermark-research.md)).
+- When the source model is known (metadata, the user, a visible mark, or other identification), process as usual; when unknown, ask the user, and if the user does not know either, remove only metadata and visible marks, never invisible layers.
 - Keep `erase --region` generic and user-directed; do not build an automatic stock-watermark remover on it.
 
 Full boundary and legal context: [`docs/legal-and-safety.md`](docs/legal-and-safety.md).
