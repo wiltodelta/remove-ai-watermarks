@@ -1328,9 +1328,12 @@ Key contracts:
 - EXIF reads fall back to Pillow's decoded `getexif()` mapping when a container
   exposes no ordinary `info["exif"]` blob. This covers ImageMagick PNG raw EXIF
   profiles and keeps portable-record identification aligned with the file path.
-- Structured `generationParams.modelName` JSON is reduced to its recognized
-  model name before attribution, so prompts and the surrounding JSON never
-  become a platform label.
+- EXIF `UserComment` 8-byte character-code headers (`ASCII\x00\x00\x00`,
+  `UNICODE\x00`, `JIS\x00\x00\x00\x00\x00`, and `8` NUL bytes) are stripped
+  before structured JSON parsing and tag matching, and structured
+  `generationParams.modelName` or `mflux_version`/`model` JSON is reduced to
+  its recognized generator/model name before attribution so local paths,
+  prompts, and surrounding JSON never become a platform label.
 - Native audio creation comments use `_internal/audio_creation.py`: exact
   `made with suno[ studio]; created=<ISO timestamp>[; id=<UUID>]` declarations
   become the unsigned `audio_generator` field. Non-Studio declarations require
@@ -4606,12 +4609,15 @@ Missing optional dependencies remain unverified; model, numerical, and demux
 failures propagate.
 
 `detect_video_watermark_presence` (`video message detect`) is the blind check
-without a reference: it averages the channel-0 presence probability over every
-frame and the sign stability of each message bit, reports `detected` at mean
-probability `>= 0.70` with consistency `>= 0.65` (`>= 0.85` probability alone
-below four frames), and then returns the majority-sign payload as `decoded_hex`.
-It covers only the pinned public models and says nothing about provider keys or
-SynthID (`test_blind_video_watermark_presence_cli_and_api`).
+without a reference: because public Meta VideoSeal, PixelSeal, and ChunkySeal
+message checkpoints leave channel-0 `presence` untrained (`lambda_det = 0`), it
+combines channel-0 probability (`>= 0.70` with sign consistency `>= 0.65`, or
+`>= 0.85` below four frames) with cross-frame bit-logit margin (`agg_abs_logit
+>= 2.2`, per-bit confidence `>= 0.85`, and sign consistency `>= 0.85`; `>= 3.0`
+and `>= 0.90` below four frames), and returns the majority-sign payload as
+`decoded_hex`. It covers only the pinned public models and says nothing about
+provider keys or SynthID (`test_blind_video_watermark_presence_cli_and_api`,
+`test_blind_video_watermark_presence_handles_untrained_channel0_head`).
 
 `_internal/video_message_models.py` validates content-addressed assets before
 loading. PixelSeal strictly replaces only detector weights in the verified

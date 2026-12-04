@@ -474,3 +474,17 @@ def test_builtin_invisible_watermark_routing_across_audio_video_and_soft_binding
     assert vid_rep.confidence == "high"
     assert vid_rep.recommended_recipe is not None
     assert "--invisible" in vid_rep.recommended_recipe
+
+    # 4. Tampered C2PA audio never resolves a vendor or triggers auto-scrub; OpenAI fallback marker resolves openai
+    tampered_producer = {
+        "c2pa_manifest": "C2PA manifest store (4107 bytes)",
+        "claim_generator": "producer_ai",
+        "issuer": "Producer.ai",
+        "source_type": "trainedAlgorithmicMedia (AI-generated)",
+        "c2pa_integrity": "invalid",
+    }
+    assert audio.audio_metadata_vendor(tampered_producer) is None
+    assert audio.has_certified_auto_audio_target(tampered_producer) is False
+
+    openai_fallback = {"synthid_watermark": "present according to OpenAI provenance"}
+    assert audio.audio_metadata_vendor(openai_fallback) == "openai"

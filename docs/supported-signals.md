@@ -398,8 +398,9 @@ removal.
 The explicit [`video message`](cli.md#public-model-video-messages) route
 compares an independently known message under pinned public VideoSeal, PixelSeal,
 or ChunkySeal weights and gates processing on saved-file checks. A separate blind
-presence check (`detect_video_watermark_presence`) reads detection probability
-and cross-frame payload stability without a reference message. Neither adds
+presence check (`detect_video_watermark_presence`) combines channel-0 detection
+probability, cross-frame bit-logit margin, and payload sign stability without a
+reference message. Neither adds
 these signals to generic AI-origin identification.
 
 [Non-SynthID video coverage](non-synthid-video.md) separates registry

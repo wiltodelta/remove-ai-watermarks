@@ -404,11 +404,12 @@ class TestPhase3WanAndBlindDetect:
         assert torch.allclose(rt_warm.prompt_embeds, rt.prompt_embeds)
         assert events == ["vae_tiling", "vae_slicing", "from_pretrained_no_text_encoder", "to:cpu"]
 
-    def test_blind_video_watermark_presence_cli_and_api(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    @staticmethod
+    def _prepare_blind_detect_clip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str = "marked.mp4") -> Path:
         from remove_ai_watermarks import video_messages
 
         ffmpeg = require_video_tool("ffmpeg")
-        clip = tmp_path / "marked.mp4"
+        clip = tmp_path / name
         _run_cmd(
             [
                 ffmpeg,
@@ -424,10 +425,15 @@ class TestPhase3WanAndBlindDetect:
                 str(clip),
             ]
         )
-
-        fixed_bits = np.where(np.arange(1024) % 2 == 0, 3.0, -3.0).astype(np.float32)
         monkeypatch.setattr(video_messages, "is_available", lambda: True)
         monkeypatch.setattr(video_messages, "load_detector", lambda _scheme: object())
+        return clip
+
+    def test_blind_video_watermark_presence_cli_and_api(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        from remove_ai_watermarks import video_messages
+
+        clip = self._prepare_blind_detect_clip(tmp_path, monkeypatch)
+        fixed_bits = np.where(np.arange(1024) % 2 == 0, 3.0, -3.0).astype(np.float32)
         monkeypatch.setattr(
             video_messages,
             "decode_presence_and_logits",
@@ -450,6 +456,42 @@ class TestPhase3WanAndBlindDetect:
         payload = json.loads(cli_res.output)
         assert payload["status"] == "detected"
         assert payload["scheme"] == "chunkyseal"
+
+    def test_blind_video_watermark_presence_handles_untrained_channel0_head(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from remove_ai_watermarks import video_messages
+
+        clip = self._prepare_blind_detect_clip(tmp_path, monkeypatch, "videoseal_marked.mp4")
+
+        # Public VideoSeal/PixelSeal checkpoints leave channel-0 near zero (p ~ 0.46)
+        # while marked bit logits carry ~10.5 magnitude and static unmarked frames stay < 1.1.
+        marked_bits = np.where(np.arange(256) % 2 == 0, 10.5, -10.5).astype(np.float32)
+        monkeypatch.setattr(
+            video_messages,
+            "decode_presence_and_logits",
+            lambda _model, frames: (
+                np.full((len(frames),), -0.16, dtype=np.float32),
+                np.tile(marked_bits, (len(frames), 1)),
+            ),
+        )
+        marked_rep = detect_video_watermark_presence(clip, scheme="videoseal")
+        assert marked_rep.status == "detected"
+        assert (marked_rep.mean_presence_prob or 0.0) >= 0.90
+        assert marked_rep.decoded_hex == "aa" * 32
+
+        static_unmarked_bits = np.where(np.arange(256) % 2 == 0, 0.7, -0.7).astype(np.float32)
+        monkeypatch.setattr(
+            video_messages,
+            "decode_presence_and_logits",
+            lambda _model, frames: (
+                np.full((len(frames),), 0.14, dtype=np.float32),
+                np.tile(static_unmarked_bits, (len(frames), 1)),
+            ),
+        )
+        clean_rep = detect_video_watermark_presence(clip, scheme="videoseal")
+        assert clean_rep.status == "not_detected"
+        assert clean_rep.decoded_hex is None
 
 
 class TestPhase4HdrAndContainerScrub:

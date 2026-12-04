@@ -1178,10 +1178,10 @@ result = raiw.remove_video_message(
 presence = raiw.detect_video_watermark_presence("input.mp4", scheme="chunkyseal")
 ```
 
-`detect_video_watermark_presence` inspects channel-0 detection probability and
-cross-frame payload sign consistency (`256` bits for `videoseal`/`pixelseal`,
-`1024` bits for `chunkyseal`) without requiring a known reference hex key,
-returning `VideoWatermarkPresenceReport`.
+`detect_video_watermark_presence` inspects channel-0 detection probability,
+cross-frame bit-logit margin, and payload sign consistency (`256` bits for
+`videoseal`/`pixelseal`, `1024` bits for `chunkyseal`) without requiring a
+known reference hex key, returning `VideoWatermarkPresenceReport`.
 
 The reference is an independently known encoder message: 64 hex digits (`256`
 bits) for `scheme="videoseal"` or `"pixelseal"`, or 256 hex digits (`1024` bits)

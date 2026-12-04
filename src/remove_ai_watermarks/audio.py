@@ -1062,25 +1062,27 @@ def _audio_metadata_vendor(markers: dict[str, str]) -> AudioMetadataVendor | Non
     """Identify AI-audio waveform vendors from pre-strip C2PA, TC260, or container metadata.
 
     An explicit Google SynthID marker wins over generator and editor names.
+    Invalid C2PA credentials never resolve a C2PA-backed vendor.
     """
     if not markers:
         return None
-    from remove_ai_watermarks._internal.c2pa import markers_claim_ai
+    from remove_ai_watermarks._internal.c2pa import c2pa_info_has_invalid_credential, markers_claim_ai
     from remove_ai_watermarks._internal.constants import SYNTHID_EDIT_SIGNERS
     from remove_ai_watermarks._internal.tc260_producers import producer_for_code
 
+    c2pa = {} if c2pa_info_has_invalid_credential(markers) else markers
     identity_text = " ".join(
         (
-            markers.get("claim_generator", ""),
-            markers.get("issuer", ""),
-            markers.get("ai_tool", ""),
-            markers.get("ai_disclosure", ""),
+            c2pa.get("claim_generator", ""),
+            c2pa.get("issuer", ""),
+            c2pa.get("ai_tool", ""),
+            c2pa.get("ai_disclosure", ""),
             markers.get("audio_generator", ""),
             markers.get("app_aigc", ""),
         )
     ).casefold()
-    synthid_marker = markers.get("synthid_watermark", "").casefold()
-    soft_binding_text = f"{markers.get('soft_binding_algorithm', '')} {markers.get('soft_binding', '')}".casefold()
+    synthid_marker = c2pa.get("synthid_watermark", "").casefold()
+    soft_binding_text = f"{c2pa.get('soft_binding_algorithm', '')} {c2pa.get('soft_binding', '')}".casefold()
     if "google" in synthid_marker or ("google" in soft_binding_text and "synthid" in soft_binding_text):
         return "google_synthid"
     # Whole words only: "udio" is inside "audio" and "studio". A trailing "AI"
@@ -1103,13 +1105,15 @@ def _audio_metadata_vendor(markers: dict[str, str]) -> AudioMetadataVendor | Non
         for tokens, vendor in _CLAIMS_AI_AUDIO_VENDOR_TOKENS:
             if any(t in identity_text for t in tokens):
                 return vendor
+        if "openai" in synthid_marker:
+            return "openai"
     tc260_row = producer_for_code(markers.get("aigc_producer", ""))
     if tc260_row is not None and (tc_vendor := _TC260_AUDIO_VENDORS.get(tc260_row.vendor)):
         return tc_vendor
     has_google_identity = "google" in identity_text and not any(
         signer.decode("utf-8", errors="ignore").casefold() in identity_text for signer in SYNTHID_EDIT_SIGNERS
     )
-    if has_google_identity and ("synthid_watermark" in markers or claims_ai):
+    if has_google_identity and (synthid_marker or claims_ai):
         return "google_synthid"
     return None
 

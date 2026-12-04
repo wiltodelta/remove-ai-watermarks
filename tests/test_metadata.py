@@ -2812,3 +2812,37 @@ class TestIptcFlagGarbageAndLateGifMetadata:
         assert aigc_label(cleaned) is None
         with Image.open(cleaned) as im:
             assert getattr(im, "n_frames", 1) == 4
+
+    def test_mflux_ascii_prefixed_exif_user_comment_extracts_bounded_model_and_strips(self, tmp_path: Path):
+        import json
+
+        from remove_ai_watermarks.identify import evidence_from_metadata_record
+        from remove_ai_watermarks.metadata_record import collect_metadata_record
+
+        payload = json.dumps(
+            {
+                "mflux_version": "0.24.0",
+                "model": "black-forest-labs/FLUX.2-klein-9B",
+                "image_path": "/Users/alice/private/secret_input.png",
+                "prompt": "private editorial prompt must never leak into platform",
+            }
+        ).encode("utf-8")
+        exif = piexif.dump({"Exif": {piexif.ExifIFD.UserComment: b"ASCII\x00\x00\x00" + payload}})
+        src = tmp_path / "mflux_out.png"
+        Image.new("RGB", (48, 48), (20, 40, 60)).save(src, "PNG", exif=exif)
+
+        assert exif_generator(src) == "mflux (black-forest-labs/FLUX.2-klein-9B)"
+        rep = identify(src, check_visible=False)
+        assert rep.is_ai_generated is True
+        assert rep.platform == "mflux (black-forest-labs/FLUX.2-klein-9B) (embedded generator tag)"
+        assert "private" not in (rep.platform or "")
+        assert "\x00" not in (rep.platform or "")
+
+        rec = collect_metadata_record(src)
+        ev = evidence_from_metadata_record(rec, path=src)
+        assert ev.exif_generator == "mflux (black-forest-labs/FLUX.2-klein-9B)"
+
+        cleaned, remaining = strip_and_verify(src, tmp_path / "mflux_clean.png")
+        assert remaining == {}
+        assert exif_generator(cleaned) is None
+        assert identify(cleaned, check_visible=False).is_ai_generated is None

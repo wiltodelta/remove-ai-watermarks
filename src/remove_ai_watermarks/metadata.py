@@ -263,9 +263,17 @@ def _is_ai_value(value: str) -> bool:
     """
     from remove_ai_watermarks._internal.constants import AI_GENERATOR_TOKENS
 
-    value_lower = value.lower()
-    provenance, generator = _app_metadata_evidence(value)
-    return provenance is not None or generator is not None or any(token in value_lower for token in AI_GENERATOR_TOKENS)
+    cleaned = _strip_user_comment_prefix(value)
+    if not cleaned:
+        return False
+    provenance, generator = _app_metadata_evidence(cleaned)
+    if provenance is not None or generator is not None:
+        return True
+    value_lower = cleaned.lower()
+    return (
+        any(token in value_lower for token in AI_GENERATOR_TOKENS)
+        or _structured_generator_from_metadata(cleaned) is not None
+    )
 
 
 def _png_late_metadata(image_path: Path, window: int, *, strict: bool = False) -> bytes:
@@ -1068,6 +1076,35 @@ def synthid_source(image_path: Path, *, c2pa_info: dict[str, Any] | None = None)
 _XMP_GENERATOR_RE = re.compile(rb"(?:CreatorTool|photoshop:Credit)[>\"'=\s]{1,4}([^<\"']{1,80})")
 
 
+_USER_COMMENT_STR_PREFIXES: tuple[str, ...] = (
+    "ASCII\x00\x00\x00",
+    "JIS\x00\x00\x00\x00\x00",
+    "\x00\x00\x00\x00\x00\x00\x00\x00",
+)
+
+
+def _strip_user_comment_prefix(value: str) -> str:
+    """Strip EXIF 2.3 UserComment character-code prefixes and NUL padding."""
+    if value.startswith(_USER_COMMENT_STR_PREFIXES):
+        return value[8:].strip("\x00 \t\r\n")
+    if value.startswith("UNICODE\x00"):
+        return _decode_exif_user_comment(value.encode("latin1", "ignore"))
+    return value.strip("\x00 \t\r\n")
+
+
+def _decode_exif_user_comment(raw: bytes) -> str:
+    """Decode an EXIF UserComment byte buffer respecting its 8-byte character-code header."""
+    if raw.startswith((b"ASCII\x00\x00\x00", b"JIS\x00\x00\x00\x00\x00", b"\x00" * 8)):
+        return raw[8:].rstrip(b"\x00").decode("utf-8", "replace").strip()
+    if raw.startswith(b"UNICODE\x00"):
+        body = raw[8:]
+        if body.startswith((b"\xff\xfe", b"\xfe\xff")):
+            return body.decode("utf-16", "replace").strip("\x00 \t\r\n")
+        enc = "utf-16-be" if len(body) >= 2 and body[0] == 0 and body[1] != 0 else "utf-16-le"
+        return body.decode(enc, "replace").strip("\x00 \t\r\n")
+    return raw.rstrip(b"\x00").decode("latin1", "replace").strip()
+
+
 def generator_from_metadata(candidates: Iterable[str], scan: bytes = b"") -> str | None:
     """Return a known AI generator from collected EXIF, PNG, or XMP values."""
     from remove_ai_watermarks._internal.constants import AI_GENERATOR_TOKENS
@@ -1077,33 +1114,50 @@ def generator_from_metadata(candidates: Iterable[str], scan: bytes = b"") -> str
 
     xmp_generators = (match.group(1).decode("latin1", "replace") for match in _XMP_GENERATOR_RE.finditer(scan))
     for value in itertools.chain(candidates, xmp_generators):
-        if app_generator := app_generator_from_metadata(value):
+        cleaned = _strip_user_comment_prefix(value)
+        if not cleaned:
+            continue
+        if app_generator := app_generator_from_metadata(cleaned):
             return app_generator
-        if structured_generator := _structured_generator_from_metadata(value):
+        if structured_generator := _structured_generator_from_metadata(cleaned):
             return structured_generator
-        if any(token in value.lower() for token in AI_GENERATOR_TOKENS):
-            return value.strip()
+        if cleaned.startswith(("{", "[")):
+            continue
+        if len(cleaned) <= 200 and "\n" not in cleaned:
+            cleaned_lower = cleaned.lower()
+            if any(token in cleaned_lower for token in AI_GENERATOR_TOKENS):
+                return cleaned
     return None
 
 
 def _structured_generator_from_metadata(value: str) -> str | None:
     """Extract a bounded generator name without returning its surrounding JSON."""
-    from remove_ai_watermarks._internal.constants import AI_GENERATOR_TOKENS
-
-    if len(value) > MAX_TC260_VALUE_BYTES:
+    if len(value) > MAX_TC260_VALUE_BYTES + 16:
+        return None
+    cleaned = _strip_user_comment_prefix(value)
+    if len(cleaned) > MAX_TC260_VALUE_BYTES or not cleaned.startswith("{"):
         return None
     try:
-        parsed = json.loads(value)
+        parsed = json.loads(cleaned)
     except ValueError:
         return None
     if not isinstance(parsed, dict):
         return None
-    generation_params = cast("dict[object, object]", parsed).get("generationParams")
+    parsed_dict = cast("dict[object, object]", parsed)
+    if isinstance(parsed_dict.get("mflux_version"), str):
+        raw_model = parsed_dict.get("model")
+        model = raw_model.strip() if isinstance(raw_model, str) else ""
+        if model and len(model) <= 200 and "\x00" not in model:
+            return f"mflux ({model})"
+        return "mflux"
+    generation_params = parsed_dict.get("generationParams")
     if not isinstance(generation_params, dict):
         return None
     model_name = cast("dict[object, object]", generation_params).get("modelName")
     if not isinstance(model_name, str) or not model_name.strip() or len(model_name) > 200:
         return None
+    from remove_ai_watermarks._internal.constants import AI_GENERATOR_TOKENS
+
     normalized = model_name.strip()
     return normalized if any(token in normalized.lower() for token in AI_GENERATOR_TOKENS) else None
 
@@ -1243,18 +1297,15 @@ def _exif_generator_candidates(info: Mapping[Any, Any], exif_bytes: bytes | None
             # Make catches camera-style tags AI tools reuse (Ideogram writes
             # Make="Ideogram AI"); real cameras put "Apple"/"Canon" there, which
             # carry no AI token, so this stays low-false-positive.
-            for tag in (
-                piexif.ImageIFD.Software,
-                piexif.ImageIFD.Make,
-                piexif.ImageIFD.Artist,
-                piexif.ImageIFD.ImageDescription,
+            for ifd, tag in (
+                (tags, piexif.ImageIFD.Software),
+                (tags, piexif.ImageIFD.Make),
+                (tags, piexif.ImageIFD.Artist),
+                (tags, piexif.ImageIFD.ImageDescription),
+                (exif_tags, piexif.ExifIFD.UserComment),
             ):
-                value = tags.get(tag)
-                if isinstance(value, bytes):
-                    candidates.append(value.decode("latin1", "replace"))
-            user_comment = exif_tags.get(piexif.ExifIFD.UserComment)
-            if isinstance(user_comment, bytes):
-                candidates.append(user_comment.decode("latin1", "replace"))
+                if text := _exif_text(ifd, tag):
+                    candidates.append(text)
     return candidates
 
 
@@ -1416,9 +1467,15 @@ def xai_signature_in_metadata(data: bytes) -> bool:
 
 
 def _exif_text(ifd: dict[int, Any], tag: int) -> str:
-    """Decode a piexif 0th-IFD byte tag to a stripped string ('' if absent)."""
+    """Decode a piexif IFD byte tag to a stripped string ('' if absent)."""
     value = ifd.get(tag)
-    return value.decode("latin1", "replace").strip() if isinstance(value, bytes) else ""
+    if not isinstance(value, bytes):
+        return ""
+    import piexif
+
+    if tag == piexif.ExifIFD.UserComment:
+        return _decode_exif_user_comment(value)
+    return value.rstrip(b"\x00").decode("latin1", "replace").strip()
 
 
 def _xai_signature_impl(image_path: Path) -> bool:
@@ -1529,24 +1586,29 @@ def _ai_exif_targets(loaded: dict[str, Any]) -> list[tuple[str, int, bytes, str]
         ("0th", ifd0, piexif.ImageIFD.ImageDescription, "ImageDescription"),
         ("Exif", ifde, piexif.ExifIFD.UserComment, "UserComment"),
     ):
-        value = ifd.get(tag)
-        text = value.decode("latin-1", "replace") if isinstance(value, bytes) else ""
-        if any(token in text.lower() for token in AI_GENERATOR_TOKENS) or _structured_generator_from_metadata(text):
+        text = _exif_text(ifd, tag)
+        if not text:
+            continue
+        text_lower = text.lower()
+        if any(token in text_lower for token in AI_GENERATOR_TOKENS) or _structured_generator_from_metadata(text):
             add(ifd_key, ifd, tag, name)
     # (c) TC260 AIGC block in ImageDescription (0th) or UserComment (Exif sub-IFD).
     if _is_aigc_exif_value(ifd0.get(piexif.ImageIFD.ImageDescription)):
         add("0th", ifd0, piexif.ImageIFD.ImageDescription, "ImageDescription")
-    if _is_aigc_exif_value(ifde.get(piexif.ExifIFD.UserComment)):
+    uc_text = _exif_text(ifde, piexif.ExifIFD.UserComment)
+    if _is_aigc_exif_value(ifde.get(piexif.ExifIFD.UserComment)) or (
+        uc_text and _is_aigc_exif_value(uc_text.encode("utf-8"))
+    ):
         add("Exif", ifde, piexif.ExifIFD.UserComment, "UserComment")
     # (d) ByteDance-family app JSON. Exact AI-product provenance is removable even
     # when it does not by itself assert generated pixels. Ordinary Aweme/retouch/lv
     # exports remain untouched.
-    for ifd_key, ifd, tag, name in (
-        ("0th", ifd0, piexif.ImageIFD.ImageDescription, "ImageDescription"),
-        ("Exif", ifde, piexif.ExifIFD.UserComment, "UserComment"),
+    if any(_app_metadata_evidence(ifd0.get(piexif.ImageIFD.ImageDescription, b""))):
+        add("0th", ifd0, piexif.ImageIFD.ImageDescription, "ImageDescription")
+    if any(_app_metadata_evidence(ifde.get(piexif.ExifIFD.UserComment, b""))) or (
+        uc_text and any(_app_metadata_evidence(uc_text))
     ):
-        if any(_app_metadata_evidence(ifd.get(tag, b""))):
-            add(ifd_key, ifd, tag, name)
+        add("Exif", ifde, piexif.ExifIFD.UserComment, "UserComment")
 
     return targets
 

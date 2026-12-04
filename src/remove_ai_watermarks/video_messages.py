@@ -206,6 +206,12 @@ def _bits_to_hex(bits: NDArray[Any]) -> str:
     return bytes(packed).hex()
 
 
+def _clipped_sigmoid(values: Any) -> NDArray[Any]:
+    import numpy as np
+
+    return 1.0 / (1.0 + np.exp(-np.clip(np.asarray(values, dtype=np.float64), -40.0, 40.0)))
+
+
 def detect_video_watermark_presence(
     source: str | Path,
     *,
@@ -222,7 +228,8 @@ def detect_video_watermark_presence(
     digest = sha256_file(path)
     num_bits = SCHEME_MESSAGE_BITS[scheme]
     caveats = (
-        f"Blind {scheme} presence check combines channel-0 probability and {num_bits}-bit cross-frame stability.",
+        f"Blind {scheme} presence check combines channel-0 probability, "
+        f"{num_bits}-bit logit margin, and cross-frame stability.",
         "Covers only the pinned public model family; proprietary provider keys or SynthID remain unverified.",
     )
     if not is_available():
@@ -240,23 +247,33 @@ def detect_video_watermark_presence(
     model = load_detector(scheme)
     total_frames = 0
     prob_sum = 0.0
+    bit_conf_sum = 0.0
     logit_sum = np.zeros(num_bits, dtype=np.float64)
     sign_sum = np.zeros(num_bits, dtype=np.float64)
     with closing(_video_batches(path)) as batches:
         for frames in batches:
             pres, msg = decode_presence_and_logits(model, frames)
-            pres64 = np.clip(pres.astype(np.float64), -40.0, 40.0)
-            probs = 1.0 / (1.0 + np.exp(-pres64))
-            prob_sum += float(np.sum(probs))
+            prob_sum += float(np.sum(_clipped_sigmoid(pres)))
             msg64 = msg.astype(np.float64)
+            bit_conf_sum += float(np.sum(_clipped_sigmoid(np.abs(msg64))))
             logit_sum += np.sum(msg64, axis=0)
             sign_sum += np.sum(np.where(msg64 >= 0.0, 1.0, -1.0), axis=0)
             total_frames += len(frames)
     if sha256_file(path) != digest:
         raise RuntimeError("Video source changed during presence inspection")
-    mean_prob = prob_sum / max(total_frames, 1)
-    consistency = float(np.mean(np.abs(sign_sum / max(total_frames, 1))))
-    detected = (mean_prob >= 0.70 and consistency >= 0.65) if total_frames >= 4 else (mean_prob >= 0.85)
+    denom = max(total_frames, 1)
+    ch0_mean_prob = prob_sum / denom
+    mean_bit_conf = bit_conf_sum / (denom * num_bits)
+    agg_abs_logit = float(np.mean(np.abs(logit_sum / denom)))
+    margin_prob = float(_clipped_sigmoid((agg_abs_logit - 2.0) * 2.0))
+    mean_prob = max(ch0_mean_prob, margin_prob)
+    consistency = float(np.mean(np.abs(sign_sum / denom)))
+    if total_frames >= 4:
+        detected = (ch0_mean_prob >= 0.70 and consistency >= 0.65) or (
+            agg_abs_logit >= 2.2 and mean_bit_conf >= 0.85 and consistency >= 0.85
+        )
+    else:
+        detected = ch0_mean_prob >= 0.85 or (agg_abs_logit >= 3.0 and mean_bit_conf >= 0.90)
     recovered_hex = _bits_to_hex(logit_sum > 0.0) if detected else None
     return VideoWatermarkPresenceReport(
         path,
