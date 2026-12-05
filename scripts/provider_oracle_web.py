@@ -75,11 +75,17 @@ _RESULT_MARKERS = {
         "No provenance detected",
     ),
     "meta-web": (
+        "AI signals found in this",
+        "No AI signals found",
         "AI signature from Meta was found",
         "AI signatures from Meta were found",
         "AI signatures were found",
         "No AI signatures from Meta were found",
         "No AI signatures were found",
+    ),
+    "capcut-web": (
+        "Signals detected",
+        "No signals detected",
     ),
     "synthid-web": (
         "Watermark detected",
@@ -223,15 +229,27 @@ def parse_provider_result(surface: str, page_text: str) -> WebVerdict:
             return WebVerdict("not_detected", "unavailable", response)
         if "watermark detected" in lowered or "contains a cartesia watermark" in lowered:
             return WebVerdict("detected", "unavailable", response)
-    else:
-        if "no ai signatures from meta were found" in lowered or "no ai signatures were found" in lowered:
-            return WebVerdict("not_detected", "unavailable", response)
+    elif surface == "capcut-web":
+        labels = {line.strip() for line in lowered.splitlines()}
+        detected = "signals detected" in labels
+        not_detected = "no signals detected" in labels
+        if detected != not_detected:
+            return WebVerdict("detected" if detected else "not_detected", "unavailable", response)
+    elif surface == "meta-web":
         if (
-            "ai signature from meta was found" in lowered
+            "no ai signals found" in lowered
+            or "no ai signatures from meta were found" in lowered
+            or "no ai signatures were found" in lowered
+        ):
+            return WebVerdict("not_detected", provenance, response)
+        if (
+            re.search(r"(?m)^meta watermark\s+watermark found$", lowered)
+            or re.search(r"(?m)^audio signal\s+match found$", lowered)
+            or "ai signature from meta was found" in lowered
             or "ai signatures from meta were found" in lowered
             or "ai signatures were found" in lowered
         ):
-            return WebVerdict("detected", "unavailable", response)
+            return WebVerdict("detected", provenance, response)
     return WebVerdict("indeterminate", provenance, response or "Provider page returned no readable result")
 
 
@@ -325,19 +343,29 @@ def _settled(surface: str, text: str) -> bool:
         return any(marker in text for marker in _RESULT_MARKERS[surface])
     if not _contains_any(text, _RESULT_MARKERS[surface]):
         return False
-    return surface != "meta-web" or "upload another file" in text.casefold()
+    lowered = text.casefold()
+    if surface == "meta-web":
+        return "check another file" in lowered or "upload another file" in lowered
+    if surface == "capcut-web":
+        return "upload another file" in lowered
+    return True
+
+
+_META_DROPZONE_TEXT = re.compile(
+    r"Add a photo, video or audio file|Upload or drag an image, video, or audio file",
+)
 
 
 def _set_upload_file(page: Page, surface: str, upload: Path, timeout_seconds: float) -> bool:
     """Wait for a provider's upload handler before assigning one prepared file."""
     timeout_ms = int(timeout_seconds * 1_000)
-    if surface in {"openai-web", "kling-web", "cartesia-web"}:
+    if surface in {"openai-web", "kling-web", "cartesia-web", "capcut-web"}:
         page.wait_for_load_state("load", timeout=timeout_ms)
     elif surface == "meta-web":
         # Meta keeps background /monitoring telemetry open, preventing
         # network-idle; wait for page load and the hydrated upload dropzone.
         page.wait_for_load_state("load", timeout=timeout_ms)
-        page.get_by_text("Upload or drag an image, video, or audio file").first.wait_for(
+        page.get_by_text(_META_DROPZONE_TEXT).first.wait_for(
             state="visible",
             timeout=timeout_ms,
         )

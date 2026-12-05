@@ -400,10 +400,12 @@ compatibility alias), aligns `AudioProvenanceReport` (`is_ai_generated`, `confid
 and `platform=None`) with image/video identification reports, populates `AudioProvenanceReport.recommended_recipe` (using
 shared `_internal/c2pa.markers_claim_ai`), routes `adaptive_auto_profiles` by an
 explicit `vendor` (`AUDIO_VENDORS`, validated by `normalize_audio_vendor`) or else
-the pre-strip metadata vendor (`CERTIFIED_AUTO_AUDIO_VENDORS` auto-scrubs `google`, `producer`, and `elevenlabs`, plus AI-claiming proprietary C2PA `soft-binding` watermarks): Google and Producer.ai (which embeds first-party Google SynthID) use only `dac`/`combined` (just `dac`,
+the pre-strip metadata vendor (`CERTIFIED_AUTO_AUDIO_VENDORS` auto-scrubs `google`, `producer`, `elevenlabs`, and `meta`, plus AI-claiming proprietary C2PA `soft-binding` watermarks): Google and Producer.ai (which embeds first-party Google SynthID) use only `dac`/`combined` (just `dac`,
 failing closed rather than falling back to `encodec`, when DAC is absent or the
 layout is neither mono/stereo nor a tagged surround layout); ElevenLabs, Suno,
-Udio, OpenAI, Cartesia, Microsoft, Inworld, ByteDance, Amazon, Alibaba, and MiniMax use `dac`/`encodec`/`combined`; Mirelo (and C2PA AudioSeal soft bindings) uses `spectral`/`combined`; Meta and xAI start with `spectral` (`spectral`/`dac`/`combined`), and Resemble starts with `dac` then `spectral`. An explicit vendor also
+Udio, OpenAI, Cartesia, Microsoft, Inworld, ByteDance, Amazon, Alibaba, and MiniMax use `dac`/`encodec`/`combined`; Mirelo (and C2PA AudioSeal soft bindings) uses `spectral`/`combined`. Meta starts with `dac` when it is available, including when a public decoder reports a compatible watermark.
+xAI starts with `spectral` (`spectral`/`dac`/`combined`), and
+Resemble starts with `dac` then `spectral`. An explicit vendor also
 asserts the mark is present, so it implies `allow_unverified`, the invisible stage
 of `remove_audio_all` / `remove_audio_batch`, and the audio-invisible stage of
 `remove_video_all` / `remove_video_batch`. It preserves pre-strip vendor
@@ -783,11 +785,18 @@ opt-in, validates profile/tuning combinations before the visible stage, and
 runs visible removal before reconstruction. Batch mode reuses one matching VAE
 runtime. The CLI exposes `--profile`, `--encoder`, and Seedance `--quality` on the
 pixel-processing commands. Its
-fixed `seedance` profile reconstructs a 512-grid guide with
-the pinned SD VAE and zero noise, restores source high-frequency texture with
+`seedance` profile uses the pinned SD VAE and a guide sized from the source's
+long side. The guide follows 60% of the source long side within 512 to 768
+pixels, with smaller sources keeping their own scale subject to VAE alignment.
+Guides above 512 use a deterministic shared latent noise field. The profile
+restores source high-frequency texture with
 a `float32` sigma-1 Gaussian split (`float64` retained when the caller supplies `float64` guides), and encodes directly to a single-pass H.264 High CRF18 output for `quality="delivery"` or a lossless CRF0 output for `quality="master"` (skipping `_measure` optical flow when `compute_metrics=False` and bounding `_measure` optical flow to `<= 512p` otherwise). The high-level `VideoSeedanceResult` extends the
 ordinary video-pixel result with `profile` and `quality` fields.
-No provider oracle runs in the installed pipeline.
+The automatic 2D Meta video route uses the same guide sizing. It downsamples the
+VAE input with Lanczos and uses an area-resized reference for temporal
+stabilization. Pre-strip AI provenance enables Meta audio resynthesis under the
+existing audio track selection rules. The [video evidence](non-synthid-video.md#native-meta-and-bytedance-video-checks)
+covers specific saved candidates. No provider oracle runs in the installed pipeline.
 
 The engine reuses the timestamped NUT writer and shared encoder
 and mux boundary. `video_encoding.video_end_repair` treats the final decode
@@ -4623,10 +4632,11 @@ provider keys or SynthID (`test_blind_video_watermark_presence_cli_and_api`,
 loading. PixelSeal strictly replaces only detector weights in the verified
 VideoSeal JIT graph, with `weights_only=True`; ChunkySeal verifies the archive
 central directory SHA-256, downloads only the contiguous `3.10 GB` `detector.*`
-ZIP64 slice (`a546154b...`) with per-entry CRC-32 validation and zero pickle
-execution, and instantiates the 1024-bit `ConvNeXtV2` + `PixelDecoder` graph in
-PyTorch; the handle exposes decoding, not the embedding graph. Official-source raw-logit parity is
-retained with the local evaluation. `_internal/video_message_scores.py` streams
+ZIP64 slice (`a546154b...`). The slice reader handles both descriptor widths
+and verifies CRC-32 for each entry without executing pickle. The loader
+instantiates the 1024-bit `ConvNeXtV2` + `PixelDecoder` graph in
+PyTorch and exposes the decoder through its public handle. The local evaluation
+records raw-logit parity with the upstream implementation. `_internal/video_message_scores.py` streams
 float64 sums for four aggregations, every-frame accuracy, and stride-1 12-frame
 sliding windows including a context-completed tail. Failed updates poison the
 accumulator so a valid prefix cannot become a false whole-file negative.

@@ -130,11 +130,8 @@ def test_bad_frames_never_reach_the_network(fault):
         models.decode_logits(models.VideoMessageDecoder("videoseal", network), frames)
 
 
-def test_chunkyseal_network_architecture_and_raw_slice_loader(tmp_path, monkeypatch):
-    import struct
-    import zlib
-
-    torch = pytest.importorskip("torch")
+def test_chunkyseal_network_architecture():
+    pytest.importorskip("torch")
     net = models._build_chunkyseal_network()
     state = net.detector.state_dict()
     assert len(state) == 381
@@ -151,7 +148,13 @@ def test_chunkyseal_network_architecture_and_raw_slice_loader(tmp_path, monkeypa
     assert decoded.shape == (2, 1024)
     assert np.isfinite(decoded).all()
 
-    # Build a synthetic PK\x03\x04 + PK\x07\x08 uncompressed slice for a 2-tensor stub detector
+
+def test_chunkyseal_raw_slice_loads_mixed_descriptors(tmp_path, monkeypatch):
+    import struct
+    import zlib
+
+    torch = pytest.importorskip("torch")
+
     class TinyDetector(torch.nn.Module):
         def __init__(self) -> None:
             super().__init__()
@@ -165,9 +168,12 @@ def test_chunkyseal_network_architecture_and_raw_slice_loader(tmp_path, monkeypa
         fname = f"checkpoint/data/{models._CHUNKYSEAL_FIRST_STORAGE_KEY + idx}".encode()
         raw_bytes = payload_arr.tobytes()
         crc = zlib.crc32(raw_bytes) & 0xFFFFFFFF
-        hdr = struct.pack("<4sHHHHHIIIHH", b"PK\x03\x04", 0, 0x0808, 0, 0, 0, 0, 0, 0, len(fname), 4)
-        desc = struct.pack("<4sIII", b"PK\x07\x08", crc, len(raw_bytes), len(raw_bytes))
-        slice_buf.extend(hdr + fname + b"ABCD" + raw_bytes + desc)
+        # The pinned archive switches to ZIP64 descriptors when a tensor's local header exceeds 4 GiB.
+        extra = struct.pack("<HHQ", 1, 8, 2**32) if idx else b"FB\x00\x00"
+        hdr = struct.pack("<4sHHHHHIIIHH", b"PK\x03\x04", 0, 0x0808, 0, 0, 0, 0, 0, 0, len(fname), len(extra))
+        descriptor_format = "<4sIQQ" if idx else "<4sIII"
+        desc = struct.pack(descriptor_format, b"PK\x07\x08", crc, len(raw_bytes), len(raw_bytes))
+        slice_buf.extend(hdr + fname + extra + raw_bytes + desc)
 
     slice_path = tmp_path / "chunkyseal.slice.pth"
     slice_path.write_bytes(bytes(slice_buf))
@@ -178,7 +184,7 @@ def test_chunkyseal_network_architecture_and_raw_slice_loader(tmp_path, monkeypa
 
     # Corrupting a single byte in the tensor payload must trip the per-entry CRC32 guard
     bad_buf = bytearray(slice_buf)
-    bad_buf[-20] ^= 0xFF
+    bad_buf[-len(desc) - 1] ^= 0xFF
     bad_path = tmp_path / "corrupt.slice.pth"
     bad_path.write_bytes(bytes(bad_buf))
     with pytest.raises(RuntimeError, match="Corrupted ZIP data descriptor"):

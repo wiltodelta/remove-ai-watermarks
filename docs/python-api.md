@@ -641,6 +641,8 @@ for this optional CPU backend. Result `method` and `bandwidth_kbps` identify
 the applied profile. Neural resynthesis can alter speech timbre and music;
 it retains the same strict saved-file verification policy, and 2-channel EnCodec passes operate in Mid/Side (`M/S`) space to preserve stereo phantom-center coherence. Auto tries spectral
 then combined for AudioSeal and Perth v1, neural then combined for WavMark and both experimental SilentCipher receivers, routes ElevenLabs, Producer.ai, and Google SynthID metadata-identified mono, stereo, or tagged 5.1/7.1 audio to `dac` (falling back to `encodec`/`combined` for ElevenLabs and failing closed for Google SynthID / Producer.ai when `dac` is absent) instead of `spectral`, and adapts to positively detected schemes under `scheme="auto"` or `"all"` before falling back to `combined`. A missing required neural fallback raises without publishing output.
+Meta audio starts with `dac` when available, including when a public decoder
+reports a compatible watermark.
 
 Explicit `method="dac"` uses the `audio-codec` extra and fixed FP32
 3-codebook 44.1 kHz Descript Audio Codec (`descript/dac_44khz` at revision
@@ -959,7 +961,7 @@ records `audio_verification_scope` and `audio_quality_passed` when
 | `seedance` | `[video,diffusion]`; `cpu`, `mps`, or `cuda` | All 7 containers; SDR 8-bit & 10-bit HDR (even dimensions) | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Clean audio packets stream-copied byte-for-byte (`audio.stream_action="copied_if_present"`, ISOBMFF AAC priming `elst` preserved) |
 | `wan21-synthid` | `[video,diffusion]`; BF16 NVIDIA CUDA (`>= 8 GiB` VRAM) or explicit `device="mps"` | All 7 containers; SDR 8-bit & 10-bit HDR (`193`-frame causal chunks, `81`-frame on 1080p / `< 16 GiB`) | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Same 44.1 kHz DAC SynthID audio scrub as `synthid` |
 | `wan21-seedance` | `[video,diffusion]`; BF16 NVIDIA CUDA (`>= 8 GiB` VRAM) or explicit `device="mps"` | All 7 containers; SDR 8-bit & 10-bit HDR | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Clean audio packets stream-copied byte-for-byte |
-| `auto` (default) | `[video,diffusion]`; selects `wan21-*` on eligible BF16 CUDA, else 2D `synthid` / `seedance` | All 7 containers | Same container, VFR PTS, frame-count, and post-mux metadata checks | Routes ByteDance/Seedance cohorts to byte-identical audio copy and SynthID cohorts to 44.1 kHz DAC |
+| `auto` (default) | `[video,diffusion]`; selects `wan21-*` on eligible BF16 CUDA, else 2D `synthid` / `seedance` | All 7 containers | Same container, VFR PTS, frame-count, and post-mux metadata checks | Copies audio on Seedance by default and can select DAC for recognized Google and Meta AI audio provenance |
 
 ## Remove a supported visible video mark
 

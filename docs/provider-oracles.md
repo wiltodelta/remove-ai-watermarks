@@ -683,7 +683,12 @@ For Web surfaces:
   native `Muse Image 1` export (`ID: AXZpZGVvc2VhbHY0X2NhX3NjbOQFLyN-TEfk`,
   `VideoSeal v4`) into an H.264 MP4 returned `AI signatures were found` (`detected`),
   and regenerating that MP4 with `remove_video_invisible(..., profile="synthid")`
-  returned `No AI signatures from Meta were found` (`not_detected`).
+  returned `No AI signatures from Meta were found` (`not_detected`). The
+  current identification page can redirect to Meta AI Content Check, which
+  reports video and audio matches in separate rows. The runner reads these rows
+  and accepts `Check another file` as the settled-result marker.
+  [Native video checks](non-synthid-video.md#native-meta-and-bytedance-video-checks)
+  include source-positive audiovisual controls and negative regenerated files.
 
 ## Live cross-provider smoke
 

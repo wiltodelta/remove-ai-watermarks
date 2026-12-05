@@ -514,6 +514,46 @@ fine" is currently an unfalsified claim.
   removal operator stays terminal. Grain, which monotonically lowers detector SNR,
   is the safe half and can be separated.
 
+## Native 720p blend (2026-12-04)
+
+The two-input research command blends native Wan regeneration with a 512-pixel
+VAE regeneration from the same source. It uses a fixed 70% Wan and 30% VAE mix.
+Both inputs must have matched frame timestamps and duration. The output uses
+the Wan geometry and copies the Wan input's audio packets when present.
+
+```bash
+uv run python scripts/video_synthid_blend.py wan.mp4 vae-512.mp4 -o blended.mp4
+```
+
+Gemini Verify AI detected SynthID on both native, metadata-stripped control
+videos and returned `not_detected` on both blends. The command reproduced each
+verified file byte for byte. The two uploads were silent 720p SDR videos.
+
+In a separate matched check, Gemini Verify AI detected SynthID in the video
+and audio of both controls. It returned a negative verdict on each final
+70/30 MP4 with DAC audio and on the WAV decoded from each final MP4. The
+mux preserved all 192 video timestamps and the eight-second clip duration.
+
+| Clip | Final MP4 SHA-256 | WAV decoded from the final MP4 SHA-256 |
+| --- | --- | --- |
+| Flow | `8cf9b47f16a02222859213766ef381ac6af2c7f178d98949e961f410d7d2000a` | `30bab2ddc328619c4c2a1d32e7fa4bff60b55c94b662329ab025924b2ec3fe50` |
+| Veo Lite | `20081d7075a7eac9a39a516a19bf4d8d0feec3718bce7fc342e2be6200c80b93` | `e53b7a935902ff971975094d5ed12b502d07aa0fcacc08e25f30bd721c1bfeae` |
+
+| Clip | Mean PSNR, Wan → blend | Worst-frame PSNR, Wan → blend | SSIM, Wan → blend | Motion residual ratio, Wan → blend | Verified blend SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| Flow | 39.03 → 39.11 dB | 34.61 → 36.87 dB | 0.9888 → 0.9889 | 0.977 → 1.190 | `ebdcf33e4f1cfa1ebf56c8e66315a9a18420a3bed67ca06e411318e03816ef50` |
+| Veo Lite | 31.64 → 31.74 dB | 25.04 → 27.54 dB | 0.9335 → 0.9270 | 1.022 → 1.022 | `51790d9b238fa3c8a933c381ddaf28048c29023fd90268158fa13fb2493022e4` |
+
+PSNR and SSIM use decoded native-size YUV frames. The motion ratio compares
+source-motion-compensated consecutive-frame residuals on a common 512-pixel
+grid. A value closer to 1 better matches the source. The blends kept all
+192 timestamps and the 8-second video end on both clips. Flow favored pure
+Wan for motion, while the Lite blend raised the lowest frame score at
+essentially the same motion residual and with a small SSIM loss.
+Sharpening the 512-pixel output alone reduced average PSNR and SSIM on both
+tested clips. Low-pass and motion-smoothed blends improved some worst-frame
+scores while lowering mean PSNR relative to Wan.
+
 ## Measuring quality properly
 
 The current `psnr_db` cannot show the improvement this work exists to produce.

@@ -43,9 +43,11 @@ from remove_ai_watermarks.video_encoding import (
 )
 from remove_ai_watermarks.video_invisible import (
     RegenerationMetrics,
+    _adaptive_video_guide_long_side,
     _decode_frame_latents,
     _encode_frame_latents,
     _fit_size,
+    _shared_latent_noise,
     _stream_batches,
     is_available,
     load_video_vae_runtime,
@@ -71,6 +73,8 @@ log = logging.getLogger(__name__)
 
 SEEDANCE_PROFILE = "seedance"
 SEEDANCE_EXPERIMENTAL_PROFILE = "seedance-texture-v1"
+SEEDANCE_BASE_GUIDE_LONG_SIDE = 512
+SEEDANCE_HI_RES_NOISE_STD = 0.08
 SeedanceQuality = Literal["delivery", "master"]
 
 
@@ -260,19 +264,35 @@ def _reconstruct_resized_frames(
     resized_frames: Iterable[NDArray[Any]],
     runtime: VideoVaeRuntime,
     *,
+    noise_std: float = 0.0,
     high_depth: bool = False,
 ) -> Iterator[NDArray[Any]]:
     import torch
 
+    disable_tiling = getattr(runtime.vae, "disable_tiling", None)
+    if callable(disable_tiling):
+        disable_tiling()
+    shared_noise: Any | None = None
     for batch in _stream_batches(resized_frames, 4):
         latents = _encode_frame_latents(
             batch, vae=runtime.vae, device=runtime.resolved_device, batch_size=4, scaling_factor=runtime.scaling_factor
         )
+        if shared_noise is None:
+            shared_noise = (
+                _shared_latent_noise(
+                    latents[0].shape[1:],
+                    seed=0,
+                    device=runtime.resolved_device,
+                    dtype=latents[0].dtype,
+                )
+                if noise_std > 0.0
+                else torch.zeros_like(latents[0][:1])
+            )
         yield from _decode_frame_latents(
             latents,
             vae=runtime.vae,
-            noise_std=0.0,
-            shared_noise=torch.zeros_like(latents[0]),
+            noise_std=noise_std,
+            shared_noise=shared_noise,
             scaling_factor=runtime.scaling_factor,
             high_depth=high_depth,
         )
@@ -531,7 +551,9 @@ def regenerate_seedance(
         owned_runtime = runtime is None
         active_runtime = runtime or load_video_vae_runtime(model="stabilityai/sd-vae-ft-mse", device=device)
         resolved_dev = getattr(active_runtime, "resolved_device", None)
-        guide_size = _fit_size(width, height, 512)
+        guide_long_side = _adaptive_video_guide_long_side(width, height)
+        guide_size = _fit_size(width, height, guide_long_side)
+        latent_noise_std = SEEDANCE_HI_RES_NOISE_STD if guide_long_side > SEEDANCE_BASE_GUIDE_LONG_SIDE else 0.0
         src_frames = _frames(source, high_depth=high_depth, width=width, height=height)
         src_window: deque[NDArray[Any]] = deque()
         guide_ref_queue: deque[NDArray[Any]] = deque()
@@ -551,6 +573,7 @@ def regenerate_seedance(
             guide_stream = _reconstruct_resized_frames(
                 _resized_from_single_decode(),
                 active_runtime,
+                noise_std=latent_noise_std,
                 high_depth=high_depth,
             )
         else:

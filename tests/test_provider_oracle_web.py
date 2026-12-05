@@ -78,6 +78,44 @@ def _thordata_slot() -> oracles.ExecutionSlot:
             "unavailable",
         ),
         (
+            "meta-web",
+            "AI signals found in this video\nMeta watermark\nWatermark found\n"
+            "Audio signal\nMatch found\nCheck another file",
+            "detected",
+            "unavailable",
+        ),
+        (
+            "meta-web",
+            "No AI signals found in this video\nMeta watermark\nNone found\n"
+            "Audio signal\nNone found\nCheck another file",
+            "not_detected",
+            "unavailable",
+        ),
+        (
+            "meta-web",
+            "AI signals found in this video\nC2PA detected\nMeta watermark\nNone found\nAudio signal\nNone found",
+            "indeterminate",
+            "present",
+        ),
+        (
+            "capcut-web",
+            "Signals detected\nNo signals detected",
+            "indeterminate",
+            "unavailable",
+        ),
+        (
+            "capcut-web",
+            "Signals detected\nThis content was generated or edited with TikTok AI.\nUpload another file",
+            "detected",
+            "unavailable",
+        ),
+        (
+            "capcut-web",
+            "No signals detected\nThis may not be AI-generated.\nUpload another file",
+            "not_detected",
+            "unavailable",
+        ),
+        (
             "synthid-web",
             "Watermark detected",
             "detected",
@@ -248,6 +286,7 @@ def test_openai_link_wrapped_provider_error_is_settled() -> None:
     ("surface", "ready_state", "expected_events"),
     [
         ("meta-web", "load", ["ready:load", "dropzone-visible", "input-located", "input-attached", "file-assigned"]),
+        ("capcut-web", "load", ["ready:load", "input-located", "input-attached", "file-assigned"]),
         ("microsoft-web", "networkidle", ["ready:networkidle", "input-located", "input-attached", "file-assigned"]),
         ("openai-web", "load", ["ready:load", "input-located", "input-attached", "file-assigned"]),
         ("synthid-web", "networkidle", ["ready:networkidle", "input-located", "input-attached", "file-assigned"]),
@@ -294,8 +333,10 @@ def test_react_uploads_wait_for_surface_readiness_before_assigning_the_file(
             assert timeout == 5_000
             events.append(f"ready:{state}")
 
-        def get_by_text(self, text: str) -> FakeDropzoneLocator:
-            assert text == "Upload or drag an image, video, or audio file"
+        def get_by_text(self, text: str | re.Pattern[str]) -> FakeDropzoneLocator:
+            assert isinstance(text, re.Pattern)
+            assert text.search("Add a photo, video or audio file")
+            assert text.search("Upload or drag an image, video, or audio file")
             return FakeDropzoneLocator()
 
         def locator(self, selector: str) -> FakeLocator:

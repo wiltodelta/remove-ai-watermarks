@@ -1,6 +1,6 @@
 # Non-SynthID video coverage
 
-Source review: 2026-11-09.
+Source review: 2026-12-04.
 
 This is the evidence map for the library's non-SynthID video work. It separates
 metadata declarations, open-model message decoding, and deployed-provider
@@ -69,7 +69,8 @@ model test different hypotheses.
 | Research VideoSeal 1.0, 256-bit message | Pinned explicit `video message` decoder with an independent reference; `videoseal` benchmark adapter; C2PA names remain separate hints | The shipped VAE profile crossed below the benchmark threshold on three of four standardized carriers; the fourth remained positive | This bounded comparison does not certify consistent removal or erasure of the message |
 | Research PixelSeal video mode | Pinned explicit `video message` decoder with an independent reference; `pixelseal-video` research adapter | The default VAE output fell below threshold on all three source-positive, control-positive carriers; a fourth source failed calibration | This bounded comparison does not establish message erasure or a production-provider result |
 | Deployed VideoSeal integrations | Registry names such as `com.aiwatermark.videoseal.1`, `me.reconize.videoseal.1`, and `be.immostory.videoseal.1` become metadata hints | Research weights are not evidence of compatibility with each deployment's payload and detector | A compatible positive carrier and verifier for that deployment |
-| Deployed Meta Content Seal on video | The project Web adapter accepts video, but its recorded project evidence is image-only | Image removal certification does not certify deployed video | A provider-positive native video and an independently recorded video verdict |
+| Deployed Meta Content Seal on video | Meta's verifier exposes separate video and audio fields | Both native Muse Video 1 controls were positive on both fields. Both regenerated study files returned negatives on both fields. Replaying the second CLI audio stage with DAC first reproduced the second verified file byte for byte | Confirm additional models, content, and delivery settings |
+| ByteDance Seedance video | CapCut reports a family signal. A C2PA-stripped control and separate stream checks can locate it | Positive silent controls and negative audio-only checks on both tested 1080p samples. Each sample had a negative adaptive candidate | Check new export paths and bit depths with matched controls |
 | Amazon Nova Reel | Bedrock provenance produces an explicit `Amazon Nova Reel` policy hint | Metadata removal is separate from the proprietary pixel watermark | A video-capable Amazon watermark verdict; the documented image checker is insufficient |
 | Microsoft InvisMark on video | Registered C2PA name becomes a hint; no compatible production video decoder is shipped | Existing image oracle results do not certify video | A native positive video and a matching Microsoft watermark result |
 | Microsoft WavMark in video | Registered declaration becomes a hint; the public research WavMark decoder is separately available | `video audio --scheme wavmark` processes a source-positive compatible soundtrack and checks the final mux | Public research model compatibility does not certify the registered or deployed Microsoft scheme |
@@ -87,6 +88,116 @@ Video identification keeps declaration-only soft bindings out of its AI-origin
 verdict. The metadata and watermark hints remain readable; independent AI
 source types, generator provenance, and accepted visible marks keep their usual
 effect.
+
+## Native Meta and ByteDance video checks
+
+The 2026-12-04 run compared the earlier 512-pixel guide with an adaptive guide
+capped at 768 pixels. PSNR and RGB SSIM compare decoded video with its source.
+The table associates each provider result with the SHA-256 of the uploaded study
+file. It covers the prototype's delivered 8-bit MP4 files. The installed pipeline
+also supports other encoders and bit depths.
+
+| Carrier and variant | PSNR, baseline → candidate | RGB SSIM, baseline → candidate | Provider result | Upload SHA-256 |
+| --- | --- | --- | --- | --- |
+| Seedance 1080p, zero noise | 24.854 → 29.071 dB | 0.8639 → 0.9117 | CapCut `No signals detected` | `356651ccd05f641fc0e3296324bcf4b756e0cff234dc9a0fc3b5d264b50de261` |
+| Seedance 1080p, shared noise | 24.854 → 28.002 dB | 0.8639 → 0.8979 | CapCut indeterminate | `bd66266b470e7e6c00fad8f5bd850a044e41b4109992e9b9dfb5fa5c1f3d367e` |
+| BytePlus Seedance 2.5 1080p, zero noise | 29.367 → 31.244 dB | 0.8874 → 0.9180 | CapCut `Signals detected` | `2cd2722fe459cc876af28996b718abc7d28b1d0b39844b42299378a2a08d0016` |
+| BytePlus Seedance 2.5 1080p, shared noise | 29.367 → 30.124 dB | 0.8874 → 0.9064 | CapCut `No signals detected` | `95ec9e94ff1bf104d80d6fa66924dd5ac42151785b594c5dc1e1c5cfa0d0db88` |
+| Muse Video 1, first clip, adaptive guide + DAC | 23.478 → 24.271 dB | 0.6938 → 0.7339 | Meta `NOT_FOUND` on video and audio | `08f8e46c0a335ffe26872f2c7458dc0f9e049c9cfff27366ad856d5a97ac0a7a` |
+| Muse Video 1, second clip, adaptive guide + DAC | 25.157 → 27.396 dB | 0.8617 → 0.9039 | Meta `NOT_FOUND` on video and audio | `9764ee79e31bc63efdcce628db042fcee5af23cb540160692193440b28973cb2` |
+
+CapCut also returned `No signals detected` for two final CLI outputs from
+positive carriers. On the 1080×1920 10-bit BytePlus HEVC clip, decoded FFmpeg
+PSNR increased from 32.76 to 34.61 dB and SSIM from 0.9253 to 0.9469 against
+the same source, comparing v0.83.2 with the adaptive recipe. The upload SHA-256
+was `3e183ccb3ba6fcd8840a6b228125b60398e27d3dc60a9102ebfd776973c1ebf2`.
+The second output was a 1080×1920 H.264 montage, SHA-256
+`9eafc1b2c8078b597a1b13507f5a6cbdec99969557cdc6a3b2badfb6329640e4`.
+Both retained the source audio packets, frame count, and frame timestamps.
+Meta's first CLI output matched the first Muse candidate hash in the table,
+so that candidate's verdict applies to the CLI output as well.
+The second CLI output, SHA-256
+`19b1ddff7cc1b22e3c561cdee7deee6c39ee35754d32b7649413bdadc750c6f4`,
+returned `None found` for the Meta watermark and `Match found` for the audio
+signal. A native-source CLI run with metadata produced the same bytes. It
+processed one audio track and reported no remaining matches from the local
+AudioSeal, Perth, and WavMark decoders. Meta now tries DAC first even when one
+of those local decoders detects a watermark. Replaying the CLI audio stage
+with the same encoded video and the original audio packets produced the second
+Muse hash in the table and passed the local audio verification and quality
+gates.
+
+An explicit DAC pass on the previous output preserved the video packets and
+returned `None found` on both Meta fields.
+The processed upload SHA-256 was
+`1e92d69dec3bf2d50189f501d3c8cfea3661a0e969a5cade9c9de6de67039c7c`.
+The processed track kept its input duration and nearly the same RMS level;
+waveform SNR against the metadata-stripped control was 0.38 dB.
+A metadata-stripped clip with independently known Meta audio can select
+`--audio-vendor meta` in the combined video pipeline.
+
+CapCut detected both silent, metadata-stripped Seedance controls and reported
+`No signals detected` on both audio-only controls. BytePlus documents the
+visible corner label controlled by its `watermark` setting. CapCut separately
+documents embedded watermarks and C2PA for its supported family. The positive
+silent controls are the evidence for the pixel signal on these exports.
+[BytePlus API reference](https://docs.byteplus.com/en/docs/modelark/create-video-generation-task-api)
+· [CapCut AI content detector](https://ai-generated-detect.capcut.com/)
+
+Meta reported a watermark and an audio match on each native Muse Video 1 control
+after metadata stripping. Its Muse launch article described the rollout of
+invisible Content Seal for images. The distinct video and audio rows above come
+from the deployed verifier. Meta describes the audio result as a match against
+audio known to have been created with AI. The receipts identify no embedded audio
+algorithm. [Meta Muse announcement](https://ai.meta.com/blog/introducing-muse-image-muse-video-msl/)
+· [Meta AI content check](https://www.meta.com/actions/ai-content-check/)
+
+Google documents embedding SynthID in every frame of generated Veo video. AWS
+documents invisible watermarking on Nova Reel video. Nova Reel still lacks
+a matched provider verdict in this project. The [C2PA soft-binding registry](https://github.com/c2pa-org/softbinding-algorithm-list)
+names schemes such as Adobe FlowMark and Microsoft InvisMark. The table above
+tracks their verification gaps. NVIDIA describes watermarking videos from its
+API catalog, and Kakao announced SynthID for Kanana-Kinema. Existing Veo
+removal receipts cover Google's test files. The NVIDIA and Kakao announcements
+document integrations.
+[Google DeepMind SynthID documentation](https://deepmind.google/blog/watermarking-ai-generated-text-and-video-with-synthid/)
+· [AWS Nova Reel service card](https://docs.aws.amazon.com/ai/responsible-ai/nova-reel/overview.html)
+· [NVIDIA model documentation](https://developer.nvidia.com/topics/ai/nemotron)
+· [Kakao announcement](https://www.kakaocorp.com/page/detail/12040)
+
+The experimental Veo adaptive guide raised local PSNR from 26.44 to 28.35 dB
+on the off-road clip and from 24.90 to 26.11 dB on the detail clip. The
+anonymous SynthID Detector asked for sign-in. A signed-in direct browser
+returned a service error on the control. On December 4, 2026, Gemini Verify AI
+detected SynthID in the visuals from 0:00 to 0:08 on both that control and
+the adaptive off-road candidate. The frozen upload SHA-256 values were
+`377393e981d1b190f32b2264db33cfc12292c480f372254e95b8b7a60810adb1`
+and `6fec383777c68eda7f210e7073d64afff4be75332f3a66a15831cdfd9533bc4c`,
+respectively. The local quality gain on this pair did not clear the watermark.
+[Existing Gemini video results](../data/evaluations/video-synthid-oracle.csv)
+
+Lightricks documents opt-in VideoSeal for SDR H.264 exports and AudioSeal for
+stereo PCM. Its public reference path is distinct from individual hosted
+exports. OpenAI's Sora announcement describes visible and invisible provenance
+signals and C2PA. The public OpenAI Content Provenance API currently covers
+images, audio, and PDF metadata, leaving archived Sora video without a
+matching public verification path in this project.
+[LTX marking documentation](https://github.com/Lightricks/LTX-2/blob/main/packages/ltx-pipelines/docs/marking.md)
+· [Sora provenance announcement](https://openai.com/index/creating-with-sora-safely/)
+· [OpenAI Content Provenance API](https://developers.openai.com/api/docs/guides/content-provenance)
+
+Microsoft's verifier accepts video files, and its published model matrix
+lists supported image and audio models. The registry's video InvisMark entry
+still needs a compatible positive carrier. Adobe's public FlowMark paper
+describes the encoder and receiver. The registry entry points to that paper,
+and the project has no matching decoder checkpoint or positive carrier.
+AWS retired Nova Reel generation on September 30, 2026. A local CLI check on
+the archived Nova Reel and Sora fixtures removed their C2PA data and kept
+identical encoded video packet hashes. A matching pixel verifier is still
+needed for each family.
+[Microsoft supported models](https://learn.microsoft.com/en-us/azure/foundry/responsible-ai/content-safety/provenance-disclosure)
+· [Adobe FlowMark paper](https://arxiv.org/abs/2607.05261)
+· [AWS Nova Reel lifecycle](https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-nova-reel.html)
 
 ## PixelSeal video protocol
 

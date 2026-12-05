@@ -336,6 +336,7 @@ C2PA_AI_VENDORS: tuple[C2paAiVendor, ...] = (
     _vendor(b"vivo Mobile Communication", "vivo", "vivo", "vivo"),
     _vendor(b"Pixelcut", "Pixelcut", "Pixelcut", "Pixelcut"),
     _vendor(b"Meta Platforms", "Meta Platforms", "Meta AI", "Meta Platforms"),
+    _vendor(b"Meta Media Foundation", "Meta Media Foundation", "Meta AI", "Meta Media Foundation"),
     _vendor(b"Truepic", "Truepic", None, None),
 )
 

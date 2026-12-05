@@ -70,7 +70,7 @@ pill detector; the generic pill shape does not attribute LiblibAI on its own.
 | `jimeng_pill` | Compact `AI生成` pill | Fixed top-left corner | Calibrated at `0/71` corpus FPs; anchored temporal recurrence, pairs with `jimeng` for simultaneous dual-mark removal. |
 | `qwen` | `千问AI生成`, Qwen Create symbol, or 3-lobe pinwheel + `Qwen` | Fixed bottom-right corner | Covers both domestic Chinese and international Latin `Qwen` video marks; corroborated by Alibaba TC260 provenance. |
 | `yuanbao` | `元宝` over `AI生成` | Fixed bottom-right corner | Calibrated at `0/71` corpus FPs; anchored temporal recurrence, corroborated by Tencent TC260 provenance. |
-| `baidu` | `百度 AI生成` | Fixed bottom-right corner | Calibrated at `0/71` corpus FPs; anchored temporal recurrence, corroborated by Baidu TC260 provenance. |
+| `baidu` | `百度 AI生成` | Fixed bottom-right corner | Calibrated at `0/71` corpus FPs; anchored temporal recurrence, corroborated by Baidu TC260 provenance. A gold-text variant in a native animated export fell below the detector threshold. |
 | `runninghub` | `RunningHub AI生成` | Fixed top-left corner | Calibrated at `0/71` corpus FPs; anchored temporal recurrence, corroborated by RunningHub TC260 provenance. |
 | `microsoft` | Microsoft white AI badge or beige `Made with AI` pill | Fixed top-right corner | Calibrated at `0/71` corpus FPs; anchored temporal recurrence, corroborated by Microsoft C2PA provenance. |
 | `pixverse` | `PixVerse.ai` wordmark | Fixed top-right corner | Anchored temporal recurrence at `>= 0.36` (`>= 0.42` strong), corroborated by PixVerse C2PA provenance. |
@@ -424,9 +424,11 @@ regeneration (`remove_video_wan`, using `chunk_frames=193` and
 pre-strip metadata and visible-mark signals while preferring CUDA `Wan 2.1` when
 available. On the label-free Seedance `forest` and held-out `bottle`
 carriers, `wan21-seedance` passed matched-control CapCut checks at
-higher PSNR and lower temporal residual than `seedance` (whereas
-Dreamina and BytePlus enterprise API exports cleared via C2PA metadata stripping
-alone); on `flow-001`, `lite-003`, 2-window 240-frame
+higher PSNR and lower temporal residual than the earlier `seedance` recipe.
+Later checks on BytePlus Dreamina Seedance 2.5 found a CapCut-detectable pixel
+signal after C2PA stripping. The model-qualified route is covered in the
+[native-video study](non-synthid-video.md#native-meta-and-bytedance-video-checks).
+On `flow-001`, `lite-003`, 2-window 240-frame
 `google-gemini-omni-flash-api`, and `veo-3-1`, `wan21-synthid`
 passed matched-control Google Gemini checks at native `1280x720 @ 24 fps`,
 including full-audiovisual MP4 deliveries paired with 44.1 kHz `--method dac`. See the

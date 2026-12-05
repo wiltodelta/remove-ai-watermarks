@@ -103,7 +103,7 @@ Audio vendor cohorts: `auto`, `google`, `producer`, `elevenlabs`, `suno`, `udio`
 `batch`, `audio invisible`, `audio all`, `audio batch`, `video audio` (`--vendor`), or
 `video all` / `video batch` (`--audio-vendor`) asserts the waveform mark is
 present, selects a vendor-matched profile sequence (`dac` first for most cohorts,
-`spectral` first for `meta` and `xai`) when metadata was already stripped, and runs without needing `--allow-unverified` while keeping the audio
+`spectral` first for `xai`) when metadata was already stripped, and runs without needing `--allow-unverified` while keeping the audio
 integrity gate active.
 
 Meta Muse Image exports can retain standalone IPTC metadata, but that generic

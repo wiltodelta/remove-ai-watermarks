@@ -321,16 +321,17 @@ def _load_chunkyseal_slice(slice_path: Path, detector: Any) -> None:
             entry_name = _read_exact(stream, fname_len, f"{expected_entry} name").decode("utf-8", errors="replace")
             if entry_name != expected_entry:
                 raise RuntimeError(f"ChunkySeal storage order mismatch: expected {expected_entry}, got {entry_name}")
-            if extra_len:
-                _read_exact(stream, extra_len, f"{expected_entry} extra")
+            extra = _read_exact(stream, extra_len, f"{expected_entry} extra")
             nbytes = int(ref_tensor.numel()) * 4
             raw_bytes = _read_exact(stream, nbytes, f"{expected_entry} payload")
             actual_crc = zlib.crc32(raw_bytes) & 0xFFFFFFFF
             if gp_flags & 0x0008:
-                desc = _read_exact(stream, 16, f"{expected_entry} descriptor")
-                if desc[:4] != b"PK\x07\x08":
+                # PyTorch puts the ZIP64 extra field first when this entry's offset or size needs 64 bits.
+                descriptor_format = "<4sIQQ" if extra.startswith(b"\x01\x00") else "<4sIII"
+                desc = _read_exact(stream, struct.calcsize(descriptor_format), f"{expected_entry} descriptor")
+                signature, crc_desc, comp_desc, uncomp_desc = struct.unpack(descriptor_format, desc)
+                if signature != b"PK\x07\x08":
                     raise RuntimeError(f"Missing ZIP data descriptor after {expected_entry}")
-                crc_desc, comp_desc, uncomp_desc = struct.unpack("<III", desc[4:16])
                 if crc_desc != actual_crc or comp_desc != nbytes or uncomp_desc != nbytes:
                     raise RuntimeError(f"Corrupted ZIP data descriptor for {expected_entry}")
             elif crc_hdr != actual_crc or comp_hdr != nbytes or uncomp_hdr != nbytes:

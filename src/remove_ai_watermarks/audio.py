@@ -1046,7 +1046,7 @@ _UNCONDITIONAL_AUDIO_VENDOR_TOKENS: tuple[tuple[tuple[str, ...], AudioMetadataVe
 _CLAIMS_AI_AUDIO_VENDOR_TOKENS: tuple[tuple[tuple[str, ...], AudioMetadataVendor], ...] = (
     (("amazon", "bedrock", "nova sonic"), "amazon"),
     (("xai", "grok"), "xai"),
-    (("meta platforms", "meta ai", "meta_ai"), "meta"),
+    (("meta platforms", "meta ai", "meta_ai", "meta media foundation", "muse video", "muse audio"), "meta"),
     (("openai",), "openai"),
     (("microsoft",), "microsoft"),
 )
@@ -1120,7 +1120,9 @@ def _audio_metadata_vendor(markers: dict[str, str]) -> AudioMetadataVendor | Non
 
 audio_metadata_vendor = _audio_metadata_vendor
 
-_CERTIFIED_AUTO_AUDIO_VENDORS: frozenset[str] = frozenset({"google", "google_synthid", "elevenlabs", "producer"})
+_CERTIFIED_AUTO_AUDIO_VENDORS: frozenset[str] = frozenset(
+    {"google", "google_synthid", "elevenlabs", "producer", "meta"}
+)
 CERTIFIED_AUTO_AUDIO_VENDORS = _CERTIFIED_AUTO_AUDIO_VENDORS
 
 
@@ -1521,7 +1523,11 @@ def adaptive_auto_profiles(
             "minimax",
         }:
             return ("dac", "encodec", "combined") if can_use_dac else ("encodec", "combined")
-        if resolved_vendor in {"meta", "xai"}:
+        if resolved_vendor == "meta":
+            # A public-decoder match can coexist with Meta's proprietary audio signal.
+            fallback: AudioProfile = "spectral" if before.watermark_status == "detected" else "encodec"
+            return ("dac", fallback, "combined") if can_use_dac else (fallback, "combined")
+        if resolved_vendor == "xai":
             return ("spectral", "dac", "combined") if can_use_dac else ("spectral", "combined")
         # Mirelo's mark (and C2PA AudioSeal soft bindings) is public AudioSeal.
         if resolved_vendor == "mirelo":

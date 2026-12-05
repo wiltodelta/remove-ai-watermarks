@@ -325,9 +325,11 @@ The `seedance` video profile is available through the common invisible/all/batch
 `remove_video_seedance` API. It accepts SDR 8-bit and 10-bit HEVC/HDR (`yuv420p10le`, `BT.709`/`BT.2020`, `PQ`/`HLG`) in `.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, or `.flv` with even dimensions and preserves
 the native bit depth, color tags, frame clock, and geometry. Its two encoding modes reproduce the label-free `forest` and held-out `bottle`
 experiments in [the study](seedance-video-study.md), where CapCut detected
-matched controls and did not detect processed outputs (whereas Dreamina and
-BytePlus enterprise API exports cleared after C2PA metadata stripping alone).
-This result is scene-dependent, and
+matched controls and did not detect processed outputs. Newer BytePlus Dreamina
+Seedance 2.5 exports can retain a pixel signal after a C2PA strip.
+The [native-video study](non-synthid-video.md#native-meta-and-bytedance-video-checks)
+records outcomes for the adaptive Seedance and Meta recipes. These results are
+scene-dependent, and
 there is no runtime CapCut detector or external upload. Visible labels must
 be handled before this pixel stage. Temporary guide/master videos need disk
 space, although pixel processing uses bounded batches. Both `all` and `video all`/`video invisible` default to `--profile auto` (`profile="auto"`), routing ByteDance/Seedance clips automatically. The `wan21-synthid` and `wan21-seedance` 3D diffusion

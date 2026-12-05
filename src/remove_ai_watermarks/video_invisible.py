@@ -97,6 +97,14 @@ def is_available() -> bool:
     return module_available("torch", "diffusers")
 
 
+def _adaptive_video_guide_long_side(width: int, height: int) -> int:
+    """Scale the guide with source geometry, keeping it between 512 and 768 when possible."""
+    source_long_side = max(width, height)
+    if source_long_side < 512:
+        return max(VIDEO_SYNTHID_LATENT_MULTIPLE, source_long_side)
+    return min(768, max(512, round(0.60 * source_long_side)))
+
+
 def _fit_size(width: int, height: int, long_side: int) -> tuple[int, int]:
     """Fit dimensions to ``long_side`` while preserving aspect and VAE alignment."""
     if width <= 0 or height <= 0:
@@ -563,6 +571,7 @@ def regenerate_video_candidate(
     encoder: str = "software",
     compute_metrics: bool = True,
     _frame_stream: Iterable[NDArray[Any]] | None = None,
+    _adaptive_lanczos_guide: bool = False,
 ) -> RegenerationMetrics:
     """Regenerate video pixels and return fidelity metrics.
 
@@ -595,7 +604,10 @@ def regenerate_video_candidate(
         raise ValueError("encoder must be software, auto, videotoolbox, or nvenc")
     width, height, source_fps = _probe_video(source)
     out_w, out_h = (width, height) if output_size is None else output_size
-    size = _fit_size(out_w, out_h, min(long_side, max(out_w, out_h)))
+    guide_long_side = (
+        _adaptive_video_guide_long_side(out_w, out_h) if _adaptive_lanczos_guide else min(long_side, max(out_w, out_h))
+    )
+    size = _fit_size(out_w, out_h, guide_long_side)
     preserve_native_cadence = fps is None
     effective_fps = source_fps if fps is None else min(fps, source_fps)
     if (out_w, out_h) != (width, height) or effective_fps < source_fps - 0.5:
@@ -762,7 +774,12 @@ def regenerate_video_candidate(
                     for out_batch in _stream_batches(sampled_frames, batch_size):
                         frame_queue.extend(out_batch)
                         small_batch = [cv2.resize(frm, size, interpolation=cv2.INTER_AREA) for frm in out_batch]
-                        yield from zip(small_batch, _encode_decode_small(small_batch), strict=True)
+                        vae_batch = (
+                            [cv2.resize(frm, size, interpolation=cv2.INTER_LANCZOS4) for frm in out_batch]
+                            if _adaptive_lanczos_guide
+                            else small_batch
+                        )
+                        yield from zip(small_batch, _encode_decode_small(vae_batch), strict=True)
 
                 raw_pairs: Iterable[tuple[NDArray[Any], NDArray[Any]]] = (
                     iter_stabilized_regenerated_frames(_small_pairs()) if temporal_stabilize else _small_pairs()

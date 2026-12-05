@@ -751,16 +751,14 @@ def _recommend_video_recipe(
     if "synthid_watermark" not in markers and (
         selected_mark in _BYTEDANCE_VISIBLE_MARKS or (claims_ai and _is_bytedance_video_provenance(markers))
     ):
-        if selected_mark is None:
+        if _has_capcut_pixel_watermark_provenance(markers, selected_mark):
             return (
-                "remove-ai-watermarks video metadata input.mp4 --remove -o clean.mp4 "
-                "(try lossless C2PA strip first; add video all --invisible --profile auto "
-                "only for consumer CapCut pixel marks)"
+                "remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible --profile auto "
+                "(CapCut / Seedance pixel profile)"
             )
-        return (
-            "remove-ai-watermarks video all input.mp4 -o clean.mp4 "
-            "(strips visible mark and C2PA; add --invisible --profile auto only for consumer CapCut pixel marks)"
-        )
+        if selected_mark is None:
+            return "remove-ai-watermarks video metadata input.mp4 --remove -o clean.mp4"
+        return "remove-ai-watermarks video all input.mp4 -o clean.mp4"
     platform = _platform_from_video_metadata(markers) if claims_ai else None
     is_google = (
         any("synthid" in h.lower() for h in invisible_hints)
@@ -1369,23 +1367,22 @@ def _has_capcut_pixel_watermark_provenance(
     metadata_markers: dict[str, str],
     visible_mark: str | None = None,
 ) -> bool:
-    """Return True only for consumer CapCut Seedance surfaces that carry a pixel watermark."""
+    """Identify the CapCut and Seedance exports eligible for pixel regeneration."""
     if visible_mark == "seedance":
         return True
     metadata_markers = _pixel_evidence_markers(metadata_markers)
-    if not metadata_markers:
-        return False
-    app_aigc = metadata_markers.get("app_aigc", "").casefold()
-    if "capcut" in app_aigc:
+    if "capcut" in metadata_markers.get("app_aigc", "").casefold():
         return True
-    identity = " ".join(
-        (
-            metadata_markers.get("claim_generator", ""),
-            metadata_markers.get("issuer", ""),
-            metadata_markers.get("ai_tool", ""),
+    if not _video_markers_claim_ai(metadata_markers):
+        return False
+    identity = " ".join(metadata_markers.get(key, "") for key in ("claim_generator", "issuer", "ai_tool")).casefold()
+    model = metadata_markers.get("ai_model", "").casefold()
+    return "capcut" in identity or (
+        model.startswith("dreamina-seedance-2-5")
+        and _is_bytedance_video_provenance(
+            {key: value for key, value in metadata_markers.items() if key != "ai_model"}, visible_mark
         )
-    ).casefold()
-    return "capcut" in identity and _video_markers_claim_ai(metadata_markers)
+    )
 
 
 def video_invisible_target_cohort(
@@ -1396,12 +1393,11 @@ def video_invisible_target_cohort(
 ) -> Literal["synthid", "seedance", "meta", "declared_watermark"] | None:
     """Return the confirmed invisible-watermark cohort for auto pixel regeneration, or None.
 
-    Only cohorts with verified pixel-domain watermarks (Google Veo SynthID,
-    consumer CapCut Seedance, explicit vendor requests, or declared C2PA
-    watermark soft bindings) trigger automatic pixel regeneration. Neutral C2PA
-    signers (YouTube, non-AI CapCut/TikTok/Samsung/Topaz), local ComfyUI tags,
-    and metadata/SEI-only AI models (Kling, Dreamina/BytePlus, Runway, Hailuo,
-    Vidu, Wan, Grok, Sora) return None so ``all`` stays lossless on pixels.
+    Automatic pixel regeneration uses Google SynthID, ByteDance AI video,
+    and Meta AI cohorts, explicit vendor requests, or declared C2PA
+    watermark soft bindings. Neutral signers, local ComfyUI tags, and
+    generator metadata without a supported pixel route leave pixels intact
+    under automatic ``all``.
     """
     if explicit_vendor in {"google", "openai", "producer"}:
         return "synthid"
@@ -1425,6 +1421,20 @@ def video_invisible_target_cohort(
         if _video_invisible_watermark_hints(detected_metadata, claims_ai=claims_ai, platform=plat):
             return "declared_watermark"
     return None
+
+
+def _uses_auto_meta_guide(
+    requested_profile: str,
+    resolved_profile: str,
+    detected_metadata: dict[str, str],
+    visible_mark: str | None,
+    source_vendor: str | None,
+) -> bool:
+    return (
+        requested_profile == "auto"
+        and resolved_profile == "synthid"
+        and video_invisible_target_cohort(detected_metadata, visible_mark, explicit_vendor=source_vendor) == "meta"
+    )
 
 
 class UnknownVideoSourceError(ValueError):
@@ -1968,6 +1978,10 @@ def remove_video_all(
             inv_fast_kwargs: dict[str, Any] = {"_compute_metrics": False, "include_audio_invisible": False}
             if encoder != "software":
                 inv_fast_kwargs["encoder"] = encoder
+            if _uses_auto_meta_guide(
+                invisible_profile, resolved_invisible_profile, detected_metadata, vis_mark, source_vendor
+            ):
+                inv_fast_kwargs["_meta_guide"] = True
             if not selected_all:
                 invisible_result = remove_video_invisible(
                     source_path,
@@ -2174,6 +2188,10 @@ def remove_video_all(
                     extra_inv["include_audio_invisible"] = False
                     if encoder != "software":
                         extra_inv["encoder"] = encoder
+                if _uses_auto_meta_guide(
+                    invisible_profile, resolved_invisible_profile, detected_metadata, detected_vis_mark, source_vendor
+                ):
+                    extra_inv["_meta_guide"] = True
                 invisible_result = remove_video_invisible(
                     current_source,
                     stage_target,
@@ -2683,6 +2701,7 @@ def remove_video_invisible(
     _runtime: VideoVaeRuntime | VideoWanRuntime | None = None,
     _frame_stream: Iterable[Any] | None = None,
     _compute_metrics: bool = True,
+    _meta_guide: bool = False,
 ) -> VideoInvisibleResult:
     """Regenerate video pixels through SynthID, Seedance, or CUDA Wan 2.1 profiles.
 
@@ -2773,6 +2792,7 @@ def remove_video_invisible(
             source_vendor=source_vendor,
             runtime=_runtime,
         )
+        _meta_guide = _uses_auto_meta_guide("auto", profile, auto_meta or {}, visible_mark, source_vendor)
     else:
         profile = cast("VideoInvisibleProfile", _normalize_video_profile(profile))
 
@@ -2829,6 +2849,15 @@ def remove_video_invisible(
             cand_extra["encoder"] = encoder
         if not _compute_metrics:
             cand_extra["compute_metrics"] = False
+        if _meta_guide and not _has_2d_vae_overrides(
+            noise_std=noise_std,
+            long_side=long_side,
+            fps=fps,
+            batch_size=batch_size,
+            model=model,
+            temporal_stabilize=temporal_stabilize,
+        ):
+            cand_extra["_adaptive_lanczos_guide"] = True
         metrics = regenerate_video_candidate(
             source_path,
             validated_target,

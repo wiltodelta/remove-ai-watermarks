@@ -134,7 +134,9 @@ H100 CUDA 3D `Wan 2.1` video diffusion (`--profile wan21-seedance-experimental`,
 `strength=0.12`) returned offline-verified CapCut `not_detected` receipts on
 both `forest` and held-out `bottle` (`34.42 dB PSNR`, `TRR 1.0682` vs
 `31.85 dB`, `TRR 1.3854`), while Dreamina and BytePlus enterprise API exports
-cleared via stream-copy C2PA metadata stripping alone.
+in that batch cleared via stream-copy C2PA metadata stripping alone. The later
+[native-video checks](non-synthid-video.md#native-meta-and-bytedance-video-checks)
+found a surviving pixel signal on a BytePlus Dreamina Seedance 2.5 export.
 
 On the Google Veo visual cohort (`flow-001`, `lite-003`, 240-frame
 `google-gemini-omni-flash-api`, and 96-frame `veo-3-1`), matched silent H.264

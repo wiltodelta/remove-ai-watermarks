@@ -82,7 +82,7 @@ certifies a production provider, other framing, or complete payload erasure.
 
 `audio invisible` defaults to `--method auto`, an adaptive minimal-distortion profile sequence for the
 requested scheme and pre-strip vendor metadata. AudioSeal and Perth v1 try spectral then combined processing; WavMark and SilentCipher-44k
-try neural then combined; when pre-strip C2PA/container metadata identifies ElevenLabs (`("dac", "encodec", "combined")` on mono, stereo, or tagged 5.1/7.1 when `dac` is installed, else `("encodec", "combined")`), Google SynthID / Producer.ai (`("dac", "combined")` on the same layouts when `dac` is installed, else `dac` alone, which fails closed), or an AI-claiming proprietary C2PA `soft-binding` audio watermark (`com.adobe.hiermark.A`, `com.digimarc.validate.1`, `ai.trufo.pawprint.watermark`), `--method auto` skips `spectral` and routes directly to neural codec resynthesis; an explicit `--vendor` cohort (`google`, `producer`, `elevenlabs`, `suno`, `udio`, `openai`, `cartesia`, `meta`, `resemble`, `microsoft`, `mirelo`, `inworld`, `bytedance`, `amazon`, `xai`, `alibaba`, `minimax`) selects the same kind of vendor-matched sequence when metadata was already stripped and authorizes processing without `--allow-unverified`; when `--scheme auto` or `--scheme all` detects a specific subset of public schemes on the source, `--method auto` adapts to the lightest profile sequence covering only the positively detected schemes before falling back to `combined`. Publication requires
+try neural then combined; when pre-strip C2PA/container metadata identifies ElevenLabs (`("dac", "encodec", "combined")` on mono, stereo, or tagged 5.1/7.1 when `dac` is installed, else `("encodec", "combined")`), Meta AI audio on the same eligible layouts, Google SynthID / Producer.ai (`("dac", "combined")` on the same layouts when `dac` is installed, else `dac` alone, which fails closed), or an AI-claiming proprietary C2PA `soft-binding` audio watermark (`com.adobe.hiermark.A`, `com.digimarc.validate.1`, `ai.trufo.pawprint.watermark`), `--method auto` skips `spectral` and routes directly to neural codec resynthesis; an explicit `--vendor` cohort (`google`, `producer`, `elevenlabs`, `suno`, `udio`, `openai`, `cartesia`, `meta`, `resemble`, `microsoft`, `mirelo`, `inworld`, `bytedance`, `amazon`, `xai`, `alibaba`, `minimax`) selects the same kind of vendor-matched sequence when metadata was already stripped and authorizes processing without `--allow-unverified`; when `--scheme auto` or `--scheme all` detects a specific subset of public schemes on the source, `--method auto` adapts to the lightest profile sequence covering only the positively detected schemes before falling back to `combined`. Publication requires
 a positive compatible source check and proceeds only after the
 saved output is negative in whole-clip and window checks. A resistant or
 incompletely checked candidate raises an error and preserves an existing output.
@@ -688,10 +688,19 @@ SNR, RMS, and 1-second active-window integrity gate active, whereas
 and you know the AI generator cohort (`google`, `producer`, `elevenlabs`, `suno`, `udio`,
 `openai`, `cartesia`, `meta`, `resemble`, `microsoft`, `mirelo`, `inworld`, `bytedance`, `amazon`, `xai`, `alibaba`, `minimax`), pass `--audio-vendor` on
 `video all` or `video batch` (or `--vendor` on `audio invisible`, `audio all`,
-`audio batch`, `video audio`, and multimodal `all`) to select that cohort's profile (`dac` for most, `spectral` for `meta`, `xai`, and `mirelo`) and run the
-audio scrub without needing `--audio-allow-unverified`. `dac`
+`audio batch`, `video audio`, and multimodal `all`) to select that cohort's
+profile and run the audio scrub without needing `--audio-allow-unverified`.
+Most cohorts prefer `dac` when available, including `meta` when a local
+decoder detects a watermark. The `xai` and `mirelo` cohorts try `spectral`
+first. `dac`
 provider-oracle evidence covers both short single-pass clips and multi-minute songs (`<= 30 s` single-pass, `> 30 s` hop-aligned C1 crossfaded chunks);
 `focalcodec` failed on a held-out 10 s native Gemini audio output.
+
+For a video that already has its metadata stripped, `--audio-vendor meta`
+selects the Meta audio route when you know that Meta generated the track.
+To apply only the DAC audio pass to an already processed video, use
+`video audio --method dac --force --no-verify`. This preserves the encoded
+video stream and reports the audio as unverified by local decoders.
 
 ## Apply the Seedance profile
 
@@ -711,7 +720,12 @@ devices as SynthID. The SynthID tuning options
 their defaults when Seedance is selected. `--quality master` is rejected for
 SynthID. The default profile is `auto`, which routes ByteDance/Seedance clips
 to the Seedance pipeline automatically and SynthID/other clips to the SynthID
-pipeline (or Wan 2.1 on eligible BF16 CUDA hosts).
+pipeline (or Wan 2.1 on eligible BF16 CUDA hosts). A BytePlus export
+declaring the Dreamina Seedance 2.5 model can enter the automatic pixel route
+from its source metadata. The automatic 2D Meta video route uses an adaptive
+guide, and Meta AI audio provenance can select DAC resynthesis.
+[Provider checks](non-synthid-video.md#native-meta-and-bytedance-video-checks)
+cover specific saved files.
 
 This transform reproduced the matched-control CapCut outcome
 recorded in [the study](seedance-video-study.md). No detector or external upload
@@ -751,6 +765,11 @@ Both accept `--quality [delivery|master]`, `--seed`, and `--device [auto|cuda|mp
 (explicit `mps` runs the transformer in FP16 on Apple silicon; `auto` and
 `--profile auto` never select MPS), while rejecting 2D VAE SynthID tuning options. Neither performs per-file oracle
 verification.
+
+The source tree also includes `scripts/video_synthid_blend.py` for the
+Veo quality study. It combines already regenerated Wan and 2D outputs with
+matched frame timestamps. See the verified examples and motion trade-offs in
+[Video SynthID quality research](video-synthid-quality-research.md#native-720p-blend-2026-12-04).
 
 ## Remove a supported visible video mark
 
