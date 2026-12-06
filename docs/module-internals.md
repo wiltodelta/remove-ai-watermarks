@@ -363,8 +363,10 @@ raise without replacing output. Results name the applied profile.
 identity file, and sole checkpoint before import. It loads the upstream model
 modules in a private namespace, bypassing the obsolete `pkg_resources` package
 initializer. The read path retains upstream polyphase resampling, magnitude
-processing, clamping, and strict greater-than-one-half presence threshold. Raw
-nonfinite model values remain errors. `audio-perth` supplies the optional stack;
+processing, clamping, and strict greater-than-one-half presence threshold.
+Valid all-zero input yields a zero-confidence negative before inference.
+Nonfinite model values on nonzero input remain errors.
+`audio-perth` supplies the optional stack;
 no old setuptools dependency or global package shim is installed. The research
 facade and benchmark use this shared implementation, and the benchmark hashes
 the runtime module. Fixture embedding retains upstream resampling, including

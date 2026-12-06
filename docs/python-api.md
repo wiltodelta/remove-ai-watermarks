@@ -564,6 +564,7 @@ and clock to be negative. Short trailing windows reuse preceding context,
 including AudioSeal windows. Status is `detected`,
 `not_detected`, or `unverified`, scoped to the pinned open model. Missing
 explicitly requested decoders, failed checks, and bounded whole-clip checks never become negatives.
+Perth returns zero confidence for a complete all-zero window without running inference.
 Pass `scheme="auto"` to scan every *installed* non-experimental compatible public decoder (`audioseal`, `wavmark`, `perth`, plus `silentcipher` when declared in a C2PA `soft-binding`) without failing when an optional decoder extra is absent or a clip is shorter than WavMark's 1-second minimum window, `scheme="wavmark"` for the pinned public WavMark model, `scheme="perth"` for public Perth v1, `scheme="silentcipher"` for the experimental
 SilentCipher-44k receiver, or `scheme="all"`
 for all named packaged decoders (including the experimental SilentCipher-44k receiver). The default on `identify_audio` and `remove_audio_invisible` is `"audioseal"`; `remove_audio_all` and `remove_audio_batch` default to `scheme="auto"`. WavMark also

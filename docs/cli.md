@@ -74,7 +74,8 @@ inputs shorter than its model window remain unverified. The same `wavmark`
 route separately checks the published OpenVoice default message at native
 samples 0 and 32000. JSON labels these readings `framing="openvoice-default"`
 and records their native `decoder_sample_rate`. Custom messages and
-shifted/resampled framing are outside this receiver. SilentCipher-44k uses
+shifted/resampled framing are outside this receiver. Perth reports complete
+all-zero windows as negative with zero confidence. SilentCipher-44k uses
 three-second windows and an experimental consistency threshold, with exhaustive
 phase search. Shorter sources stay unverified; CPU decoding can be slow.
 Its JSON `decoder_sample_rate` is 44100 even for 16 kHz input. Neither negative

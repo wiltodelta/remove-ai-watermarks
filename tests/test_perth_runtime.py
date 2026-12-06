@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import hashlib
 import importlib.machinery
+import shutil
+import wave
 from types import SimpleNamespace
 
 import numpy as np
@@ -58,7 +60,7 @@ def test_invalid_model_confidence_is_not_a_negative(score):
     pytest.importorskip("torch")
     model = _model(score)
     with pytest.raises(RuntimeError, match="invalid presence"):
-        perth.read(model, np.zeros(16000))
+        perth.read(model, np.full(16000, 0.001))
 
 
 @pytest.mark.parametrize(
@@ -67,12 +69,38 @@ def test_invalid_model_confidence_is_not_a_negative(score):
 def test_presence_threshold_matches_the_public_model(score, expected):
     pytest.importorskip("torch")
     model = _model([score])
-    reading = perth.read(model, np.zeros(16000))
+    reading = perth.read(model, np.full(16000, 0.001))
     assert reading.detected is expected
     if score < 0:
         assert reading.confidence == 0
     elif score > 1:
         assert reading.confidence == 1
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="ffmpeg required")
+def test_digital_silence_tail_keeps_perth_audio_negative(tmp_path, monkeypatch):
+    torch = pytest.importorskip("torch")
+    from remove_ai_watermarks import audio
+
+    model = _model([0.01])
+    model.decoder = lambda signal: torch.tensor([[0.01 if signal.any() else float("nan")]])
+    monkeypatch.setattr(perth, "is_available", lambda: True)
+    monkeypatch.setattr(perth, "load_model", lambda: model)
+
+    source = tmp_path / "quiet-then-silent.wav"
+    quiet = np.tile(np.array([32, -32], dtype="<i2"), 8000)
+    with wave.open(str(source), "wb") as wav:
+        wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+        wav.writeframes(quiet.tobytes())
+        wav.writeframes(bytes(quiet.nbytes))
+
+    report = audio.identify_audio(source, scheme="perth")
+
+    assert report.watermark_status == "not_detected"
+    quiet_window, silent_window = report.detections[0].windows
+    assert quiet_window.reading.confidence == pytest.approx(0.01)
+    assert silent_window.reading.confidence == 0.0
+    assert silent_window.error is None
 
 
 def _model(score):

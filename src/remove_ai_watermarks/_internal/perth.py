@@ -116,6 +116,8 @@ def read(model: Any, samples: object) -> PerthReading:
     array = np.asarray(samples, dtype=np.float32)
     if array.ndim != 1 or len(array) < MIN_READ_SAMPLES or not np.isfinite(array).all():
         raise ValueError("Perth requires at least one second of finite mono samples at 16 kHz")
+    if not array.any():
+        return PerthReading(0.0)
     torch = import_module("torch")
     with _MODEL_LOCK, torch.inference_mode():
         if model.hp.sample_rate != SAMPLE_RATE:
