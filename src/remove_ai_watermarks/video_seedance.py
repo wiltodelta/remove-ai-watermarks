@@ -13,12 +13,12 @@ import logging
 import math
 import subprocess
 from collections import deque
-from contextlib import suppress
-from dataclasses import replace
+from contextlib import closing, suppress
+from dataclasses import dataclass, replace
 from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import cv2
 import numpy as np
@@ -63,7 +63,7 @@ from remove_ai_watermarks.video_tools import require_video_tool
 from remove_ai_watermarks.video_visible import _HDR_TRANSFERS, _timestamp_time_base, _TimestampedNutWriter
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Callable, Generator, Iterable, Iterator
 
     from numpy.typing import NDArray
 
@@ -75,10 +75,13 @@ SEEDANCE_PROFILE = "seedance"
 SEEDANCE_EXPERIMENTAL_PROFILE = "seedance-texture-v1"
 SEEDANCE_BASE_GUIDE_LONG_SIDE = 512
 SEEDANCE_HI_RES_NOISE_STD = 0.08
+_RESTORED_DELIVERY_SIZE = (1080, 1920)
 SeedanceQuality = Literal["delivery", "master"]
 
 
-def _frames(path: Path, *, high_depth: bool = False, width: int = 0, height: int = 0) -> Iterator[NDArray[Any]]:
+def _frames(
+    path: Path, *, high_depth: bool = False, width: int = 0, height: int = 0
+) -> Generator[NDArray[Any], None, None]:
     if high_depth:
         if width <= 0 or height <= 0:
             width, height, _ = probe_video_geometry(path)
@@ -116,6 +119,107 @@ def _restore_texture(source: NDArray[Any], guide: NDArray[Any]) -> NDArray[Any]:
     if high_depth:
         return np.clip(np.rint(low_guide + original - low_original), 0, 65535).astype(np.uint16)
     return np.clip(np.rint(low_guide + original - low_original), 0, 255).astype(np.uint8)
+
+
+@dataclass(slots=True)
+class _DeliveryFrame:
+    bgr: NDArray[Any]
+    motion_reference: NDArray[Any]
+    luma: NDArray[Any]
+    low_luma: NDArray[Any]
+
+
+def _restore_delivery_frames(source: Path, regenerated: Path) -> Iterator[NDArray[Any]]:
+    """Stabilize and sharpen a portrait SDR delivery using only reconstructed luma."""
+    width, height = _RESTORED_DELIVERY_SIZE
+    flow_width, flow_height = width // 4, height // 4
+    map_y, map_x = np.mgrid[:flow_height, :flow_width].astype(np.float32)
+    flow = cv2.DISOpticalFlow.create(cv2.DISOPTICAL_FLOW_PRESET_FAST)
+    # OpenCV accepts None for a fresh field even though its type stub omits it.
+    estimate_flow = cast("Callable[[NDArray[np.uint8], NDArray[np.uint8], None], NDArray[np.float32]]", flow.calc)
+    command = [
+        require_video_tool("ffmpeg"),
+        "-nostdin",
+        "-v",
+        "error",
+        "-threads",
+        "2",
+        "-filter_threads",
+        "1",
+        "-i",
+        str(source),
+        "-map",
+        "0:v:0",
+        "-vf",
+        f"scale={flow_width}:{flow_height}:flags=area",
+        "-pix_fmt",
+        "gray",
+        "-threads",
+        "1",
+        "-fps_mode",
+        "passthrough",
+        "-f",
+        "rawvideo",
+        "-",
+    ]
+
+    def motion_correction(current: _DeliveryFrame, neighbor: _DeliveryFrame) -> NDArray[Any]:
+        displacement = estimate_flow(current.motion_reference, neighbor.motion_reference, None)
+        dx, dy = map_x + displacement[..., 0], map_y + displacement[..., 1]
+        warped_reference = cv2.remap(
+            neighbor.motion_reference, dx, dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE
+        )
+        reference_error = np.abs(current.motion_reference.astype(np.float32) - warped_reference)
+        confidence = np.clip(1 - reference_error / 9, 0, 1)
+        confidence *= (dx >= 1) & (dx <= flow_width - 2) & (dy >= 1) & (dy <= flow_height - 2)
+        warped_luma = cv2.remap(neighbor.low_luma, dx, dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        return 0.29 * confidence * (warped_luma - current.low_luma)
+
+    def restore(
+        current: _DeliveryFrame, previous: _DeliveryFrame | None, following: _DeliveryFrame | None
+    ) -> NDArray[Any]:
+        correction = np.zeros_like(current.low_luma)
+        for neighbor in (previous, following):
+            if neighbor is not None:
+                correction += motion_correction(current, neighbor)
+        guidance = cv2.resize(correction, (width, height), interpolation=cv2.INTER_LINEAR)
+        detail = current.luma - cv2.GaussianBlur(current.luma, (0, 0), 1.35)
+        delta = guidance + np.clip(0.7 * detail, -2056, 2056)
+        return np.clip(np.rint(current.bgr.astype(np.float32) + delta[..., None]), 0, 65535).astype(np.uint16)
+
+    log.info("Decoding Seedance delivery motion reference: command=%s", command)
+    with (
+        subprocess.Popen(command, stdout=subprocess.PIPE) as capture,  # noqa: S603
+        closing(_frames(regenerated, high_depth=True, width=width, height=height)) as delivered,
+    ):
+        motion_stream = capture.stdout
+        if motion_stream is None:
+            raise RuntimeError("FFmpeg did not open the Seedance delivery motion reference")
+        frame_bytes = flow_width * flow_height
+        previous = None
+        current = None
+        try:
+            for bgr in delivered:
+                motion = motion_stream.read(frame_bytes)
+                if len(motion) != frame_bytes:
+                    raise RuntimeError("Seedance delivery motion reference ended before the reconstruction")
+                reference = np.frombuffer(motion, np.uint8).reshape(flow_height, flow_width)
+                luma = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
+                following = _DeliveryFrame(
+                    bgr, reference, luma, cv2.resize(luma, (flow_width, flow_height), interpolation=cv2.INTER_AREA)
+                )
+                if current is not None:
+                    yield restore(current, previous, following)
+                previous, current = current, following
+            if motion_stream.read(1):
+                raise RuntimeError("Seedance reconstruction ended before the delivery motion reference")
+            if capture.wait():
+                raise RuntimeError("FFmpeg failed to decode the Seedance delivery motion reference")
+            if current is not None:
+                yield restore(current, previous, None)
+        finally:
+            if capture.poll() is None:
+                capture.kill()
 
 
 def _clock(path: Path, *, include_packets: bool = False) -> dict[str, Any]:
@@ -623,6 +727,18 @@ def regenerate_seedance(
 
         frames = _restored_frames()
         try:
+            if (
+                quality == "delivery"
+                and encoder == "software"
+                and output.suffix.lower() == ".mp4"
+                and (width, height) == _RESTORED_DELIVERY_SIZE
+                and encode_profile.pixel_format == "yuv420p10le"
+                and encode_profile.color_transfer == "bt709"
+            ):
+                reconstructed = Path(directory) / "reconstructed.mp4"
+                _encode_frames(frames, source, reconstructed, fps, timestamps, crf=18, encoder=encoder)
+                _verify_isobmff_timing(source, reconstructed, timestamps, "Seedance reconstruction")
+                frames = _restore_delivery_frames(source, reconstructed)
             return _finalize_experimental_output(
                 frames,
                 source,

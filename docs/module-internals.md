@@ -789,8 +789,16 @@ pixel-processing commands. Its
 long side. The guide follows 60% of the source long side within 512 to 768
 pixels, with smaller sources keeping their own scale subject to VAE alignment.
 Guides above 512 use a deterministic shared latent noise field. The profile
-restores source high-frequency texture with
-a `float32` sigma-1 Gaussian split (`float64` retained when the caller supplies `float64` guides), and encodes directly to a single-pass H.264 High CRF18 output for `quality="delivery"` or a lossless CRF0 output for `quality="master"` (skipping `_measure` optical flow when `compute_metrics=False` and bounding `_measure` optical flow to `<= 512p` otherwise). The high-level `VideoSeedanceResult` extends the
+restores source high-frequency texture with a `float32` sigma-1 Gaussian
+split (`float64` when a caller supplies a `float64` guide) and encodes to
+H.264 High or 10-bit HEVC CRF18 for `quality="delivery"` or lossless CRF0
+for `quality="master"`. Software MP4 delivery at 1080×1920 with 10-bit BT.709
+SDR adds a second pass after the initial encode. This pass streams three
+reconstructed frames, uses a quarter-resolution source reference to estimate
+motion and confidence, and stabilizes and sharpens the reconstructed luma.
+Frame timing and the source audio packets are preserved across both passes.
+Output measurement skips optical flow when `compute_metrics=False` and bounds
+it to `<= 512p` otherwise. The high-level `VideoSeedanceResult` extends the
 ordinary video-pixel result with `profile` and `quality` fields.
 The automatic 2D Meta video route uses the same guide sizing. It downsamples the
 VAE input with Lanczos and uses an area-resized reference for temporal

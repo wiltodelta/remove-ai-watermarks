@@ -169,6 +169,55 @@ def _fake_model(monkeypatch):
     )
 
 
+@pytest.mark.parametrize(
+    ("quality", "transfer", "geometry", "output_suffix", "encoder", "restored"),
+    [
+        ("delivery", "bt709", (1080, 1920), ".mp4", "software", True),
+        ("master", "bt709", (1080, 1920), ".mp4", "software", False),
+        ("delivery", "smpte2084", (1080, 1920), ".mp4", "software", False),
+        ("delivery", "bt709", (1920, 1080), ".mp4", "software", False),
+        ("delivery", "bt709", (1080, 1920), ".mov", "software", False),
+        ("delivery", "bt709", (1080, 1920), ".mp4", "auto", False),
+    ],
+)
+def test_portrait_sdr_delivery_uses_reconstructed_frames(
+    tmp_path, monkeypatch, quality, transfer, geometry, output_suffix, encoder, restored
+):
+    source = tmp_path / "source.mp4"
+    source.touch()
+    output = tmp_path / f"out{output_suffix}"
+    _fake_model(monkeypatch)
+    monkeypatch.setattr(seedance, "_reconstruct", lambda *_, **__: iter(()))
+    profile = VideoEncodeProfile(pixel_format="yuv420p10le", color_transfer=transfer, component_depth=10)
+    monkeypatch.setattr(seedance, "probe_video_encode_profile", lambda _: profile)
+    monkeypatch.setattr(seedance, "validate_experimental_mp4_source", lambda *_, **__: (*geometry, 24.0, (0.0,)))
+    monkeypatch.setattr(seedance, "_verify_isobmff_timing", lambda *_: None)
+    restored_frames = iter(())
+    preparation = []
+
+    def encode(_frames, actual_source, intermediate, _fps, _timestamps, **kwargs):
+        preparation.append(intermediate)
+        assert actual_source == source
+        assert kwargs == {"crf": 18, "encoder": "software"}
+
+    def restore(actual_source, intermediate):
+        assert actual_source == source
+        assert preparation == [intermediate]
+        return restored_frames
+
+    def finalize(frames, _source, _master, staged, **_kwargs):
+        assert (frames is restored_frames) is restored
+        staged.write_bytes(b"video")
+        return _metrics()
+
+    monkeypatch.setattr(seedance, "_encode_frames", encode)
+    monkeypatch.setattr(seedance, "_restore_delivery_frames", restore, raising=False)
+    monkeypatch.setattr(seedance, "_finalize_experimental_output", finalize)
+    seedance.regenerate_seedance(source, output, quality=quality, device="cpu", encoder=encoder)
+    assert len(preparation) == int(restored)
+    assert output.read_bytes() == b"video"
+
+
 def _audio(path: Path) -> tuple[bytes, list[dict]]:
     payload = subprocess.check_output(  # noqa: S603
         [shutil.which("ffmpeg"), "-v", "error", "-i", str(path), "-map", "0:a:0", "-c", "copy", "-f", "adts", "pipe:1"]

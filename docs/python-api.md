@@ -888,18 +888,19 @@ after success or failure.
 This API accepts owned SDR 8-bit and 10-bit HDR videos across all 7 supported containers with even dimensions. `device`
 accepts `auto`, `cuda`, `mps`, or `cpu`. The default output is
 `owned-label-cleaned_clean.mp4`; input and output must be
-distinct paths. The fixed profile uses the pinned SD VAE at a 512-pixel
-working grid, zero latent noise, and sigma-1 source-texture restoration. These
-settings are not exposed as tuning parameters.
+distinct paths. The Seedance profile uses the pinned SD VAE on an adaptive
+working grid with sigma-1 source-texture restoration. Software 1080×1920
+10-bit BT.709 SDR MP4 delivery also stabilizes and sharpens the reconstructed
+luma in a second pass, using the source as a motion reference.
 
 The returned `VideoSeedanceResult` extends `VideoInvisibleResult`
 with `profile` and `quality` (legacy `remove_video_seedance_experimental` and `VideoSeedanceExperimentalResult` remain available as compatibility aliases). Its PSNR and temporal residual
 measure the delivered native-size video. `visual_invisible_action` is
 `regenerated`; copied audio retains an `unverified` watermark status. There
 is no local CapCut detector or automatic external upload in this function.
-Positive-control/negative-output CapCut evidence for the fixed recipe is
-recorded in [the Seedance study](seedance-video-study.md). Fidelity loss can
-be visible and the measured outcome is not a per-file runtime verdict.
+The [Seedance study](seedance-video-study.md) records positive-control and
+negative-output CapCut evidence for specific archived outputs. Pixel
+regeneration can visibly change the video.
 
 The same recipe is integrated into the common pipeline:
 
