@@ -43,6 +43,30 @@ def _compose(w: int, h: int, bg: float | tuple[int, int, int] = 100.0):
     return wm, amap > 0.2
 
 
+def _ringed_mark(w: int, h: int, *, bg: float, ring: float, glyph: float):
+    """The wordmark over a flat ``bg`` with a 4-px ``ring`` (dark stroke or light glow).
+
+    Returns ``(image_uint8, ring_mask)`` with the ring mask in full-frame coordinates.
+    """
+    at = _alpha_template()
+    assert at is not None
+    gw, gh = int(_ALPHA_WIDTH_FRAC * w), int(_ALPHA_HEIGHT_FRAC * w)
+    margin = int(0.015 * w)
+    ax, ay = w - margin - gw, h - margin - gh
+    resized = cv2.resize(at, (gw, gh))
+    core = (resized > 0.15).astype(np.uint8)
+    dilated = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+    ring_mask = (dilated > 0) & (core == 0)
+    roi = np.full((gh, gw, 3), bg, np.float32)
+    roi[ring_mask] = ring
+    a3 = resized[:, :, None]
+    image = np.full((h, w, 3), bg, np.uint8)
+    image[ay : ay + gh, ax : ax + gw] = (a3 * glyph + (1.0 - a3) * roi).clip(0, 255).astype(np.uint8)
+    full = np.zeros((h, w), dtype=bool)
+    full[ay : ay + gh, ax : ax + gw] = ring_mask
+    return image, full
+
+
 def _lama_cached() -> bool:
     from remove_ai_watermarks import region_eraser
 
@@ -249,24 +273,7 @@ class TestFootprintMaskAndRemoval:
         """A dark border stroke around single-line Doubao glyphs is masked and filled,
         while un-outlined white glyphs keep the smaller halo footprint."""
         w = h = _ALPHA_NATIVE_WIDTH
-        bg = np.full((h, w, 3), 214.0, np.float32)
-        at = _alpha_template()
-        assert at is not None
-        gw, gh = int(_ALPHA_WIDTH_FRAC * w), int(_ALPHA_HEIGHT_FRAC * w)
-        margin = int(0.015 * w)
-        ax, ay = w - margin - gw, h - margin - gh
-        resized = cv2.resize(at, (gw, gh))
-        core = (resized > 0.15).astype(np.uint8)
-        dilated = cv2.dilate(core, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
-        stroke_ring = (dilated > 0) & (core == 0)
-
-        roi = bg[ay : ay + gh, ax : ax + gw].copy()
-        roi[stroke_ring] = 168.0
-        a3 = resized[:, :, None]
-        roi = a3 * 242.0 + (1.0 - a3) * roi
-        outlined = bg.copy()
-        outlined[ay : ay + gh, ax : ax + gw] = roi
-        outlined_u8 = outlined.clip(0, 255).astype(np.uint8)
+        outlined_u8, stroke_full = _ringed_mark(w, h, bg=214.0, ring=168.0, glyph=242.0)
 
         plain_u8, _ = _compose(w, h, bg=214.0)
         eng = DoubaoEngine()
@@ -275,8 +282,6 @@ class TestFootprintMaskAndRemoval:
         assert plain_mask is not None
         assert outlined_mask is not None
         assert np.count_nonzero(outlined_mask) > int(np.count_nonzero(plain_mask) * 1.2)
-        stroke_full = np.zeros((h, w), dtype=bool)
-        stroke_full[ay : ay + gh, ax : ax + gw] = stroke_ring
         assert float(np.mean(outlined_mask[stroke_full] > 0)) >= 0.85
 
         cleaned, region = registry.get_mark("doubao").remove(outlined_u8, backend="cv2")
@@ -284,6 +289,26 @@ class TestFootprintMaskAndRemoval:
         assert not eng.detect(cleaned).detected
         # Dark stroke residual must be lifted back near the 214 background level.
         assert float(np.median(cleaned[stroke_full])) >= 205.0
+
+    def test_footprint_expands_over_light_halo_on_dark_background(self):
+        """A light glow around white Doubao glyphs on a black corner is masked too.
+
+        A glow left outside the mask hands the fill bright edges to extend, so a
+        flat black corner comes back with a bright textured ghost of the label.
+        """
+        w = h = _ALPHA_NATIVE_WIDTH
+        haloed_u8, halo_full = _ringed_mark(w, h, bg=0.0, ring=120.0, glyph=230.0)
+
+        eng = DoubaoEngine()
+        mask = eng.footprint_mask(haloed_u8)
+        assert mask is not None
+        assert float(np.mean(mask[halo_full] > 0)) >= 0.97
+
+        cleaned, region = registry.get_mark("doubao").remove(haloed_u8, backend="cv2")
+        assert region is not None
+        ys, xs = np.nonzero(halo_full)
+        corner = cleaned[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+        assert float(np.percentile(corner, 99)) < 40.0
 
 
 def _textured_halo_mark(w: int = _ALPHA_NATIVE_WIDTH, h: int = _ALPHA_NATIVE_WIDTH):
