@@ -2532,6 +2532,10 @@ detector's solid template cannot see such outlines, so
 `tests/test_doubao_engine.py` measures them directly. Doubao tests for its dark
 border stroke around the compact 1-pixel footprint, then grows that footprint to
 the halo radius by dilation, so the margin cannot hide the stroke it looks for.
+It also tests the mirror case, a light glow on a dark corner, and grows that
+footprint by 0.15 of the glyph height, which leaves no glow pixel unmasked. Left
+outside the mask, the glow made LaMa, MI-GAN and cv2 paint a bright ghost of the
+label.
 Across the visible fixture gallery the halo changed only the Doubao, Kling, Samsung, and generic-label footprints; the
 Samsung example lost a faint ghost of its caption, and no output got worse.
 

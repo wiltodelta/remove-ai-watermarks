@@ -156,6 +156,13 @@ class _OutlinedDoubaoEngine(BottomRightBoxTextMarkEngine):
         return scan
 
 
+def _ring_darker(outer: NDArray[Any], ring: NDArray[Any]) -> bool:
+    """Whether ``ring``'s dark tail sits substantially below ``outer``'s."""
+    q10_out, q25_out = np.percentile(outer, (10, 25))
+    q10_ring, q25_ring = np.percentile(ring, (10, 25))
+    return q10_out - q10_ring >= 14.0 and q25_out - q25_ring >= 5.0
+
+
 def _alpha_template() -> NDArray[Any] | None:
     """The bundled Doubao alpha template (float [0,1]), or None."""
     return _text_mark_engine.load_alpha_template(_CONFIG.asset_name)
@@ -276,7 +283,11 @@ class DoubaoEngine(TextMarkVariantsMixin):
         # grow the aligned alpha mask across the dark stroke while leaving
         # un-outlined white marks at their size-relative halo footprint. The ring is
         # measured around the compact 1-px footprint so the halo margin cannot
-        # swallow the stroke being tested for.
+        # swallow the stroke being tested for. The mirror case, a light glow on a
+        # dark corner, is the same test on the inverted image; a glow fades out
+        # over about twice a stroke's width, so it grows by 0.15 of the glyph
+        # height instead of 0.075. Left outside the mask, the glow made every fill
+        # backend paint a bright ghost of the label on a flat black corner.
         h, w = image.shape[:2]
         pad = 16
         ry0 = max(0, loc.y + my0 - pad)
@@ -292,16 +303,16 @@ class DoubaoEngine(TextMarkVariantsMixin):
         ring_outer = (d_outer > 0) & (d_stroke == 0)
         if np.count_nonzero(ring_stroke) >= 32 and np.count_nonzero(ring_outer) >= 32:
             gray = cv2.cvtColor(image_io.to_bgr(image[ry0:ry1, rx0:rx1]), cv2.COLOR_BGR2GRAY).astype(np.float32)
-            q10_out, q25_out = np.percentile(gray[ring_outer], (10, 25))
-            q10_str, q25_str = np.percentile(gray[ring_stroke], (10, 25))
-            if float(q10_out - q10_str) >= 14.0 and float(q25_out - q25_str) >= 5.0:
+            dark_stroke = _ring_darker(gray[ring_outer], gray[ring_stroke])
+            light_halo = _ring_darker(255.0 - gray[ring_outer], 255.0 - gray[ring_stroke])
+            if dark_stroke or light_halo:
                 mh = my1 - my0 + 1
-                stroke_radius = max(_FOOTPRINT_DILATE + 1, round(0.075 * mh))
+                grow_radius = max(_FOOTPRINT_DILATE + 1, round((0.15 if light_halo else 0.075) * mh))
                 return engine._aligned_alpha_mask(
                     image,
                     det,
                     alpha,
                     alpha_floor=_FOOTPRINT_ALPHA_FLOOR,
-                    dilate=stroke_radius,
+                    dilate=grow_radius,
                 )
         return with_halo(base_mask)
