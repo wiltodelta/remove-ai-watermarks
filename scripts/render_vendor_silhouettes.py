@@ -89,6 +89,9 @@ MARKS = {
     # Jianying / 剪映, the China product in the CapCut family, stamps 剪映AI
     # bottom-right (the international CapCut pill sits top-left).
     "jianying_alpha.png": "剪映AI",
+    # Meta AI bottom-right ring of eight dots plus "Meta AI". Sentinel: drawn by
+    # draw_meta_ai(), not font-rendered alone.
+    "meta_ai_alpha.png": "Meta AI logo + Meta AI",
 }
 _REGISTERED = {f"{key}_alpha.png" for key in mark_keys()} & MARKS.keys()
 
@@ -495,6 +498,36 @@ def draw_genspark(width: int = 360) -> np.ndarray:
     return trim_glyphs(np.array(im))
 
 
+def draw_meta_ai(size: int = 120) -> np.ndarray:
+    """Meta AI ring of eight dots plus "Meta AI" in Avenir Next Regular, bottom-right.
+
+    The ring is one text-height square with dots of radius 0.11 on a 0.33 circle,
+    then a quarter-height gap before the wordmark. Drawn with PIL ellipses and a
+    system font, so the asset contains zero source-image pixels.
+    """
+    import math
+
+    font = ImageFont.truetype("/System/Library/Fonts/Avenir Next.ttc", size, index=0)
+    probe = ImageDraw.Draw(Image.new("L", (1, 1)))
+    tb = probe.textbbox((0, 0), "Meta AI", font=font)
+    pad = 8
+    text = Image.new("L", (tb[2] - tb[0] + 2 * pad, tb[3] - tb[1] + 2 * pad), 0)
+    ImageDraw.Draw(text).text((pad - tb[0], pad - tb[1]), "Meta AI", font=font, fill=255)
+    side = text.size[1]
+    logo = Image.new("L", (side, side), 0)
+    d = ImageDraw.Draw(logo)
+    c, ring, dot = side / 2, side * 0.33, side * 0.11
+    for k in range(8):
+        a = 2 * math.pi * k / 8
+        x, y = c + ring * math.cos(a), c + ring * math.sin(a)
+        d.ellipse((x - dot, y - dot, x + dot, y + dot), fill=255)
+    gap = int(side * 0.25)
+    im = Image.new("L", (side + gap + text.size[0], side), 0)
+    im.paste(logo, (0, 0))
+    im.paste(text, (side + gap, 0))
+    return trim_glyphs(np.array(im))
+
+
 _CUSTOM_RENDERERS = {
     "catlogo_alpha.png": draw_catlogo,
     "microsoft_alpha.png": draw_msbadge,
@@ -504,6 +537,7 @@ _CUSTOM_RENDERERS = {
     "jianying_alpha.png": draw_jianying,
     "wan_alpha.png": draw_wan,
     "genspark_alpha.png": draw_genspark,
+    "meta_ai_alpha.png": draw_meta_ai,
 }
 
 

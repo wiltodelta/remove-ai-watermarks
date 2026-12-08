@@ -17,7 +17,7 @@ The `visible` command registers these mark keys:
 | `wan` | Wan logo and `Wan` wordmark | Bottom right, hugging the corner | Provisional: one real Wan 2.7 Pro export. Requires NCC >= 0.55 and a match that ends within 0.015 of the short side from both edges. |
 | `kling` | `可灵AI 3.0`/`4.0` or `KlingAI 3.0`/`4.0` | Bottom right | Separate calibrated silhouettes cover the CJK and Latin 3.0/4.0 variants; a glyph-detail gate rejects plain UI boundaries. |
 | `yuanbao` | `元宝` over `AI生成` | Bottom right | Separate strict and provenance-corroborated templates cover the measured two-line rasterizations; both lines and the 2D glyph detail must match. |
-| `dola` | `Dola AI` | Bottom right | Text detector and detector-aligned wordmark footprint. |
+| `dola` | `Dola AI` | Bottom right | Text detector and detector-aligned wordmark footprint; Dola C2PA relaxes the gate from 0.50 to 0.48 for removal. |
 | `workbuddy` | `AI生成` and `WORKBUDDY>_` | Bottom right | Separate templates cover the single-line and stacked two-line layouts; corroborated by the registered Tencent WorkBuddy TC260 producer code. |
 | `samsung` | Italian, Korean, Russian, English, Spanish, or French Galaxy AI disclosure | Bottom left | Independently gated text layouts cover `Contenuti generati dall'AI`, `AI로 생성한 콘텐츠`, `Содержимое, сгенерированное ИИ`, `AI-generated content`, `Contenido generado por IA`, and `Contenu généré par l'IA`; the Italian, English, and Spanish layouts' lower gates require Samsung AI-edit metadata. |
 | `runninghub` | `RunningHub AI生成` | Top left | Strict visual and position gates. |
@@ -33,6 +33,9 @@ The `visible` command registers these mark keys:
 | `higgsfield` | `HIGGSFIELD AI` italic wordmark and slanted badge | Bottom right | Composite silhouette retaining the bright neon-lime `AI` badge with dark glyph cutout (0.706 NCC vs <= 0.416 across 1,498 corpus controls; strict threshold 0.54). |
 | `capcut` | `CapCut Ai` wordmark with sparkle dot | Top left | Contrast front end with top-left anchor and 2D glyph-detail gate (0.694 NCC vs <= 0.403 raw / 0.053 detail across 1,498 corpus controls; threshold 0.52). |
 | `jianying` | `剪映AI` wordmark | Bottom right | Contrast front end with bottom-right anchor and 2D glyph-detail gate (0.581-0.583 NCC vs <= 0.333 across 1,498 corpus controls; threshold 0.46). Corroborates the companion top-left `jimeng_pill`. |
+| `meta_ai` | Eight-dot ring and `Meta AI` wordmark | Bottom right | Font-rendered silhouette (12 corpus carriers at 0.558-0.729 NCC vs <= 0.465 on unlabeled controls and <= 0.35 on 71 Meta AI metadata files without the mark; threshold 0.52). Metadata does not relax it. |
+| `dreamina` | Rounded-box italic `AI` badge, plus the `Dreamina AI` wordmark when present | Top left (wordmark bottom right) | Still-image gate over the video badge detector, with the search sized by image width because the image badge scales with width (four carriers 0.507-0.590 vs <= 0.378 on 3,000 controls; threshold 0.48, 0.42 with Dreamina C2PA). The wordmark and its bird logo are filled only alongside an accepted badge. |
+| `tiktok_ai` | Grey translucent `AI-generated` pill | Bottom left | Still-image gate over the video pill detector. Two carriers scored 0.604-0.622 while a Samsung `AI-generated content` label scored 0.527, so pixels alone need 0.70 and TikTok C2PA relaxes the gate to 0.55. |
 
 `--mark auto` evaluates all registered marks and removes every selected match.
 Known marks are localized to a mask, then the selected fill backend reconstructs
@@ -464,10 +467,12 @@ Registered fingerprint algorithms remain metadata, outside the watermark hints.
 | Adobe Firefly | None registered | Optional TrustMark decoder and neural remover (`P`, `Q`, `C`); diffusion fallback when C2PA declares `com.adobe.trustmark.*` | C2PA |
 | Midjourney | None registered | No registered pixel decoder | EXIF, XMP, and IPTC signals |
 | Luma AI | None registered | No registered pixel decoder | PNG text generator tags (Uni-1) |
-| ByteDance generators | Doubao, Jimeng, Dola, and Seedance marks | Seedance reconstruction (`seedance` and CUDA `wan21-seedance`); no local pixel decoder | TC260 AIGC (Doubao, Jimeng, Volcano Engine), supported C2PA (Dreamina, Dola, Pippit, BytePlus), and exact app-export AIGC disclosures |
+| ByteDance generators | Doubao, Jimeng, Dola, Dreamina, and Seedance marks | Seedance reconstruction (`seedance` and CUDA `wan21-seedance`); no local pixel decoder | TC260 AIGC (Doubao, Jimeng, Volcano Engine), supported C2PA (Dreamina, Dola, Pippit, BytePlus), and exact app-export AIGC disclosures |
 | Tencent Yuanbao and WorkBuddy | Yuanbao and WorkBuddy image marks | No registered pixel decoder | TC260 AIGC (with raw-hex SM2 `SecurityData` on Yuanbao) |
 | Meitu, vivo, Xiaomi, and Agnes AI | Generic `AI生成` label on vivo and Xiaomi Gallery AI edits | No registered pixel decoder | TC260 AIGC producer attribution |
-| sync. labs, Pixelbin, and TikTok AI | None registered | No registered pixel decoder | C2PA attribution |
+| sync. labs and Pixelbin | None registered | No registered pixel decoder | C2PA attribution |
+| TikTok AI | `AI-generated` pill (`tiktok_ai`) on images and video | No registered pixel decoder | C2PA attribution |
+| Meta AI | `Meta AI` wordmark (`meta_ai`) | No registered pixel decoder | Embedded generator tag |
 | Qwen | Qwen mark | No registered pixel decoder | TC260 AIGC |
 | Kling AI | Kling AI image and video marks | No pixel-domain mark found on tested exports (`provider-original.mp4`, `Kling 3.0 Turbo`, `Kling O3 Standard` with AAC audio, `Kling Image v3`); `kling.ai/detection`'s `"Invisible watermark"` row reads the H.264 `kling-ai` SEI tag (`3/3` MP4 originals `Detected -> Not detected` after lossless `video metadata --remove`) | TC260 AIGC and the video SEI tag (verified `0/5` on `kling.ai/detection` after lossless metadata/SEI strip) |
 | Vidu (ShengShu) | Vidu video mark | No registered pixel decoder | TC260 AIGC in the MP4 `AIGC` key |

@@ -1635,6 +1635,7 @@ _C2PA_REPORT_KEYS: tuple[str, ...] = (
     "human_oversight",
     "c2pa_spec",
     "issuer",
+    "ai_issuer",
     "source_type",
     "actions",
     "synthid_watermark",
@@ -2961,8 +2962,11 @@ def platform_from_container_metadata(markers: dict[str, str]) -> str | None:
     """Map supported container/C2PA/TC260/audio marker text to its generating platform."""
     if not markers:
         return None
-    from remove_ai_watermarks._internal.c2pa import c2pa_vendor_platform, claim_generator_platform
+    from remove_ai_watermarks._internal.c2pa import c2pa_vendor_platform, claim_generator_platform, generating_issuer
     from remove_ai_watermarks._internal.constants import C2PA_SIGNER_PLATFORM_BY_ORG
+
+    if "ai_issuer" in markers:
+        markers = {**markers, "issuer": generating_issuer(markers)}
 
     for key in ("claim_generator", "ai_tool", "ai_disclosure"):
         if (val := markers.get(key, "")) and (platform := (claim_generator_platform(val) or c2pa_vendor_platform(val))):

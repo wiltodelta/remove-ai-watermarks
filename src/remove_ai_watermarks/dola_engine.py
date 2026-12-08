@@ -23,7 +23,10 @@ _CONFIG = TextMarkConfig(
     detect_frontend="tophat",
     scale_basis="width",
     ladder=(0.95, 1.0, 1.05, 1.20, 1.26),
-    provenance_ncc_factor=1.0,
+    # Dola C2PA confirms the vendor, so the gate relaxes to 0.48: two Dola exports
+    # with Dola C2PA scored 0.494 on a bright background, while 3,000 corpus
+    # controls peaked at 0.431 and the 49 corpus positives at p50 0.747.
+    provenance_ncc_factor=0.96,
     min_gw=24,
 )
 

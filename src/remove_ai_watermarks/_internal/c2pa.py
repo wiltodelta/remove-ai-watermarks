@@ -1227,6 +1227,7 @@ def inject_c2pa_chunk(target_path: Path, output_path: Path, c2pa_chunk: bytes) -
 C2PA_STRUCTURAL_MARKERS: frozenset[str] = frozenset(
     {
         "c2pa_manifest",
+        "ai_issuer",
         "claim_generator",
         "ai_tool",
         "ai_model",
@@ -1288,6 +1289,16 @@ def _claim_generator_asserts_ai(value: str) -> bool:
     if platform is not None and platform not in C2PA_NON_AI_SIGNER_LABELS:
         return True
     return _first_word_match(value, C2PA_AI_TOOLS) is not None
+
+
+def generating_issuer(markers: dict[str, str]) -> str:
+    """Return the signers that declared the AI step, else every signer in the chain.
+
+    ``ai_issuer`` is set only when a non-AI manifest (a Lightroom or Paint edit)
+    shares the chain with the one that generated the media, so a vendor check
+    reading it names the generator rather than the editor.
+    """
+    return markers.get("ai_issuer") or markers.get("issuer", "")
 
 
 def markers_claim_ai(markers: dict[str, str]) -> bool:
