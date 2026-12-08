@@ -924,10 +924,11 @@ unsupported containers fail their individual rows.
 Visible overlays must be removed separately, or disabled in the generator's
 official export, before calling the standalone pixel stage. The function does not locate
 or erase a visible `CapCut AI` label. Existing visible-removal APIs can precede
-it for their supported marks. `remove_video_all` runs the existing visible
-stage before the selected pixel stage. The CLI exposes the same choice through
-`--profile seedance`; all/batch mode also requires `--invisible`.
-`auto` remains the default.
+it for their supported marks. `remove_video_all` removes the supported compact
+`Ai` sparkle on portrait CapCut exports when the ByteDance C2PA credential
+verifies and the glyph recurs. With `include_invisible=True` and the default
+`invisible_profile="auto"`, this evidence also selects the Seedance family.
+The CLI mirrors this with `--invisible --profile auto`.
 
 On hosts with a hardware BF16-capable NVIDIA CUDA GPU (Ampere or newer; ROCm and
 emulated BF16 are excluded), or with explicit `device="mps"` on Apple Silicon

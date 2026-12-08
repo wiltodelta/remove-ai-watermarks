@@ -32,7 +32,7 @@ from collections import deque
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
-from functools import cache, lru_cache
+from functools import cache, lru_cache, partial
 from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -173,6 +173,9 @@ _HAILUO_RELATIVE_HEIGHTS = tuple(value / 1000 for value in range(28, 56, 3))
 _KLING_RELATIVE_HEIGHTS = tuple(value / 1000 for value in range(24, 49, 3))
 _VIDU_RELATIVE_HEIGHTS = tuple(value / 1000 for value in range(34, 61, 3))
 _HDR_TRANSFERS = frozenset({"smpte2084", "arib-std-b67"})
+
+
+VisibleMaskStyle = Literal["box", "veo", "jimeng_pill"]
 
 
 @dataclass(frozen=True)
@@ -1266,17 +1269,69 @@ def detect_jimeng_frame(
     )
 
 
+# Compact CapCut portrait exports use only the Ai suffix of the full wordmark.
+# Express the layout in short-side-720 coordinates so the footprint is stable
+# across frames even where the strongest response shifts a pixel against texture.
+_COMPACT_CAPCUT_TILE = 64
+_COMPACT_CAPCUT_REGION: Region = (16, 18, 31, 31)
+_COMPACT_CAPCUT_MIN_CORRELATION = 0.20
+
+
+def _high_pass_capcut_tile(tile: NDArray[Any]) -> NDArray[Any]:
+    return tile - cv2.GaussianBlur(tile, (0, 0), 2)
+
+
+@cache
+def _compact_capcut_templates() -> tuple[NDArray[Any], NDArray[Any]]:
+    suffix = _asset_template("capcut_alpha.png")[:, 250:]
+    glyph = cv2.resize(suffix, (25, 25), interpolation=cv2.INTER_AREA)
+    padded = np.pad(glyph, 3)
+    feature = _high_pass_capcut_tile(padded.astype(np.float32))
+    mask = cv2.dilate(
+        np.where(padded >= 24, 255, 0).astype(np.uint8),
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
+    )
+    return feature, mask
+
+
+def _detect_compact_capcut_pill(gray: NDArray[Any], frame_index: int) -> FrameLocalization | None:
+    height, width = gray.shape
+    if not 256 <= width < height:
+        return None
+    scale = width / 720
+    edge = round(_COMPACT_CAPCUT_TILE * scale)
+    tile = cv2.resize(
+        gray[:edge, :edge],
+        (_COMPACT_CAPCUT_TILE, _COMPACT_CAPCUT_TILE),
+        interpolation=cv2.INTER_AREA if scale > 1 else cv2.INTER_LINEAR,
+    ).astype(np.float32)
+    feature, _ = _compact_capcut_templates()
+    response = cv2.matchTemplate(_high_pass_capcut_tile(tile), feature, cv2.TM_CCOEFF_NORMED)
+    x, y, _, _ = _COMPACT_CAPCUT_REGION
+    score = float(response[y - 1 : y + 2, x - 1 : x + 2].max())
+    if score < _COMPACT_CAPCUT_MIN_CORRELATION:
+        return None
+    region = _restore_region(_COMPACT_CAPCUT_REGION, scale=1 / scale, frame_width=width, frame_height=height)
+    # Use the existing pill voting scale. A marginal compact match is weak
+    # evidence and needs both the anchored run and a stronger matching frame.
+    confidence = min(1.0, score - _COMPACT_CAPCUT_MIN_CORRELATION + _JIMENG_PILL_WEAK_CONFIDENCE)
+    return FrameLocalization(frame_index, confidence, region)
+
+
 def detect_jimeng_pill_frame(
     image_bgr: NDArray[Any],
     *,
     frame_index: int = 0,
     prepared: _PreparedFrame | None = None,
+    compact_capcut: bool = False,
 ) -> FrameLocalization:
     """Locate ByteDance Jimeng's top-left AI生成 rounded pill."""
     if image_bgr.size == 0:
         return FrameLocalization(frame_index, 0.0, None)
     frame_height, frame_width = image_bgr.shape[:2]
     prep = prepared or _prepare_frame(image_bgr)
+    if compact_capcut and (compact := _detect_compact_capcut_pill(prep.gray, frame_index)) is not None:
+        return compact
     gray, scale = prep.normalized_gray, prep.normalized_scale
     nh, nw = gray.shape[:2]
     roi = gray[: max(20, round(nh * 0.16)), : max(36, round(nw * 0.36))]
@@ -2223,7 +2278,7 @@ class VisibleMarkPolicy:
     min_stable_frames: int
     cover_after_confirmation: bool
     padding_fraction: float
-    mask_style: Literal["box", "veo"]
+    mask_style: VisibleMaskStyle
     anchor_iou: float | None = None
     accepts_provenance: bool = True
     # Weak floor to use when provenance confirms the vendor. None = the mark has no
@@ -2363,7 +2418,7 @@ VISIBLE_MARK_POLICIES: dict[str, VisibleMarkPolicy] = {
         cover_after_confirmation=True,
         anchor_iou=0.80,
         padding_fraction=0.24,
-        mask_style="box",
+        mask_style="jimeng_pill",
     ),
     "qwen": VisibleMarkPolicy(
         weak_floor=_QWEN_WEAK_CONFIDENCE,
@@ -2839,6 +2894,7 @@ def scan_video_marks(
     *,
     collect_timestamps: bool = True,
     frame_stride: int = 1,
+    compact_capcut: bool = False,
 ) -> dict[str, VideoScan]:
     """Decode once and collect candidates for every requested provider mark.
 
@@ -2850,7 +2906,7 @@ def scan_video_marks(
         "veo": detect_veo_frame,
         "dreamina": detect_dreamina_frame,
         "jimeng": detect_jimeng_frame,
-        "jimeng_pill": detect_jimeng_pill_frame,
+        "jimeng_pill": partial(detect_jimeng_pill_frame, compact_capcut=compact_capcut),
         "seedance": detect_seedance_frame,
         "doubao": detect_doubao_frame,
         "dola": detect_dola_frame,
@@ -2888,12 +2944,16 @@ def _mask_for_region(
     region: Region,
     *,
     padding_fraction: float,
-    mask_style: Literal["box", "veo"],
+    mask_style: VisibleMaskStyle,
 ) -> NDArray[Any]:
     height, width = frame_bgr.shape[:2]
     x, y, region_width, region_height = region
-    if mask_style == "veo" and 0.80 <= region_width / region_height <= 1.25:
-        mask = np.zeros((height, width), dtype=np.uint8)
+    glyph_mask = None
+    # The compact CapCut glyph is much narrower than the legacy Jimeng pill.
+    if mask_style == "jimeng_pill" and region_width <= min(height, width) * 0.05:
+        _, compact_mask = _compact_capcut_templates()
+        glyph_mask = cv2.resize(compact_mask, (region_width, region_height), interpolation=cv2.INTER_NEAREST)
+    elif mask_style == "veo" and 0.80 <= region_width / region_height <= 1.25:
         diamond_base, _ = _veo_templates()
         diamond = cv2.resize(
             diamond_base,
@@ -2903,13 +2963,15 @@ def _mask_for_region(
         diamond = np.where(diamond >= 24, 255, 0).astype(np.uint8)
         dilation = max(2, round(region_height * 0.08))
         kernel_size = dilation * 2 + 1
-        diamond = cv2.dilate(
+        glyph_mask = cv2.dilate(
             diamond,
             cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (kernel_size, kernel_size)),
         )
+    if glyph_mask is not None:
+        mask = np.zeros((height, width), dtype=np.uint8)
         x1 = min(width, x + region_width)
         y1 = min(height, y + region_height)
-        mask[y:y1, x:x1] = diamond[: y1 - y, : x1 - x]
+        mask[y:y1, x:x1] = glyph_mask[: y1 - y, : x1 - x]
         return mask
 
     # A glyph-shaped mask leaves a thin translucent rim outside the approximate
@@ -3004,9 +3066,9 @@ def _masks_for_regions(
     frame_regions: tuple[Region | None, ...],
     *,
     padding_fraction: float,
-    mask_style: Literal["box", "veo"],
+    mask_style: VisibleMaskStyle,
     slot_padding_fractions: Sequence[float] | None = None,
-    slot_mask_styles: Sequence[Literal["box", "veo"]] | None = None,
+    slot_mask_styles: Sequence[VisibleMaskStyle] | None = None,
     dilate_px: int | None = None,
 ) -> NDArray[Any] | None:
     present = [reg for reg in frame_regions if reg is not None]
@@ -3026,7 +3088,7 @@ def _masks_for_regions(
             if slot_padding_fractions is not None and slot_idx < len(slot_padding_fractions)
             else padding_fraction
         )
-        style: Literal["box", "veo"] = (
+        style: VisibleMaskStyle = (
             slot_mask_styles[slot_idx]
             if slot_mask_styles is not None and slot_idx < len(slot_mask_styles)
             else mask_style
@@ -3158,9 +3220,9 @@ def iter_clean_video_frames(
     *,
     backend: Backend,
     padding_fraction: float = 0.28,
-    mask_style: Literal["box", "veo"] = "box",
+    mask_style: VisibleMaskStyle = "box",
     slot_padding_fractions: Sequence[float] | None = None,
-    slot_mask_styles: Sequence[Literal["box", "veo"]] | None = None,
+    slot_mask_styles: Sequence[VisibleMaskStyle] | None = None,
     temporal_consistency: bool = True,
     dilate_px: int | None = None,
     allow_unmasked_donors: bool = True,
@@ -3484,9 +3546,9 @@ def _try_selective_gop_clean_encode(
     backend: Backend,
     strip_metadata: bool,
     padding_fraction: float,
-    mask_style: Literal["box", "veo"],
+    mask_style: VisibleMaskStyle,
     slot_padding_fractions: Sequence[float] | None,
-    slot_mask_styles: Sequence[Literal["box", "veo"]] | None,
+    slot_mask_styles: Sequence[VisibleMaskStyle] | None,
     temporal_consistency: bool,
     dilate_px: int | None,
     allow_unmasked_donors: bool,
@@ -3723,9 +3785,9 @@ def encode_clean_video(
     backend: Backend,
     strip_metadata: bool,
     padding_fraction: float = 0.28,
-    mask_style: Literal["box", "veo"] = "box",
+    mask_style: VisibleMaskStyle = "box",
     slot_padding_fractions: Sequence[float] | None = None,
-    slot_mask_styles: Sequence[Literal["box", "veo"]] | None = None,
+    slot_mask_styles: Sequence[VisibleMaskStyle] | None = None,
     temporal_consistency: bool = True,
     dilate_px: int | None = None,
     allow_unmasked_donors: bool = True,

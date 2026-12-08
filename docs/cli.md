@@ -446,7 +446,10 @@ remove-ai-watermarks video batch ./videos --invisible --profile seedance
 ```
 
 The complete pipeline runs supported visible-mark removal before this pixel
-stage. Unsupported visible overlays still require separate preparation.
+stage. For portrait exports with verified CapCut C2PA and the recurring
+standalone `Ai` sparkle, `--invisible --profile auto` removes the visible glyph
+and selects the Seedance family. Unsupported visible overlays still require
+separate preparation.
 `--profile seedance` requires `--invisible` in all/batch mode.
 The batch keeps one VAE runtime across files and reports unsupported containers
 as per-file failures.

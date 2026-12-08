@@ -2510,6 +2510,64 @@ class TestVeoTemporalArbiter:
 
 
 class TestByteDanceTemporalArbiter:
+    def test_compact_capcut_pill_requires_verified_provenance_and_recurring_pixels(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from remove_ai_watermarks import video_visible
+        from remove_ai_watermarks.video import (
+            _scan_or_probe_video_marks,
+            _visible_removal_plan,
+            video_invisible_target_cohort,
+        )
+
+        asset = Path(video_visible.__file__).parent / "assets" / "capcut_alpha.png"
+        suffix = cv2.imread(str(asset), cv2.IMREAD_GRAYSCALE)[:, 250:]
+        opacity = cv2.resize(suffix, (25, 25), interpolation=cv2.INTER_AREA).astype(np.float32) / 255 * 0.25
+        background = np.full((1280, 720, 3), (128, 105, 92), dtype=np.uint8)
+        cv2.line(background, (4, 6), (49, 56), (168, 140, 117), 2)
+        marked = background.copy()
+        patch = marked[21:46, 19:44]
+        patch[:] = np.rint(patch * (1 - opacity[..., None]) + 255 * opacity[..., None]).astype(np.uint8)
+        valid = {
+            "issuer": "ByteDance",
+            "claim_generator": "CapCut/8.4.0",
+            "c2pa_integrity": "valid",
+            "c2pa_signature": "valid",
+        }
+        source = tmp_path / "portrait.mp4"
+        assert video_invisible_target_cohort(valid) is None
+        assert video_invisible_target_cohort(valid, "jimeng_pill") == "seedance"
+
+        def fake_decode(_source, detectors, **_kwargs):
+            prepared = video_visible._prepare_frame(frame)
+            hits = tuple(detectors["jimeng_pill"](frame, frame_index=i, prepared=prepared) for i in range(12))
+            return {"jimeng_pill": video_visible.VideoScan(720, 1280, 24, hits)}
+
+        monkeypatch.setattr(video_visible, "_scan_video_detectors", fake_decode)
+        frame = marked
+        for metadata, expected in (
+            (valid, True),
+            ({}, False),
+            ({**valid, "c2pa_signature": "invalid"}, False),
+            ({**valid, "claim_generator": "Dreamina/8.4.0"}, False),
+        ):
+            _, scan = _scan_or_probe_video_marks(source, ("jimeng_pill",), markers=metadata)
+            regions, padding, style = _visible_removal_plan("jimeng_pill", scan, metadata)
+            if expected:
+                assert regions == [(16, 18, 31, 31)] * 12
+                mask = video_visible._mask_for_region(
+                    frame, (16, 18, 31, 31), padding_fraction=padding, mask_style=style
+                )
+                assert np.all(mask[np.any(marked != background, axis=2)] == 255)
+                assert np.count_nonzero(mask) < 31 * 31 // 2
+            else:
+                assert all(region is None for region in regions)
+
+        frame = background
+        _, scan = _scan_or_probe_video_marks(source, ("jimeng_pill",), markers=valid)
+        regions, _, _ = _visible_removal_plan("jimeng_pill", scan, valid)
+        assert all(region is None for region in regions)
+
     _SEEDANCE_BOX = (1110, 610, 90, 66)
     _DOLA_BOX = (1160, 680, 96, 22)
 

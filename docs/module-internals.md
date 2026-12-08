@@ -1037,6 +1037,16 @@ corpus), and `_JIMENG_PILL_WEAK_CONFIDENCE` / `_JIMENG_PILL_STRONG_CONFIDENCE`
 (`0.275` / `0.295`, vs `0.2704` max negative) keep `jimeng_pill` co-detected
 alongside `jimeng` after `yuv420p` chroma subsampling.
 
+CapCut portrait exports can render a standalone translucent `Ai` sparkle in
+the same corner. `detect_jimeng_pill_frame` tries the compact suffix of the
+existing CapCut template when a verified ByteDance C2PA claim names CapCut.
+It matches a high-pass tile at the short-side-relative anchor and uses the
+existing recurring-frame policy before selecting the region. The small variant
+uses a dilated glyph mask, while the wider Jimeng pill keeps its rectangle.
+A verified CapCut claim with a recurring pill also selects the existing
+Seedance pixel profile when the invisible stage is enabled, including exports
+whose credential omits the AI source type.
+
 TC260 producer identities live in
 [`_internal/tc260_producers.py`](../src/remove_ai_watermarks/_internal/tc260_producers.py).
 Each `TC260_PRODUCERS` row records measured bare names/USCCs, the normalized
