@@ -78,7 +78,7 @@ TC260_PRODUCERS = (
     Tc260Producer("baidu", ("91110000802100433B",), "Baidu", "baidu", "baidu", video_platform="Baidu"),
     Tc260Producer("liblib", ("91110105MACJ6K1C8A",), "LiblibAI", "liblib"),
     Tc260Producer("meitu", ("913502007378955153",), "Meitu", image_platform="Meitu"),
-    Tc260Producer("vivo", ("91441900557262083U",), "vivo", image_platform="vivo"),
+    Tc260Producer("vivo", ("91441900557262083U",), "vivo", "vivo_ai", image_platform="vivo"),
     Tc260Producer("xiaomi", ("91110108596084056A",), "Xiaomi", image_platform="Xiaomi"),
     # Apple Technology Development (Shanghai) Co., Ltd. (USCC 91310115MAEA70M85H),
     # measured on China-region Apple Photos Clean Up exports alongside Apple's XMP Credit.

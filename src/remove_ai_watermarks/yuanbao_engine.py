@@ -139,6 +139,28 @@ class YuanbaoEngine(TextMarkVariantsMixin, BottomRightAnchoredEngine):
                     max_saturation=255,
                 )
             ),
+            # The rare one-line variant: a bold, slightly slanted "AI生成" alone, about
+            # 0.15 of the short side (font-rendered from Hiragino Sans GB W6). Its corpus
+            # carrier scores 0.69 and 3,000 controls stay at or below 0.43, but the bare
+            # glyphs also end other vendors' labels, so pixels alone never attribute it:
+            # the strict gate is unreachable and only Yuanbao metadata opens it, at 0.55.
+            BottomRightBoxTextMarkEngine(
+                replace(
+                    _CONFIG,
+                    name="Tencent Yuanbao (one-line)",
+                    asset_name="yuanbao_line_alpha.png",
+                    width_frac=0.35,
+                    height_frac=0.10,
+                    scale_basis="short",
+                    alpha_width_frac=0.15,
+                    alpha_height_frac=0.15 * 99 / 332,
+                    ladder=(0.96, 1.0, 1.04),
+                    detect_frontend="tophat",
+                    detect_ncc_threshold=1.0,
+                    provenance_ncc_factor=0.55,
+                    max_saturation=255,
+                )
+            ),
         )
 
     def _two_line_glyph_ok(self, patch: NDArray[Any] | None) -> tuple[bool, float, float]:

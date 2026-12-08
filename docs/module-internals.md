@@ -2445,6 +2445,7 @@ be represented by the shared base:
 - [`capcut_engine.py`](../src/remove_ai_watermarks/capcut_engine.py)
 - [`jianying_engine.py`](../src/remove_ai_watermarks/jianying_engine.py)
 - [`meta_ai_engine.py`](../src/remove_ai_watermarks/meta_ai_engine.py)
+- [`vivo_ai_engine.py`](../src/remove_ai_watermarks/vivo_ai_engine.py)
 
 [`_frame_mark_engine.py`](../src/remove_ai_watermarks/_frame_mark_engine.py)
 adapts a video per-frame detector to the same interface for a still image: it
@@ -2453,6 +2454,15 @@ fills the detector's region. [`dreamina_engine.py`](../src/remove_ai_watermarks/
 and [`tiktok_ai_engine.py`](../src/remove_ai_watermarks/tiktok_ai_engine.py)
 use it; both are ByteDance products outside `_PILL_COMPANION_PRODUCTS`, so they
 join `_pill_suppressors()`.
+
+Variants of one mark may share a template asset but locate different boxes (the
+Samsung English label has a width-sized stroke-gradient pass and a short-side
+top-hat pass). `TextMarkDetection.template_name` carries the producing config's
+`name`, and `TextMarkVariantsMixin.variant_engine` matches on asset and name, so
+the mask is built in the box the match was measured in. An engine that runs an
+internal alternate pass under its own config (Doubao's gray-on-light and tinted
+passes) sets `TextMarkScan.producer` so the name survives into the detection;
+Doubao widens the aligned-alpha mask for those two passes.
 
 Qwen is the one image registry row that currently covers two layout families.
 The shared text engine handles `千问AI生成`; `QwenEngine` also scans a square

@@ -11,15 +11,15 @@ The `visible` command registers these mark keys:
 | Key | Mark | Expected area | Important limit |
 | --- | --- | --- | --- |
 | `gemini` | Google Gemini visible watermark (sparkle) | Usually bottom right | Detection includes a false positive gate. |
-| `doubao` | `豆包AI生成` | Bottom right | Covers filled and outlined text layouts; the weak outlined layout requires matching Doubao provenance. |
+| `doubao` | `豆包AI生成` | Bottom right | Covers filled and outlined text layouts; the weak outlined layout requires matching Doubao provenance. A polarity-independent pass adds gray-on-white labels at the strict gate only (corpus labels 0.47-0.58 vs <= 0.36 elsewhere), and the tinted pass filters at 160 levels of channel spread. |
 | `jimeng` | `★ 即梦AI` | Bottom right | Vendor specific text detector. |
-| `qwen` | `千问AI生成` or the three-lobe Qwen symbol | Bottom right | Separate strict templates cover the text and Qwen Create symbol variants. |
+| `qwen` | `千问AI生成`, `千问AI平台生成`, or the three-lobe Qwen symbol | Bottom right | Separate strict templates cover the text and Qwen Create symbol variants; the font-rendered dark `千问AI平台生成` label scores 0.68 against <= 0.33 on 3,000 corpus controls (threshold 0.50). |
 | `wan` | Wan logo and `Wan` wordmark | Bottom right, hugging the corner | Provisional: one real Wan 2.7 Pro export. Requires NCC >= 0.55 and a match that ends within 0.015 of the short side from both edges. |
 | `kling` | `可灵AI 3.0`/`4.0` or `KlingAI 3.0`/`4.0` | Bottom right | Separate calibrated silhouettes cover the CJK and Latin 3.0/4.0 variants; a glyph-detail gate rejects plain UI boundaries. |
-| `yuanbao` | `元宝` over `AI生成` | Bottom right | Separate strict and provenance-corroborated templates cover the measured two-line rasterizations; both lines and the 2D glyph detail must match. |
+| `yuanbao` | `元宝` over `AI生成`, or a slanted one-line `AI生成` | Bottom right | Separate strict and provenance-corroborated templates cover the measured two-line rasterizations; both lines and the 2D glyph detail must match. The one-line label is removed only with Yuanbao metadata (0.55), because bare `AI生成` also ends other vendors' labels. |
 | `dola` | `Dola AI` | Bottom right | Text detector and detector-aligned wordmark footprint; Dola C2PA relaxes the gate from 0.50 to 0.48 for removal. |
 | `workbuddy` | `AI生成` and `WORKBUDDY>_` | Bottom right | Separate templates cover the single-line and stacked two-line layouts; corroborated by the registered Tencent WorkBuddy TC260 producer code. |
-| `samsung` | Italian, Korean, Russian, English, Spanish, or French Galaxy AI disclosure | Bottom left | Independently gated text layouts cover `Contenuti generati dall'AI`, `AI로 생성한 콘텐츠`, `Содержимое, сгенерированное ИИ`, `AI-generated content`, `Contenido generado por IA`, and `Contenu généré par l'IA`; the Italian, English, and Spanish layouts' lower gates require Samsung AI-edit metadata. |
+| `samsung` | Italian, Korean, Russian, English, Spanish, French, or Japanese Galaxy AI disclosure | Bottom left | Independently gated text layouts cover `Contenuti generati dall'AI`, `AI로 생성한 콘텐츠`, `Содержимое, сгенерированное ИИ`, `AI-generated content`, `Contenido generado por IA`, `Contenu généré par l'IA`, and `AIで生成されたコンテンツ`; the Italian, English, and Spanish layouts' lower gates require Samsung AI-edit metadata. Short-side top-hat passes add the Russian and English labels on wide or textured frames (gates 0.55 and 0.52) and the font-rendered Japanese label (0.48). |
 | `runninghub` | `RunningHub AI生成` | Top left | Strict visual and position gates. |
 | `baidu` | `百度 AI生成` | Bottom right | Detector and extended removal footprint. |
 | `liblib` | `LiblibAI` | Bottom center | Historical wordmark variant; includes a minimum image size gate. |
@@ -28,7 +28,7 @@ The `visible` command registers these mark keys:
 | `jimeng_pill` | `AI生成` pill | Top left | A verified label layout can bypass the flat-background guard only with Jimeng provenance; the weak outline detector is corroborated by a strict `jimeng` or `jianying` wordmark or by Jimeng metadata with a flat background. |
 | `generic_ai_label` | Bare `AI生成` text, no vendor wordmark | Bottom right | Brand-less TC260 compliance-stamp fallback (vivo and Xiaomi Gallery AI-edit output confirmed; see [module-internals.md](module-internals.md#generic-bare-ai生成-label)). Font-rendered synthetic asset; **calibrated on a synthetic corpus only**, not a real captured generator screenshot -- treat as weaker evidence than the vendor-tuned detectors above. |
 | `openart` | `OpenArt` wordmark (bowtie/infinity icon + brand name) | Frame center, not a corner | Confirmed from one customer-reported production case; no known metadata signal, so the visible mark is the only attribution route. **UNCALIBRATED**: procedurally reconstructed asset, no captured corpus -- see [module-internals.md](module-internals.md#openart-wordmark). |
-| `genspark` | Genspark sparkle badge and `Genspark` wordmark | Frame center, not a corner | Provisional: synthetic silhouette measured against a confirmed portrait export (0.836 NCC vs <= 0.550 across 98 non-Genspark controls; threshold 0.65). No known metadata signal. |
+| `genspark` | Genspark sparkle badge and `Genspark` wordmark | Frame center, or a small copy bottom right | Provisional: synthetic silhouette measured against a confirmed portrait export (0.836 NCC vs <= 0.550 across 98 non-Genspark controls; threshold 0.65). No known metadata signal. The bottom-right copy is matched at 0.095 of the short side with a corner anchor (0.87 on its carrier vs <= 0.68 on 3,000 controls; threshold 0.75). |
 | `mindvideo` | MindVideo AI play emblem and `MindVideo AI` wordmark | Top right | Contrast front end with top-right anchor and 2D glyph-detail gate (0.614-0.617 NCC vs <= 0.447 raw / 0.059 detail across 1,498 corpus controls; threshold 0.52). |
 | `higgsfield` | `HIGGSFIELD AI` italic wordmark and slanted badge | Bottom right | Composite silhouette retaining the bright neon-lime `AI` badge with dark glyph cutout (0.706 NCC vs <= 0.416 across 1,498 corpus controls; strict threshold 0.54). |
 | `capcut` | `CapCut Ai` wordmark with sparkle dot | Top left | Contrast front end with top-left anchor and 2D glyph-detail gate (0.694 NCC vs <= 0.403 raw / 0.053 detail across 1,498 corpus controls; threshold 0.52). |
@@ -36,6 +36,7 @@ The `visible` command registers these mark keys:
 | `meta_ai` | Eight-dot ring and `Meta AI` wordmark | Bottom right | Font-rendered silhouette (12 corpus carriers at 0.558-0.729 NCC vs <= 0.465 on unlabeled controls and <= 0.35 on 71 Meta AI metadata files without the mark; threshold 0.52). Metadata does not relax it. |
 | `dreamina` | Rounded-box italic `AI` badge, plus the `Dreamina AI` wordmark when present | Top left (wordmark bottom right) | Still-image gate over the video badge detector, with the search sized by image width because the image badge scales with width (four carriers 0.507-0.590 vs <= 0.378 on 3,000 controls; threshold 0.48, 0.42 with Dreamina C2PA). The wordmark and its bird logo are filled only alongside an accepted badge. |
 | `tiktok_ai` | Grey translucent `AI-generated` pill | Bottom left | Still-image gate over the video pill detector. Two carriers scored 0.604-0.622 while a Samsung `AI-generated content` label scored 0.527, so pixels alone need 0.70 and TikTok C2PA relaxes the gate to 0.55. |
+| `vivo_ai` | Three sparkles and `AI` | Top right | Drawn silhouette on the polarity-independent front-end: four corpus badges scored 0.66-0.86 vs <= 0.43 on 3,000 controls (threshold 0.55); vivo metadata relaxes it to 0.45 for removal. |
 
 `--mark auto` evaluates all registered marks and removes every selected match.
 Known marks are localized to a mask, then the selected fill backend reconstructs
@@ -469,7 +470,7 @@ Registered fingerprint algorithms remain metadata, outside the watermark hints.
 | Luma AI | None registered | No registered pixel decoder | PNG text generator tags (Uni-1) |
 | ByteDance generators | Doubao, Jimeng, Dola, Dreamina, and Seedance marks | Seedance reconstruction (`seedance` and CUDA `wan21-seedance`); no local pixel decoder | TC260 AIGC (Doubao, Jimeng, Volcano Engine), supported C2PA (Dreamina, Dola, Pippit, BytePlus), and exact app-export AIGC disclosures |
 | Tencent Yuanbao and WorkBuddy | Yuanbao and WorkBuddy image marks | No registered pixel decoder | TC260 AIGC (with raw-hex SM2 `SecurityData` on Yuanbao) |
-| Meitu, vivo, Xiaomi, and Agnes AI | Generic `AI生成` label on vivo and Xiaomi Gallery AI edits | No registered pixel decoder | TC260 AIGC producer attribution |
+| Meitu, vivo, Xiaomi, and Agnes AI | Generic `AI生成` label on vivo and Xiaomi Gallery AI edits; vivo's top-right sparkle `AI` badge (`vivo_ai`) | No registered pixel decoder | TC260 AIGC producer attribution |
 | sync. labs and Pixelbin | None registered | No registered pixel decoder | C2PA attribution |
 | TikTok AI | `AI-generated` pill (`tiktok_ai`) on images and video | No registered pixel decoder | C2PA attribution |
 | Meta AI | `Meta AI` wordmark (`meta_ai`) | No registered pixel decoder | Embedded generator tag |
@@ -484,7 +485,7 @@ Registered fingerprint algorithms remain metadata, outside the watermark hints.
 | LiblibAI | LiblibAI wordmark and compact pill | No registered pixel decoder | TC260 AIGC |
 | RunningHub | RunningHub mark | No registered pixel decoder | TC260 AIGC |
 | Honor YOYO AI editing | No registered AI mark; forum account overlay is separate | No registered pixel decoder | EXIF UserComment TC260 AIGC with nested RSA/content signature, reported unsupported |
-| Samsung Galaxy AI | Six locale-specific bottom-left marks (`it`, `ko`, `ru`, `en`, `es`, `fr`) | No registered pixel decoder | C2PA and Samsung markers |
+| Samsung Galaxy AI | Seven locale-specific bottom-left marks (`it`, `ko`, `ru`, `en`, `es`, `fr`, `ja`) | No registered pixel decoder | C2PA and Samsung markers |
 | MindVideo AI, Higgsfield AI, CapCut AI, and Jianying AI | Corner-anchored visible wordmarks/badges (`mindvideo`, `higgsfield`, `capcut`, `jianying`) | No registered pixel decoder | TC260 or C2PA where present (`jianying` corroborates `jimeng_pill`) |
 | Google Photos AI edits | None | SynthID provenance inference: 4/4 earlier edits positive (2026-09-25); large eraser and restyle positive, two small edits indeterminate (2026-10-01 UTC). No SynthID action in the manifest | C2PA signed "Google Photos" with a `compositeWithTrainedAlgorithmicMedia` action, plus XMP `photoshop:Credit` `Edited with Google AI` |
 | Apple Image Playground and Photos Clean Up | None | No registered pixel decoder; SynthID announced by Apple for a later update | XMP `photoshop:Credit` (`Apple Image Playground`, `Apple Photos Generative Edit: Clean Up`) with or without IPTC `digitalSourceType`; no C2PA on measured 2026-09 output |

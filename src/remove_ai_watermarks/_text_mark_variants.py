@@ -40,8 +40,11 @@ class TextMarkVariantsMixin(TextMarkEngine):
         return self.detect_both(image)[int(provenance)]
 
     def variant_engine(self, detection: TextMarkDetection) -> TextMarkEngine:
-        for engine in self._variants:
-            if engine.config.asset_name == detection.template_asset:
+        for engine in (*self._variants, self):
+            if engine.config.asset_name == detection.template_asset and detection.template_name in (
+                None,
+                engine.config.name,
+            ):
                 return engine
         return self
 
@@ -199,6 +202,7 @@ def _box_footprint(
     pad_left_height: float,
     pad_right_height: float,
     pad_y: int = 0,
+    pad_y_height: float = 0.0,
     default_dilate: int = 2,
 ) -> NDArray[Any] | None:
     """Mask the full winning text rectangle for outlined or stacked layouts."""
@@ -219,6 +223,7 @@ def _box_footprint(
     x0, y0, x1, y1 = det.match_box
     extra_left = round((y1 - y0 + 1) * pad_left_height)
     extra_right = round((y1 - y0 + 1) * pad_right_height)
+    pad_y += round((y1 - y0 + 1) * pad_y_height)
     pad = default_dilate if dilate is None else max(0, dilate)
     return region_eraser.boxes_to_mask(
         image.shape[:2],
@@ -242,6 +247,8 @@ class BoxTextMarkEngine(GlyphTextMarkEngine):
     _BOX_PAD_LEFT_HEIGHT = 0.0
     _BOX_PAD_RIGHT_HEIGHT = 0.0
     _BOX_PAD_Y = 0
+    # Vertical pad as a fraction of the matched height, added to ``_BOX_PAD_Y``.
+    _BOX_PAD_Y_HEIGHT = 0.0
     _BOX_DEFAULT_DILATE = 2
 
     def footprint_mask(
@@ -261,6 +268,7 @@ class BoxTextMarkEngine(GlyphTextMarkEngine):
             pad_left_height=self._BOX_PAD_LEFT_HEIGHT,
             pad_right_height=self._BOX_PAD_RIGHT_HEIGHT,
             pad_y=self._BOX_PAD_Y,
+            pad_y_height=self._BOX_PAD_Y_HEIGHT,
             default_dilate=self._BOX_DEFAULT_DILATE,
         )
 

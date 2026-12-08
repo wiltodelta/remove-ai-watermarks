@@ -22,11 +22,11 @@ remove-ai-watermarks visible image.png --keep-metadata -o clean.png
 
 Image mark keys: `gemini`, `doubao`, `jimeng`, `qwen`, `wan`, `kling`, `yuanbao`,
 `dola`, `workbuddy`, `samsung`, `runninghub`, `baidu`, `liblib`, `liblib_pill`, `microsoft`,
-`generic_ai_label`, `openart`, `genspark`, `mindvideo`, `higgsfield`, `capcut`, `jianying`, `meta_ai`, `dreamina`, `tiktok_ai`, `jimeng_pill`. `dola` and `workbuddy` are new (since CLI 0.45.0); `genspark` is new (since CLI 0.68.0); `mindvideo`, `higgsfield`, `capcut`, and `jianying` are new (since CLI 0.79.0); `meta_ai`, `dreamina`, and `tiktok_ai` are new (since CLI 0.83.10). Default
+`generic_ai_label`, `openart`, `genspark`, `mindvideo`, `higgsfield`, `capcut`, `jianying`, `meta_ai`, `dreamina`, `tiktok_ai`, `vivo_ai`, `jimeng_pill`. `dola` and `workbuddy` are new (since CLI 0.45.0); `genspark` is new (since CLI 0.68.0); `mindvideo`, `higgsfield`, `capcut`, and `jianying` are new (since CLI 0.79.0); `meta_ai`, `dreamina`, and `tiktok_ai` are new (since CLI 0.83.10); `vivo_ai` is new (since CLI 0.83.11). Default
 `--mark auto` removes every selected match. `microsoft` is the top-right AI
 badge, separate from the invisible InvisMark watermark on the same vendor's
-images. `samsung` covers Italian, Korean, Russian, English, Spanish, and French
-Galaxy AI bottom-left disclosures. `mindvideo` covers the top-right MindVideo AI
+images. `samsung` covers Italian, Korean, Russian, English, Spanish, French, and
+Japanese Galaxy AI bottom-left disclosures. `mindvideo` covers the top-right MindVideo AI
 emblem and wordmark; `higgsfield` covers the bottom-right `HIGGSFIELD AI`
 wordmark and badge; `capcut` covers the top-left `CapCut Ai` wordmark; `jianying`
 covers the bottom-right `剪映AI` wordmark and corroborates its companion top-left

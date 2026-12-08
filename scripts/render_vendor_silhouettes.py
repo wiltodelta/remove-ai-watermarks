@@ -37,11 +37,15 @@ MARKS = {
     # evidence). Bare glyph, no prefix, unlike every other row below.
     "generic_ai_label_alpha.png": "AI生成",
     "qwen_alpha.png": "千问AI生成",
+    # Qwen app's longer label, seen dark-on-light at 0.40 of the short side.
+    "qwen_platform_alpha.png": "千问AI平台生成",
     "xinghui_alpha.png": "星绘AI生成",
     # Yuanbao's stamp is a TWO-LINE block (元宝 over AI生成), left-aligned, tightly
     # stacked and ITALIC-SLANTED. A rare one-line variant exists, but the stacked block
     # is dominant.
     "yuanbao_alpha.png": "元宝\nAI生成",
+    # Yuanbao's rare one-line variant: a bold, slightly slanted "AI生成" alone.
+    "yuanbao_line_alpha.png": "AI生成",
     # Older Kling (可灵) exports stamp a thin light-gray one-line "可灵AI 3.0"
     # bottom-right, and 4.0 exports update the trailing major version. The leading
     # spiral logo is NOT rendered (logos vary; the text run discriminates).
@@ -92,6 +96,12 @@ MARKS = {
     # Meta AI bottom-right ring of eight dots plus "Meta AI". Sentinel: drawn by
     # draw_meta_ai(), not font-rendered alone.
     "meta_ai_alpha.png": "Meta AI logo + Meta AI",
+    # vivo top-right sparkle + "AI" badge. Sentinel: drawn by draw_vivo_ai().
+    "vivo_ai_alpha.png": "vivo sparkle + AI",
+    # OPPO / OnePlus bottom-right boxed "AI" badge. Sentinel: drawn by draw_oppo_ai().
+    "oppo_ai_alpha.png": "OPPO boxed AI",
+    # Samsung Galaxy AI's Japanese bottom-left label, without its sparkle icon.
+    "samsung_ja_alpha.png": "AIで生成されたコンテンツ",
 }
 _REGISTERED = {f"{key}_alpha.png" for key in mark_keys()} & MARKS.keys()
 
@@ -107,17 +117,34 @@ MARK_OPTS: dict[str, dict[str, Any]] = {
         "font": "/System/Library/Fonts/Hiragino Sans GB.ttc",
         "font_index": 2,
     },
+    "yuanbao_line_alpha.png": {
+        "shear": -0.10,
+        "font": "/System/Library/Fonts/Hiragino Sans GB.ttc",
+        "font_index": 2,
+    },
     # Qingyan uses a heavier weight than STHeiti Medium.
     "qingyan_alpha.png": {"font": "/System/Library/Fonts/Hiragino Sans GB.ttc", "font_index": 2},
     # LibLibAI uses an Arial-class grotesque.
     "liblib_alpha.png": {"font": "/System/Library/Fonts/Supplemental/Arial.ttf"},
     "kling_latin_alpha.png": {"font": "/System/Library/Fonts/HelveticaNeue.ttc", "font_index": 1},
     "kling_latin_4_alpha.png": {"font": "/System/Library/Fonts/HelveticaNeue.ttc", "font_index": 1},
+    "qwen_platform_alpha.png": {"font": "/System/Library/Fonts/Hiragino Sans GB.ttc", "font_index": 2},
+    # Hiragino Kaku Gothic W4 matched the Japanese Samsung label best of W2-W6.
+    "samsung_ja_alpha.png": {"font": "/System/Library/Fonts/ヒラギノ角ゴシック W4.ttc"},
 }
 
-# Variant silhouettes of the registered ``kling`` row cannot be derived from
-# ``mark_keys()`` above because they share the single ``kling`` registry key.
-_REGISTERED.update({"kling_4_alpha.png", "kling_latin_alpha.png", "kling_latin_4_alpha.png"})
+# Variant silhouettes of registered rows (Kling, Samsung, Qwen, Yuanbao) cannot be
+# derived from ``mark_keys()`` above because they share their row's registry key.
+_REGISTERED.update(
+    {
+        "kling_4_alpha.png",
+        "kling_latin_alpha.png",
+        "kling_latin_4_alpha.png",
+        "samsung_ja_alpha.png",
+        "qwen_platform_alpha.png",
+        "yuanbao_line_alpha.png",
+    }
+)
 
 
 def _fit_font(
@@ -528,6 +555,53 @@ def draw_meta_ai(size: int = 120) -> np.ndarray:
     return trim_glyphs(np.array(im))
 
 
+def draw_vivo_ai(width: int = 240) -> np.ndarray:
+    """vivo's top-right AI-edit badge: three four-point sparkles (a large one, a
+    small one above-right, a medium one below-right) and a medium-weight "AI".
+
+    Proportions measured on a 1024 px wide export in a 400 x 150 unit box: large
+    sparkle at (70, 72) radius 68, small at (168, 33) radius 26, medium at
+    (147, 137) radius 42, and "AI" spanning x 232-400 with a 145 cap height.
+    """
+    k = width / 400
+    h = round(178 * k)
+    im = Image.new("L", (width, h), 0)
+    d = ImageDraw.Draw(im)
+    for cx, cy, r in ((70, 72, 68), (168, 33, 26), (147, 137, 42)):
+        d.polygon(_star_pts(cx * k, (cy + 14) * k, r * k, 0.30), fill=255)
+    probe = ImageDraw.Draw(Image.new("L", (10, 10)))
+    font = _fit_font(
+        "/System/Library/Fonts/HelveticaNeue.ttc",
+        lambda f: (b := probe.textbbox((0, 0), "AI", font=f))[3] - b[1] >= round(145 * k),
+        index=10,
+    )
+    bb = probe.textbbox((0, 0), "AI", font=font)
+    d.text((round(232 * k) - bb[0], round(19 * k) - bb[1]), "AI", font=font, fill=255)
+    return trim_glyphs(np.array(im))
+
+
+def draw_oppo_ai(width: int = 200) -> np.ndarray:
+    """OPPO / OnePlus bottom-right AI-edit badge: a white "AI" centered in a dark
+    rounded square. The silhouette is the glyphs only; the square is darker than its
+    surroundings, so it carries no white top-hat response."""
+    im = Image.new("L", (width, width), 0)
+    d = ImageDraw.Draw(im)
+    probe = ImageDraw.Draw(Image.new("L", (10, 10)))
+    font = _fit_font(
+        "/System/Library/Fonts/HelveticaNeue.ttc",
+        lambda f: (b := probe.textbbox((0, 0), "AI", font=f))[3] - b[1] >= round(width * 0.42),
+        index=0,
+    )
+    bb = probe.textbbox((0, 0), "AI", font=font)
+    d.text(
+        (round((width - (bb[2] - bb[0])) / 2) - bb[0], round((width - (bb[3] - bb[1])) / 2) - bb[1]),
+        "AI",
+        font=font,
+        fill=255,
+    )
+    return trim_glyphs(np.array(im))
+
+
 _CUSTOM_RENDERERS = {
     "catlogo_alpha.png": draw_catlogo,
     "microsoft_alpha.png": draw_msbadge,
@@ -538,6 +612,8 @@ _CUSTOM_RENDERERS = {
     "wan_alpha.png": draw_wan,
     "genspark_alpha.png": draw_genspark,
     "meta_ai_alpha.png": draw_meta_ai,
+    "vivo_ai_alpha.png": draw_vivo_ai,
+    "oppo_ai_alpha.png": draw_oppo_ai,
 }
 
 

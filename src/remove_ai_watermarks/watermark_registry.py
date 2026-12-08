@@ -27,7 +27,7 @@ Entries:
   - ``yuanbao`` -- Tencent Yuanbao "元宝 / AI生成" two-line mark, bottom-right.
   - ``dola`` -- ByteDance Dola "Dola AI" image disclosure, bottom-right.
   - ``workbuddy`` -- Tencent WorkBuddy "AI生成 / WORKBUDDY" disclosure, bottom-right.
-  - ``samsung`` -- Samsung Galaxy AI localized disclosure (it/ko/ru/en/es/fr), bottom-left.
+  - ``samsung`` -- Samsung Galaxy AI localized disclosure (it/ko/ru/en/es/fr/ja), bottom-left.
   - ``jimeng_pill`` -- Jimeng-basic "AI生成" pill or solid label, top-left.
   - ``runninghub`` -- RunningHub "RunningHub AI生成" text, top-left (gray front-end).
   - ``baidu`` -- Baidu "百度 AI生成" text + white tag, bottom-right.
@@ -482,6 +482,7 @@ _ENGINE_CLASS: dict[str, tuple[str, str]] = {
     "meta_ai": ("meta_ai_engine", "MetaAiEngine"),
     "dreamina": ("dreamina_engine", "DreaminaEngine"),
     "tiktok_ai": ("tiktok_ai_engine", "TikTokAiEngine"),
+    "vivo_ai": ("vivo_ai_engine", "VivoAiEngine"),
 }
 
 
@@ -977,6 +978,15 @@ _REGISTRY: tuple[KnownMark, ...] = (
         label_regime=None,
         provenance_signals=(),
         provenance_platform_tokens=("tiktok",),
+    ),
+    # vivo Albums' AI-edit badge; vivo's TC260 producer or platform relaxes it.
+    _text_mark(
+        "vivo_ai",
+        "vivo AI badge",
+        "top-right",
+        platform="vivo (visible AI badge detected)",
+        manufacturer="vivo",
+        provenance_platform_tokens=("vivo",),
     ),
     # Same product as the Jimeng wordmark, so a strict wordmark relaxes it (LiblibAI's
     # wordmark and pill share a product the same way).
