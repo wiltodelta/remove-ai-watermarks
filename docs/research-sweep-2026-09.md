@@ -329,3 +329,7 @@ synthetic fixture deliberately does not pretend to close it.
   exports are identified by their C2PA (`ByteDance Media Transcode Service`
   signer with a `Dreamina/7.5.0` ingredient), and Dreamina's own "Remove watermarks" setting
   removes the badge. Revisit only if the badge becomes a distinctive brand mark.
+  **Superseded 2026-12-07:** the still-image badge is now registered as
+  `dreamina`, reusing the video badge detector behind a gate that four carriers
+  clear and 3,000 unlabeled controls do not; Dreamina C2PA relaxes it only for
+  removal. See [supported signals](supported-signals.md).

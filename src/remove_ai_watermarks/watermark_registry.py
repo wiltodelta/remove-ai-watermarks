@@ -479,6 +479,9 @@ _ENGINE_CLASS: dict[str, tuple[str, str]] = {
     "capcut": ("capcut_engine", "CapCutEngine"),
     "jianying": ("jianying_engine", "JianyingEngine"),
     "wan": ("wan_engine", "WanEngine"),
+    "meta_ai": ("meta_ai_engine", "MetaAiEngine"),
+    "dreamina": ("dreamina_engine", "DreaminaEngine"),
+    "tiktok_ai": ("tiktok_ai_engine", "TikTokAiEngine"),
 }
 
 
@@ -794,6 +797,7 @@ _REGISTRY: tuple[KnownMark, ...] = (
         manufacturer="bytedance",
         label_regime=None,
         provenance_signals=(),
+        provenance_platform_tokens=("dola",),
     ),
     _text_mark(
         "workbuddy",
@@ -942,6 +946,37 @@ _REGISTRY: tuple[KnownMark, ...] = (
         manufacturer="bytedance",
         label_regime=None,
         provenance_signals=(),
+    ),
+    _text_mark(
+        "meta_ai",
+        "Meta AI wordmark",
+        "bottom-right",
+        platform="Meta AI (visible Meta AI mark detected)",
+        manufacturer="meta",
+        label_regime=None,
+        provenance_signals=(),
+    ),
+    # Dreamina is ByteDance's international Jimeng; its badge and wordmark are one row.
+    _text_mark(
+        "dreamina",
+        "Dreamina AI badge",
+        "top-left",
+        platform="ByteDance Dreamina (visible Dreamina AI badge detected)",
+        manufacturer="bytedance",
+        label_regime=None,
+        provenance_signals=(),
+        provenance_platform_tokens=("dreamina",),
+    ),
+    # The pill is attributable only above every measured positive; TikTok C2PA relaxes it.
+    _text_mark(
+        "tiktok_ai",
+        "TikTok AI-generated pill",
+        "bottom-left",
+        platform="TikTok (visible AI-generated pill detected)",
+        manufacturer="bytedance",
+        label_regime=None,
+        provenance_signals=(),
+        provenance_platform_tokens=("tiktok",),
     ),
     # Same product as the Jimeng wordmark, so a strict wordmark relaxes it (LiblibAI's
     # wordmark and pill share a product the same way).

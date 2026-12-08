@@ -1339,6 +1339,10 @@ identity-AI signer. `_structured_manifest_fields` records them as `ai_issuer` wh
 they are a strict subset of the chain's signers. Without it, a Magnific Seedream
 edit of an Adobe Lightroom Classic export read as Adobe Firefly, because Adobe
 precedes Magnific in the registry and its Lightroom manifest declares no AI.
+`get_ai_metadata` reports the field, and `generating_issuer` hands it to the
+container platform and to the video vendor checks: a Microsoft editor manifest
+over a Gemini clip neither confirms a Microsoft mark nor stops Google's manifest
+from vetoing a Sora mark.
 
 ### Metadata scanning and stripping
 
@@ -2440,6 +2444,15 @@ be represented by the shared base:
 - [`higgsfield_engine.py`](../src/remove_ai_watermarks/higgsfield_engine.py)
 - [`capcut_engine.py`](../src/remove_ai_watermarks/capcut_engine.py)
 - [`jianying_engine.py`](../src/remove_ai_watermarks/jianying_engine.py)
+- [`meta_ai_engine.py`](../src/remove_ai_watermarks/meta_ai_engine.py)
+
+[`_frame_mark_engine.py`](../src/remove_ai_watermarks/_frame_mark_engine.py)
+adapts a video per-frame detector to the same interface for a still image: it
+gates the single-frame score with a stricter cut than the video weak floor and
+fills the detector's region. [`dreamina_engine.py`](../src/remove_ai_watermarks/dreamina_engine.py)
+and [`tiktok_ai_engine.py`](../src/remove_ai_watermarks/tiktok_ai_engine.py)
+use it; both are ByteDance products outside `_PILL_COMPANION_PRODUCTS`, so they
+join `_pill_suppressors()`.
 
 Qwen is the one image registry row that currently covers two layout families.
 The shared text engine handles `千问AI生成`; `QwenEngine` also scans a square
@@ -2838,7 +2851,7 @@ controls (0/1,558 false fires at every shipped gate):
   (0.619 2D detail; post-cv2 0.144) vs 0.299 on tracked fixtures and 0.403 raw /
   0.053 2D detail on the top letterbox control. Because international CapCut
   exports do not carry the Chinese top-left `AI生成` pill, `capcut` joins
-  `{"capcut", "dola", "doubao"}` in `_pill_suppressors()`.
+  `{"capcut", "dola", "doubao", "dreamina", "tiktok_ai"}` in `_pill_suppressors()`.
 - `jianying_engine.py` (`br`, `contrast`, `scale_basis="short"`, gate `0.46`):
   ByteDance's China CapCut (`剪映AI`, `0.107 * short` across portrait and
   landscape). Confirmed carriers score 0.581-0.583 NCC (0.510 2D detail;

@@ -240,6 +240,57 @@ def _stamp_liblib_pill(
     )
 
 
+def _stamp_dreamina_badge(
+    base: np.ndarray, *, size_mult: float = 1.0, alpha_mult: float = 1.0, video: bool = False
+) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+    """Composite Dreamina's top-left rounded-box italic AI badge.
+
+    The image badge scales with the width and the video badge with the short side.
+    """
+    from remove_ai_watermarks.video_visible import _template_sources
+
+    tmpl = _template_sources()["dreamina"]
+    h, w = base.shape[:2]
+    short = min(w, h) if video else w
+    th = max(12, round(short * 0.038 * size_mult))
+    tw = max(14, round(tmpl.shape[1] * th / tmpl.shape[0]))
+    x = y = round(short * 0.0185)
+    alpha = cv2.resize(tmpl, (tw, th)).astype(np.float32) / 255.0 * alpha_mult
+    return _composite_light(base, alpha, x, y, 250), (x, y, tw, th)
+
+
+def _stamp_tiktok_pill(
+    base: np.ndarray, *, size_mult: float = 1.0, alpha_mult: float = 1.0
+) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+    """Composite TikTok's bottom-left grey pill with white AI-generated text."""
+    from remove_ai_watermarks.video_visible import _template_sources
+
+    tmpl = _template_sources()["tiktok_ai"]
+    h, w = base.shape[:2]
+    pw = max(36, round(w * 0.18 * size_mult))
+    tw = max(28, round(pw * 0.84))
+    th = max(10, round(tmpl.shape[0] * tw / tmpl.shape[1]))
+    pad_x = max(3, round((pw - tw) * 0.5))
+    pad_y = max(3, round(th * 0.48))
+    bw, bh = tw + 2 * pad_x, th + 2 * pad_y
+    bx, by = round(w * 0.032), h - bh - round(h * 0.020)
+    out = base.copy()
+    roi = out[by : by + bh, bx : bx + bw].astype(np.float32)
+    shade = 0.55 * alpha_mult
+    out[by : by + bh, bx : bx + bw] = np.clip(roi * (1 - shade) + 32.0 * shade, 0, 255).astype(np.uint8)
+    txt_alpha = cv2.resize(tmpl, (tw, th)).astype(np.float32) / 255.0 * alpha_mult
+    return _composite_light(out, txt_alpha, bx + pad_x, by + pad_y, 248), (bx, by, bw, bh)
+
+
+_STAMPERS = {
+    "gemini": _stamp_gemini,
+    "jimeng_pill": _stamp_pill,
+    "liblib_pill": _stamp_liblib_pill,
+    "dreamina": _stamp_dreamina_badge,
+    "tiktok_ai": _stamp_tiktok_pill,
+}
+
+
 def stamp_image_mark(
     key: str,
     base: np.ndarray,
@@ -248,12 +299,9 @@ def stamp_image_mark(
     alpha_mult: float = 1.0,
 ) -> tuple[np.ndarray, tuple[int, int, int, int]] | None:
     """Composite one image mark using the gallery's verified forward model."""
-    if key == "gemini":
-        return _stamp_gemini(base, size_mult=size_mult, alpha_mult=alpha_mult)
-    if key == "jimeng_pill":
-        return _stamp_pill(base, size_mult=size_mult, alpha_mult=alpha_mult)
-    if key == "liblib_pill":
-        return _stamp_liblib_pill(base, size_mult=size_mult, alpha_mult=alpha_mult)
+    stamp = _STAMPERS.get(key)
+    if stamp is not None:
+        return stamp(base, size_mult=size_mult, alpha_mult=alpha_mult)
     return _stamp_text_mark(key, base, size_mult=size_mult, alpha_mult=alpha_mult)
 
 
@@ -309,11 +357,7 @@ def _video_mark_frame(key: str, w: int, h: int) -> np.ndarray:
         x, y = w - tw - int(0.045 * w), h - th - int(0.045 * h)
         return _composite_light(base, cv2.resize(tmpl, (tw, th)).astype(np.float32) / 255.0, x, y, 250)
     elif key == "dreamina":
-        tmpl = templates["dreamina"]
-        th = max(12, round(short * 0.038))
-        tw = max(14, round(tmpl.shape[1] * th / tmpl.shape[0]))
-        x, y = round(short * 0.0185), round(short * 0.0185)
-        return _composite_light(base, cv2.resize(tmpl, (tw, th)).astype(np.float32) / 255.0, x, y, 250)
+        return _stamp_dreamina_badge(base, video=True)[0]
     elif key == "seedance":
         tmpl, scale, x, y = templates["seedance"], 0.095, int(w * 0.74), int(h * 0.80)
     elif key == "doubao":
@@ -413,19 +457,7 @@ def _video_mark_frame(key: str, w: int, h: int) -> np.ndarray:
         x, y = round(w * 0.040), round(h * 0.055)
         return _composite_light(base, cv2.resize(tmpl, (tw, th)).astype(np.float32) / 255.0, x, y, 248)
     elif key == "tiktok_ai":
-        tmpl = templates["tiktok_ai"]
-        pw = max(36, round(w * 0.18))
-        tw = max(28, round(pw * 0.84))
-        th = max(10, round(tmpl.shape[0] * tw / tmpl.shape[1]))
-        pad_x = max(3, round((pw - tw) * 0.5))
-        pad_y = max(3, round(th * 0.48))
-        bw, bh = tw + 2 * pad_x, th + 2 * pad_y
-        bx, by = round(w * 0.032), h - bh - round(h * 0.020)
-        out = base.copy()
-        roi = out[by : by + bh, bx : bx + bw].astype(np.float32)
-        out[by : by + bh, bx : bx + bw] = np.clip(roi * 0.45 + 32.0 * 0.55, 0, 255).astype(np.uint8)
-        txt_alpha = cv2.resize(tmpl, (tw, th)).astype(np.float32) / 255.0
-        return _composite_light(out, txt_alpha, bx + pad_x, by + pad_y, 248)
+        return _stamp_tiktok_pill(base)[0]
     elif key == "runway":
         tmpl = templates["runway"]
         th = max(10, round(short * 0.0285))

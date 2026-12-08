@@ -1036,13 +1036,18 @@ def detect_dreamina_frame(
     *,
     frame_index: int = 0,
     prepared: _PreparedFrame | None = None,
+    short: int | None = None,
 ) -> FrameLocalization:
-    """Locate Dreamina's top-left rounded-box italic AI badge."""
+    """Locate Dreamina's top-left rounded-box italic AI badge.
+
+    ``short`` overrides the dimension the search is sized by; a still image passes its
+    width and only its top-left corner, because the image badge scales with width.
+    """
     if image_bgr.size == 0:
         return FrameLocalization(frame_index, 0.0, None)
     frame_height, frame_width = image_bgr.shape[:2]
     gray = (prepared or _prepare_frame(image_bgr)).gray
-    short = min(frame_height, frame_width)
+    short = short or min(frame_height, frame_width)
     roi_w = min(frame_width, max(24, round(short * 0.12)))
     roi_h = min(frame_height, max(20, round(short * 0.10)))
     roi = gray[:roi_h, :roi_w]
@@ -3944,10 +3949,12 @@ def has_sora_provenance(markers: dict[str, str]) -> bool:
 
 def has_veo_provenance(markers: dict[str, str]) -> bool:
     """Whether container provenance names Google as the AI-video generator."""
+    from remove_ai_watermarks._internal.c2pa import generating_issuer
+
     identity = " ".join(
         (
             markers.get("claim_generator", ""),
-            markers.get("issuer", ""),
+            generating_issuer(markers),
         )
     ).lower()
     return "google" in identity and "trainedalgorithmicmedia" in markers.get("source_type", "").lower()
@@ -3955,11 +3962,13 @@ def has_veo_provenance(markers: dict[str, str]) -> bool:
 
 def has_bytedance_video_provenance(markers: dict[str, str]) -> bool:
     """Whether container provenance names ByteDance or BytePlus AI video."""
+    from remove_ai_watermarks._internal.c2pa import generating_issuer
+
     identity = " ".join(
         (
             markers.get("claim_generator", ""),
             markers.get("ai_tool", ""),
-            markers.get("issuer", ""),
+            generating_issuer(markers),
         )
     ).lower()
     source_type = markers.get("source_type", "").lower()
@@ -4016,11 +4025,11 @@ def _has_valid_c2pa_video_provenance(
     generator_claim_tokens: tuple[str, ...] = (),
 ) -> bool:
     """Shared valid-C2PA AI provenance check across issuer/claim_generator tokens."""
-    from remove_ai_watermarks._internal.c2pa import c2pa_credential_level
+    from remove_ai_watermarks._internal.c2pa import c2pa_credential_level, generating_issuer
 
     if c2pa_credential_level(markers) == "invalid":
         return False
-    issuer = markers.get("issuer", "").casefold()
+    issuer = generating_issuer(markers).casefold()
     generator = markers.get("claim_generator", "").casefold()
     identity = f"{issuer} {generator}"
     source_type = markers.get("source_type", "").casefold()
@@ -4152,9 +4161,9 @@ def contradicts_video_provenance(mark: str, markers: dict[str, str]) -> bool:
         if mark in {"dreamina", "jimeng", "jimeng_pill", "seedance", "dola", "tiktok_ai"}:
             return row.vendor != "ByteDance"
         return mark not in (row.image_mark, row.video_mark)
-    from remove_ai_watermarks._internal.c2pa import c2pa_credential_level
+    from remove_ai_watermarks._internal.c2pa import c2pa_credential_level, generating_issuer
 
-    issuer = markers.get("issuer", "").casefold()
+    issuer = generating_issuer(markers).casefold()
     claims_ai = "trainedalgorithmicmedia" in markers.get("source_type", "").casefold()
     return (
         bool(issuer)

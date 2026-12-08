@@ -37,6 +37,9 @@ class TestCatalog:
             "higgsfield",
             "capcut",
             "jianying",
+            "meta_ai",
+            "dreamina",
+            "tiktok_ai",
             "jimeng_pill",
         ]
 
@@ -144,6 +147,9 @@ class TestScan:
             "higgsfield",
             "capcut",
             "jianying",
+            "meta_ai",
+            "dreamina",
+            "tiktok_ai",
             "jimeng_pill",
         }
 
@@ -740,11 +746,24 @@ class TestMarkKnowledgeIsOnTheRow:
         assert reg.tc260_producer_mark("unknown") is None
 
     def test_platform_token_marks_are_the_c2pa_attributed_ones(self):
-        # Gemini (Google C2PA), Kling (Kuaishou C2PA), and Microsoft (issuer "Microsoft")
-        # are the marks whose vendor a C2PA platform string can confirm; every other mark
-        # reaches its provenance through TC260 codes or product signals instead.
+        # Gemini (Google C2PA), Kling (Kuaishou C2PA), Microsoft (issuer "Microsoft") and
+        # Dola (ByteDance Dola C2PA) are the marks whose vendor a C2PA platform string can
+        # confirm; every other mark reaches its provenance through TC260 codes or product
+        # signals instead.
         by_token = {m.key for m in reg.known_marks() if m.provenance_platform_tokens}
-        assert by_token == {"gemini", "kling", "microsoft"}
+        assert by_token == {"gemini", "kling", "microsoft", "dola", "dreamina", "tiktok_ai"}
+
+    def test_dola_c2pa_relaxes_only_the_dola_gate(self):
+        # Two Dola exports with Dola C2PA carry the wordmark at NCC 0.494 on a bright
+        # background, under the 0.50 strict gate; 3,000 corpus controls peak at 0.431.
+        from types import SimpleNamespace
+
+        from remove_ai_watermarks.api import _provenance_from_report
+
+        report = SimpleNamespace(signals=[], platform="ByteDance Dola")
+        assert _provenance_from_report(report, Path("dola.png")) == frozenset({"dola"})
+        config = reg._engine("dola").config
+        assert 0.47 < config.detect_ncc_threshold * config.provenance_ncc_factor < 0.49
 
 
 class TestPillSuppressors:
@@ -758,7 +777,7 @@ class TestPillSuppressors:
             if m.manufacturer == pill.manufacturer and m.product not in reg._PILL_COMPANION_PRODUCTS
         }
         assert reg._pill_suppressors() == expected
-        assert expected == {"capcut", "dola", "doubao"}
+        assert expected == {"capcut", "dola", "doubao", "dreamina", "tiktok_ai"}
 
     def test_other_manufacturers_do_not_suppress_the_pill(self):
         assert reg._keep_pill({"qwen"}, provenance=frozenset({"jimeng"}), footprint_flat=1.0)
@@ -824,3 +843,56 @@ class TestProvenanceMaskThreading:
         monkeypatch.setattr(eng, "footprint_mask", lambda image, *, force=False, region=None, dilate=None: None)
         _, removed = reg.remove_auto_marks(np.zeros((256, 256, 3), np.uint8), sensitivity="strict", backend="cv2")
         assert "Google Gemini visible watermark (sparkle)" not in removed
+
+
+class TestFrameMarkEngines:
+    """Still-image gates over the video per-frame detectors."""
+
+    @staticmethod
+    def _fixed(confidence: float):
+        from remove_ai_watermarks.video_visible import FrameLocalization
+
+        return lambda image: FrameLocalization(0, confidence, (10, 20, 30, 12))
+
+    def test_tiktok_pill_needs_provenance_below_the_strict_gate(self):
+        from remove_ai_watermarks._frame_mark_engine import FrameMarkEngine
+        from remove_ai_watermarks.tiktok_ai_engine import PROVENANCE_GATE, STRICT_GATE
+
+        eng = FrameMarkEngine(self._fixed(0.62), strict=STRICT_GATE, relaxed=PROVENANCE_GATE, pad_frac=0.05)
+        strict, relaxed = eng.detect_both(np.zeros((64, 64, 3), np.uint8))
+        assert not strict.detected
+        assert relaxed.detected
+        assert relaxed.region == (10, 20, 30, 12)
+
+    def test_mask_fills_the_padded_detector_region(self):
+        from remove_ai_watermarks._frame_mark_engine import FrameMarkEngine
+
+        eng = FrameMarkEngine(self._fixed(0.9), strict=0.5, relaxed=0.4, pad_frac=0.5)
+        mask = eng.footprint_mask(np.zeros((64, 64, 3), np.uint8), dilate=0)
+        assert mask is not None
+        ys, xs = np.nonzero(mask)
+        assert (xs.min(), ys.min(), xs.max(), ys.max()) == (4, 14, 45, 37)
+
+    def test_dreamina_sizes_the_badge_search_by_image_width(self, monkeypatch):
+        from remove_ai_watermarks import dreamina_engine, video_visible
+
+        calls = []
+
+        def fake(image, *, short):
+            calls.append((image.shape[:2], short))
+            return self._fixed(0)(image)
+
+        monkeypatch.setattr(video_visible, "detect_dreamina_frame", fake)
+        dreamina_engine._detect_badge(np.zeros((900, 1600, 3), np.uint8))
+        dreamina_engine._detect_badge(np.zeros((1600, 900, 3), np.uint8))
+        assert calls == [((160, 192), 1600), ((90, 108), 900)]
+
+    def test_dreamina_wordmark_box_reaches_over_the_logo(self, monkeypatch):
+        from remove_ai_watermarks import dreamina_engine
+
+        monkeypatch.setattr(dreamina_engine, "find_wordmark", lambda image: (0.5, (600, 500, 200, 40)))
+        eng = dreamina_engine.DreaminaEngine()
+        det = eng._verdict(eng._scan(np.zeros((8, 8, 3), np.uint8)), provenance=False)
+        det = type(det)(detected=True, confidence=0.6, region=(10, 10, 40, 30))
+        boxes = eng._boxes(np.zeros((600, 900, 3), np.uint8), det)
+        assert boxes[1] == (600 - 10 - 80, 500 - 10 - 20, 200 + 20 + 80, 40 + 20 + 20)

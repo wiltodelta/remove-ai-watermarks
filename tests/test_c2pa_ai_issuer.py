@@ -69,3 +69,21 @@ def test_generating_ingredient_keeps_its_signer() -> None:
 
     assert "Google LLC" in info["issuer"]
     assert "ai_issuer" not in info
+
+
+def test_video_vendor_checks_read_the_generating_signer() -> None:
+    # A Gemini clip cut in a Microsoft editor keeps both signers in the chain; the
+    # editor's signature must neither confirm a Microsoft mark nor stop Google's
+    # manifest from vetoing a Sora mark.
+    from remove_ai_watermarks.metadata import platform_from_container_metadata
+    from remove_ai_watermarks.video_visible import contradicts_video_provenance, has_microsoft_video_provenance
+
+    chain = {"issuer": "Microsoft Corporation, Google LLC, OpenAI", "source_type": _GENERATED}
+    generated = {**chain, "ai_issuer": "Google LLC"}
+    assert has_microsoft_video_provenance(chain)
+    assert not has_microsoft_video_provenance(generated)
+    assert not contradicts_video_provenance("sora", chain)
+    assert contradicts_video_provenance("sora", generated)
+    assert platform_from_container_metadata(generated) == platform_from_container_metadata(
+        {"issuer": "Google LLC", "source_type": _GENERATED}
+    )
