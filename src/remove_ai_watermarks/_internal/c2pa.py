@@ -383,7 +383,7 @@ _CLAIM_GENERATOR_TOKENS = {token.encode(): platform for token, platform in C2PA_
 _VENDOR_PLATFORM_NEEDLES = {
     vendor.needle.casefold().encode(): vendor.platform
     for vendor in C2PA_AI_VENDORS
-    if vendor.platform and vendor.needle
+    if vendor.platform and vendor.needle and vendor.generator_names_platform
 }
 
 
