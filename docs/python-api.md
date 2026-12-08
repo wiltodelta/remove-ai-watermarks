@@ -1390,6 +1390,10 @@ prove semantic equivalence; review the result. All-caps terms, including
 sentence-initial acronyms, are treated as protected factual tokens. This is a
 conservative lexical heuristic, not general named-entity recognition.
 Numerical checks retain normalized occurrence counts, not only unique values.
+The checker also distinguishes selected approximate scales, such as
+`thousands of species` versus `countless species`, for the same literal items.
+It preserves occurrence counts of approximate dozen-scale phrases such as
+`several dozen` and `dozens of`, even when the item wording changes.
 An extra `two` is rejected even if `two` already occurs in the source. Whole
 cardinals and selected measurements/durations contribute one amount per mention;
 recurrence counts and service-marker indices are excluded from bare quantities.
@@ -1460,6 +1464,13 @@ actions, it rejects rewrites that make that same description a separate actor
 or recipient in an event involving the curator. It compares specific literal
 descriptions and action forms. Other appositions and general role or pronoun
 resolution remain outside the check.
+For selected English observation clauses, the verifier distinguishes noticing an
+incident from the incident occurring. It requires the same incident and literal
+location and allows an observation stated separately near the occurrence.
+For selected English before and after clauses, it also distinguishes sorting
+items from collecting them when both versions identify the same actor and items.
+For selected English verification obligations, it preserves whether the check
+takes place before, during or after the same stated event for the same actor.
 For selected English actions, the fact guard compares plans, attempts and
 completions when both versions name the same actor and object. A completed
 passive with an explicit actor can match an active clause. A separate shelter
@@ -1482,6 +1493,24 @@ synonyms can cause conservative refusals. Additive idioms such as
 "registration is required" versus "access without registration is impossible".
 The English requirement family includes `essential tool` and `essential instrument`
 wording alongside `indispensable`, and still checks added or omitted requirements.
+For selected English clauses with the same explicit actor and action, the guard
+also distinguishes `should` or `expected to` from `must` or `required to`.
+It also checks selected English instruction claims for an explicit collaboration
+when the recipient, providers, and instruction topic match.
+For matching English oversight tasks, it checks whether the stated actor is
+the whole group including a subgroup or the subgroup alone.
+For selected English maintenance claims, it distinguishes a process that helps
+from one that achieves the result through the same stated mechanism.
+For selected English handover statements with the same item and recipient, the
+guard checks whether `this step` precedes or follows the handover.
+For selected English `if` clauses, the same condition, actor, and work must
+retain the distinction between optional and asserted continuation.
+For selected English clauses with the same actor and action, the guard also
+checks that preparing to act and proceeding with the action stay distinct.
+It distinguishes a requirement to inspect an object for a defect from a
+requirement that the same object be free of that defect in selected English clauses.
+It also distinguishes checking for damage from checking for wear before
+returning the same object to storage.
 One paired English exception distinguishes selected technical capability from
 permission: `A calculator allows students to calculate totals` can become
 `A calculator enables students to compute totals`. The sentence-initial technical
@@ -1508,6 +1537,10 @@ and participant only when each has one explicit direction. Missing cues,
 different participant descriptions and mixed directions abstain. This does not
 establish general approval-actor or manner-to-event binding: retaining carefulness
 does not establish which action is performed carefully.
+Selected English gathering clauses preserve the difference between being
+east of a landmark and gathering in its eastern section. Selected effects keep
+the distinction between elimination and reduction when the cause and affected
+property match. These comparisons require an explicit, unambiguous match.
 Selected English/Russian numeric bounds and approximations must retain their
 kind and value: for example, `at least 20` can become `no fewer than 20`, but not
 `20`, `at most 20` or `more than 20`. Quantified `no fewer/more than` is a bound,
@@ -1634,8 +1667,9 @@ def process_document(input_path, output_path, review_document):
 ```
 
 The endpoint receives unlocked prose in order as JSON. A repair request
-also includes the rejected prose. The endpoint receives the prose verbatim,
-including its facts. Both requests specify the expected number of prose
+also includes the rejected prose. The adapter keeps leading bold Markdown
+step labels and their following spacing out of the request and restores them
+from the source. Both requests specify the expected number of prose
 slots. The adapter accepts that many strings in a JSON array, either
 directly or inside one `json` code block. The library keeps protected
 spans in the assembled document and the supplied reviewer
@@ -1644,13 +1678,81 @@ uses one POST. If the reviewer vetoes it, the configured correction adds
 at most one POST, excluding any requests the reviewer itself makes.
 Configuration, transport and credential handling match the passage API.
 
+The default `rewrite_style="standard"` allows sentences to split or merge
+inside each unlocked prose span. This is the mode selected by the Ollama
+CLI flag `--rewrite-spans`. Use `rewrite_style="sentence"` to preserve the
+source sentence separators.
+
 For the opt-in strict residual strategy, pass the callback mapping from
 `build_text_api_strict_residual_rewriter`. It uses a fixed-length sentence
 response, checks a rejected draft for sentences to restore locally, and makes at
-most one second request for verbatim retained sentences. That second request
-uses `residual_seed` and temperature 0.4. Every replacement in the second
-request must differ from its source and pass the sentence fact check. The
-assembled document must pass the whole-document guard.
+most one second request for sentences that reuse any unlocked source sentence
+or fail their individual fact checks. If a name is recognized only in the context of
+the original document, the retry can include its source sentence. The
+individual checks also run on a draft that
+passed the whole-document check. Adding only double quotation marks to a
+source sentence or introducing a terminal ellipsis triggers refinement.
+Set `initial_rewrite_style="standard"` to send whole unlocked spans in the
+first request. The model must preserve the sentence count in each span.
+The callback restores the source separators and uses the same repair,
+refinement, and validation as the default sentence mode.
+Before a second request, local repair can restore supported data-priority
+and accuracy wording or a matched qualifier about availability, safety rules,
+an announcement channel, mounting conditions, monitoring, a direction
+recommendation, or record handling.
+Matched inspection phrases can retain the tactile qualifier, and matched
+instrument checks can retain the original accuracy or precision claim.
+Matched co-location clauses can retain the named reference point and locality,
+including when a fronted location phrase drops the point of reference.
+Matched record clauses can retain clarity, verifiability, and the stated
+purpose and action scope. Matched clauses can also retain the storage humidity
+qualifier, the opening action before visual inspection, and whether smooth
+operation is described as efficient or productive.
+The strict fallback can recast a bounded `can still …, but …` sentence as a
+concession while keeping the literal capability and contrasting condition.
+It can recast a matched instrument check while keeping its stated outcome
+and preserve explicit causation in supported event-response clauses.
+Supported distribution and awareness clauses keep the stated distribution
+event and the original qualified examples when the strict fallback recasts them.
+Matched mandatory rechecks can move the purpose to the beginning while keeping
+the explicit repetition.
+Matched photography and research clauses can retain the original action,
+color variegation, or scientific accuracy. Matched optical fitting clauses
+can retain the original scope of the lens adjustment.
+Matched preservation clauses can retain the significance of an engineering
+practice and the historical accuracy or precision qualification.
+The corrected draft must pass the same sentence and document validation.
+The same literal repairs apply to refinement responses from either model.
+The primary response is repaired before the alternate model is considered.
+The checked repairs include restoring a missing leading bold step label and
+preserving a matched example qualifier about using a level.
+The second request uses `residual_seed` and
+temperature 0.4. For a copied or vetoed sentence in
+a valid second response, a local recast handles selected English tracking
+assurances, required two-setting tests, negative conditionals, unquoted
+contractions, unquoted incident descriptions with an explicit frequency,
+unquoted comparisons or lifting phrases with explicit timing, unquoted
+assurances that a battery is charged, and unquoted descriptions of a role
+in a relationship. It also supports selected unquoted statements that pair
+crucial timing with a required action or distinguish a direct benefit from
+a contribution to another outcome. Other bounded recasts preserve explicit
+preparation conditions, unobstructed terrain, and help offered to reduce costs.
+For selected comparisons tied to an imminent action, the recast repositions
+the connective while preserving the comparison, obligation and timing.
+Every final replacement must differ from its source and pass the sentence fact
+check. A verbatim copy with a model response label such as `Original:` also
+triggers refinement. Existing complete double-quoted or guillemet-quoted passages must keep
+their exact contents and order. For selected short attributions such as
+`He told them,`, the local recast changes the attribution while copying
+the original quotation and participants.
+The assembled document must pass the whole-document guard.
+
+Set `residual_fallback_model` to an alternate model on the same endpoint to
+allow one extra request if the primary refinement fails or leaves a copied or
+vetoed sentence. The alternate receives the same original sentences. The
+strategy keeps acceptable primary sentences, applies the same checks to
+alternate replacements, and tries the local recast for remaining sentences
+with a valid response. Omitting the parameter keeps the single-model strategy.
 
 ```python
 from remove_ai_watermarks import remove_text_invisible
@@ -1665,6 +1767,31 @@ callbacks = build_text_api_strict_residual_rewriter(
 remove_text_invisible(input_path, output_path, **callbacks)
 ```
 
+For OpenAI-compatible remote endpoints (such as OpenRouter) that require a
+top-level JSON object schema and benefit from LLM-backed semantic verification,
+use `build_text_api_verified_rewriter` (or standalone
+`build_text_api_semantic_validator`):
+
+```python
+import os
+from remove_ai_watermarks import remove_text_invisible
+from remove_ai_watermarks.text_api import build_text_api_verified_rewriter
+
+callbacks = build_text_api_verified_rewriter(
+    base_url="https://openrouter.ai/api/v1",
+    model="deepseek/deepseek-v4.1-flash-1017",
+    verifier_model="qwen/qwen4-max",
+    api_key=os.environ["OPENROUTER_API_KEY"],
+)
+remove_text_invisible(input_path, output_path, **callbacks)
+```
+
+`build_text_api_verified_rewriter` returns `document_rewriter`,
+`document_validator`, and `document_repairer`. If the semantic validator rejects
+the initial rewrite, its `reason` is passed to `document_repairer` for one
+targeted repair attempt. Set `use_heuristic_guard=True` to additionally apply
+`verify_text_rewrite_facts` before calling the LLM verifier.
+
 Set `rewrite_style="recast"` to ask the model to change sentence openings
 and clause structure in the initial draft. Repair requests still use
 the fidelity correction instruction. The default style is `"standard"`.
@@ -1675,6 +1802,9 @@ Whether a seed makes output repeatable depends on the endpoint.
 Set `rewrite_style="sentence"` to send all sentences in one request while
 requiring one replacement per sentence in the same order. The adapter uses a
 lightweight English sentence splitter and restores the original separators.
+For generation, it masks quoted numeric literals and restores them from
+the source. If a closing quote follows sentence-ending punctuation and
+precedes a new sentence, that sentence can occupy its own request slot.
 The caller still supplies the document reviewer.
 
 For an endpoint that supports array-shaped JSON Schema output, set
@@ -1752,9 +1882,11 @@ amount/unit pairs and masked as whole phrases by the local rewriters. This cover
 selected English/Russian units, case-sensitive symbols (`mW` differs from `MW`),
 registered square-unit forms, slash compounds whose atoms are all recognized,
 and the existing Russian duration adjectives. Numeric bounds include the unit
-when recognized. Symbol/word aliases can compare equal; arithmetic conversion
+when recognized. In a selected English comparison of two loads, a repeated
+unit can be implied or written out when the two literal locations, their amounts,
+and the stated material agree. Symbol/word aliases can compare equal; arithmetic conversion
 such as `1000 m` to `1 km` is not implemented. Prefix currencies, unknown units,
-unregistered products/powers, ambiguous unit words and source-to-role binding
+unregistered products/powers, ambiguous unit words and general source-to-role binding
 remain outside this check. Short unit symbols can be ambiguous; English `in`
 and Russian `г`/`с` are deliberately excluded. Quantity checks still do not
 prove semantic equivalence or protect every measurement expression.

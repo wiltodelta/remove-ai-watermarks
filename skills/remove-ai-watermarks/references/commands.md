@@ -341,12 +341,24 @@ meaning preservation. These options require a build whose `--help` lists them;
 this pending surface is not a published release claim. This is best-effort:
 invalid candidates can be refused, and a returned rewrite is not a verified
 private-provider watermark removal. Review facts and language before using it.
+For a model already served by local Ollama, install `text-api` and pass
+`--rewriter-backend ollama --rewriter-model <name>`. Use
+`--ollama-timeout <seconds>` to adjust the 185-second timeout per request.
+For an explicit OpenAI-compatible Chat Completions API endpoint (such as
+OpenRouter) with LLM semantic verification and one targeted repair pass,
+install `text-api` and pass
+`--rewriter-backend api --api-url <url> --rewriter-model <model>` with optional
+`--api-key-env <VAR>`, `--verifier-model <model>`, and `--api-timeout <seconds>`.
 Optional `--allow-partial` keeps rejected paragraph clusters unchanged and prints
 `PARTIAL`; it requires regeneration and can leave marked prose. An explicitly
 requested partial output returns 0. All-prose refusal still fails without replacing
 the destination; default strict mode aborts on the first rejected cluster.
 For local server backends and a second pass over retained sentences, check
-the installed command's help for availability. See the
+the installed command's help for availability. Builds that support whole-span
+Ollama rewriting can split or combine sentences within an unlocked span while
+checking document facts and retaining locked spans. When combined with strict
+sentence repair, the first request sends whole spans and the response must
+preserve each span's sentence count. See the
 [CLI guide](https://github.com/wiltodelta/remove-ai-watermarks/blob/main/docs/cli.md)
 for setup and constraints.
 

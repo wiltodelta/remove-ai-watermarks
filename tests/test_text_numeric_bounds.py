@@ -53,3 +53,16 @@ def test_equivalent_numeric_bounds_are_accepted(source, candidate):
 )
 def test_numeric_bounds_and_real_negation_cannot_be_dropped_or_inverted(source, candidate):
     assert not verify_text_rewrite_facts(source, candidate)
+
+
+def test_a_suitable_duration_does_not_become_a_minimum():
+    source = "The study aims to determine the appropriate drying times needed for the adhesives to form bonds."
+    equivalent = "The study aims to identify the suitable drying durations needed for the adhesives to form bonds."
+    minimum = "The goal is to identify the minimum drying durations required for adhesives to bond securely."
+
+    assert verify_text_rewrite_facts(source, equivalent)
+    assert not verify_text_rewrite_facts(source, minimum)
+    assert not verify_text_rewrite_facts(minimum, source)
+    assert not verify_text_rewrite_facts(minimum, minimum.replace("minimum", "maximum"))
+    assert verify_text_rewrite_facts(minimum, minimum.replace("minimum", "shortest"))
+    assert verify_text_rewrite_facts(source, minimum.replace("drying", "curing"))

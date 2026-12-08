@@ -2919,7 +2919,7 @@ def cmd_text_metadata(
     )
 
 
-_TextBackend = Literal["transformers", "mlx", "ollama"]
+_TextBackend = Literal["transformers", "mlx", "ollama", "api"]
 
 
 class _TextRewriteOptions(TypedDict, total=False):
@@ -2937,17 +2937,84 @@ def _text_rewrite_options(
     backend: _TextBackend,
     model: str | None,
     ollama_url: str | None,
+    ollama_timeout: float | None,
     seed: int,
     allow_partial: bool,
     strict_residual: bool,
+    rewrite_spans: bool,
+    api_url: str | None = None,
+    api_key_env: str | None = None,
+    api_timeout: float | None = None,
+    verifier_model: str | None = None,
 ) -> _TextRewriteOptions:
     from remove_ai_watermarks.text import DEFAULT_TEXT_REWRITER_MODEL, verify_text_rewrite_facts
 
+    if backend != "api":
+        if api_url is not None:
+            raise click.UsageError("--api-url requires --rewriter-backend api")
+        if api_key_env is not None:
+            raise click.UsageError("--api-key-env requires --rewriter-backend api")
+        if api_timeout is not None:
+            raise click.UsageError("--api-timeout requires --rewriter-backend api")
+        if verifier_model is not None:
+            raise click.UsageError("--verifier-model requires --rewriter-backend api")
     if backend != "ollama":
         if ollama_url is not None:
             raise click.UsageError("--ollama-url requires --rewriter-backend ollama")
+        if ollama_timeout is not None:
+            raise click.UsageError("--ollama-timeout requires --rewriter-backend ollama")
         if strict_residual:
             raise click.UsageError("--strict-residual requires --rewriter-backend ollama")
+        if rewrite_spans:
+            raise click.UsageError("--rewrite-spans requires --rewriter-backend ollama")
+
+    def _guard_unchanged(
+        rewriter: Callable[[tuple[str, ...]], tuple[str, ...]], label: str
+    ) -> Callable[[tuple[str, ...]], tuple[str, ...]]:
+        if allow_partial:
+            return rewriter
+
+        def wrapped(original: tuple[str, ...]) -> tuple[str, ...]:
+            candidate = rewriter(original)
+            if any(left == right for left, right in zip(original, candidate, strict=True)):
+                raise RuntimeError(f"{label} returned an unchanged prose span. Use --allow-partial to retain it.")
+            return candidate
+
+        return wrapped
+
+    if backend == "api":
+        import os
+
+        if not model or not model.strip():
+            raise click.UsageError("--rewriter-backend api requires an explicit --rewriter-model")
+        if not api_url or not api_url.strip():
+            raise click.UsageError("--rewriter-backend api requires an explicit --api-url")
+        api_key: str | None = None
+        if api_key_env is not None:
+            env_name = api_key_env.strip()
+            if not env_name:
+                raise click.UsageError("--api-key-env must be a nonempty environment variable name")
+            api_key = os.environ.get(env_name, "").strip() or None
+            if api_key is None:
+                raise click.UsageError(f"Environment variable {env_name!r} is not set or empty")
+
+        from remove_ai_watermarks.text_api import build_text_api_verified_rewriter
+
+        callbacks = build_text_api_verified_rewriter(
+            base_url=api_url,
+            model=model,
+            api_key=api_key,
+            verifier_model=verifier_model,
+            timeout=90.0 if api_timeout is None else api_timeout,
+            seed=seed,
+        )
+        return {
+            "allow_partial": allow_partial,
+            "document_rewriter": _guard_unchanged(callbacks["document_rewriter"], "Text API"),
+            "document_validator": callbacks["document_validator"],
+            "document_repairer": callbacks["document_repairer"],
+        }
+    if backend != "ollama":
         return {
             "seed": seed,
             "allow_partial": allow_partial,
@@ -2969,32 +3036,35 @@ def _text_rewrite_options(
     from remove_ai_watermarks.text_api import build_text_api_document_rewriters, build_text_api_strict_residual_rewriter
 
     limit_field = "max_tokens"
+    timeout = 185 if ollama_timeout is None else ollama_timeout
     if strict_residual:
         return {
             **build_text_api_strict_residual_rewriter(
-                base_url=base_url, model=model, seed=seed, completion_token_field=limit_field
+                base_url=base_url,
+                model=model,
+                seed=seed,
+                completion_token_field=limit_field,
+                timeout=timeout,
+                initial_rewrite_style="standard" if rewrite_spans else "sentence",
             )
         }
     rewrite, _ = build_text_api_document_rewriters(
         base_url=base_url,
         model=model,
-        rewrite_style="sentence",
+        rewrite_style="standard" if rewrite_spans else "sentence",
         structured_output=True,
         disable_reasoning=True,
         max_completion_tokens=2048,
         completion_token_field=limit_field,
-        timeout=185,
+        timeout=timeout,
         temperature=0,
         seed=seed,
     )
 
-    def rewrite_document(original: tuple[str, ...]) -> tuple[str, ...]:
-        candidate = rewrite(original)
-        if not allow_partial and any(left == right for left, right in zip(original, candidate, strict=True)):
-            raise RuntimeError("Local Ollama returned an unchanged prose span. Use --allow-partial to retain it.")
-        return candidate
-
-    return {"document_rewriter": rewrite_document, "document_validator": verify_text_rewrite_facts}
+    return {
+        "document_rewriter": _guard_unchanged(rewrite, "Local Ollama"),
+        "document_validator": verify_text_rewrite_facts,
+    }
 
 
 @cmd_text.command("invisible")
@@ -3004,13 +3074,32 @@ def _text_rewrite_options(
 @click.option("--allow-partial", is_flag=True, help="Keep rejected prose unchanged and report partial regeneration.")
 @click.option(
     "--rewriter-backend",
-    type=click.Choice(["transformers", "mlx", "ollama"]),
+    type=click.Choice(["transformers", "mlx", "ollama", "api"]),
     default="transformers",
     show_default=True,
 )
 @click.option("--rewriter-model", help="Checkpoint path or model ID for the selected backend.")
 @click.option("--ollama-url", help="Local Ollama Chat Completions base URL (default: http://127.0.0.1:11434/v1).")
+@click.option(
+    "--ollama-timeout",
+    type=click.FloatRange(min=0, min_open=True),
+    help="Ollama timeout per request in seconds (default: 185).",
+)
 @click.option("--strict-residual", is_flag=True, help="With Ollama, regenerate retained sentences in a second pass.")
+@click.option(
+    "--rewrite-spans", is_flag=True, help="With Ollama, allow sentence boundaries to change within prose spans."
+)
+@click.option("--api-url", help="OpenAI-compatible Chat Completions base URL for --rewriter-backend api.")
+@click.option("--api-key-env", help="Environment variable holding the bearer API key for --rewriter-backend api.")
+@click.option(
+    "--api-timeout",
+    type=click.FloatRange(min=0, min_open=True),
+    help="API timeout per request in seconds (default: 90).",
+)
+@click.option(
+    "--verifier-model",
+    help="Model ID for LLM semantic verification with --rewriter-backend api (default: --rewriter-model).",
+)
 def cmd_text_invisible(
     source: Path,
     output: Path | None,
@@ -3019,7 +3108,13 @@ def cmd_text_invisible(
     rewriter_backend: _TextBackend,
     rewriter_model: str | None,
     ollama_url: str | None,
+    ollama_timeout: float | None,
     strict_residual: bool,
+    rewrite_spans: bool,
+    api_url: str | None,
+    api_key_env: str | None,
+    api_timeout: float | None,
+    verifier_model: str | None,
 ) -> None:
     """Remove statistical token watermarks by regenerating unlocked prose spans."""
     from remove_ai_watermarks.text import remove_text_invisible
@@ -3030,7 +3125,20 @@ def cmd_text_invisible(
         result = remove_text_invisible(
             source,
             output,
-            **_text_rewrite_options(rewriter_backend, rewriter_model, ollama_url, seed, allow_partial, strict_residual),
+            **_text_rewrite_options(
+                rewriter_backend,
+                rewriter_model,
+                ollama_url,
+                ollama_timeout,
+                seed,
+                allow_partial,
+                strict_residual,
+                rewrite_spans,
+                api_url=api_url,
+                api_key_env=api_key_env,
+                api_timeout=api_timeout,
+                verifier_model=verifier_model,
+            ),
         )
     except (OSError, RuntimeError, UnicodeDecodeError, ValueError) as e:
         raise click.ClickException(str(e)) from e
@@ -3058,13 +3166,32 @@ def cmd_text_invisible(
 @click.option("--allow-partial", is_flag=True, help="Keep rejected prose unchanged and report partial regeneration.")
 @click.option(
     "--rewriter-backend",
-    type=click.Choice(["transformers", "mlx", "ollama"]),
+    type=click.Choice(["transformers", "mlx", "ollama", "api"]),
     default="transformers",
     show_default=True,
 )
 @click.option("--rewriter-model", help="Checkpoint path or model ID for the selected backend.")
 @click.option("--ollama-url", help="Local Ollama Chat Completions base URL (default: http://127.0.0.1:11434/v1).")
+@click.option(
+    "--ollama-timeout",
+    type=click.FloatRange(min=0, min_open=True),
+    help="Ollama timeout per request in seconds (default: 185).",
+)
 @click.option("--strict-residual", is_flag=True, help="With Ollama, regenerate retained sentences in a second pass.")
+@click.option(
+    "--rewrite-spans", is_flag=True, help="With Ollama, allow sentence boundaries to change within prose spans."
+)
+@click.option("--api-url", help="OpenAI-compatible Chat Completions base URL for --rewriter-backend api.")
+@click.option("--api-key-env", help="Environment variable holding the bearer API key for --rewriter-backend api.")
+@click.option(
+    "--api-timeout",
+    type=click.FloatRange(min=0, min_open=True),
+    help="API timeout per request in seconds (default: 90).",
+)
+@click.option(
+    "--verifier-model",
+    help="Model ID for LLM semantic verification with --rewriter-backend api (default: --rewriter-model).",
+)
 def cmd_text_all(
     source: Path,
     output: Path | None = None,
@@ -3074,7 +3201,13 @@ def cmd_text_all(
     rewriter_backend: _TextBackend = "transformers",
     rewriter_model: str | None = None,
     ollama_url: str | None = None,
+    ollama_timeout: float | None = None,
     strict_residual: bool = False,
+    rewrite_spans: bool = False,
+    api_url: str | None = None,
+    api_key_env: str | None = None,
+    api_timeout: float | None = None,
+    verifier_model: str | None = None,
 ) -> None:
     """Strip deterministic text provenance and optionally regenerate prose spans."""
     from remove_ai_watermarks.text import remove_text_all
@@ -3083,7 +3216,19 @@ def cmd_text_all(
         raise click.UsageError("--allow-partial requires --invisible")
     if strict_residual and not invisible:
         raise click.UsageError("--strict-residual requires --invisible")
-    if not invisible and (rewriter_backend != "transformers" or rewriter_model is not None or ollama_url is not None):
+    if rewrite_spans and not invisible:
+        raise click.UsageError("--rewrite-spans requires --invisible")
+    if ollama_timeout is not None and not invisible:
+        raise click.UsageError("--ollama-timeout requires --invisible")
+    if not invisible and (
+        rewriter_backend != "transformers"
+        or rewriter_model is not None
+        or ollama_url is not None
+        or api_url is not None
+        or api_key_env is not None
+        or api_timeout is not None
+        or verifier_model is not None
+    ):
         raise click.UsageError("Rewriter backend/model options require --invisible")
     _banner()
     stages = (
@@ -3097,7 +3242,20 @@ def cmd_text_all(
             source,
             output,
             include_invisible=invisible,
-            **_text_rewrite_options(rewriter_backend, rewriter_model, ollama_url, seed, allow_partial, strict_residual),
+            **_text_rewrite_options(
+                rewriter_backend,
+                rewriter_model,
+                ollama_url,
+                ollama_timeout,
+                seed,
+                allow_partial,
+                strict_residual,
+                rewrite_spans,
+                api_url=api_url,
+                api_key_env=api_key_env,
+                api_timeout=api_timeout,
+                verifier_model=verifier_model,
+            ),
         )
     except (OSError, RuntimeError, UnicodeDecodeError, ValueError) as e:
         raise click.ClickException(str(e)) from e

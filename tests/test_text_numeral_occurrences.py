@@ -33,6 +33,32 @@ def test_changed_numeral_multiplicity_is_rejected(source, candidate):
     assert not lib.verify_text_rewrite_facts(source, candidate)
 
 
+@pytest.mark.parametrize("quantity", ["countless", "hundreds of", "millions of"])
+def test_explicit_approximate_scale_is_preserved(quantity):
+    source = "The vault houses thousands of species, each with a distinct role."
+    equivalent = "Thousands of species, each with a distinct role, are housed in the vault."
+    changed = source.replace("thousands of", quantity)
+    assert lib.verify_text_rewrite_facts(source, equivalent)
+    assert not lib.verify_text_rewrite_facts(source, changed)
+    assert not lib.verify_text_rewrite_facts(changed, source)
+    assert lib.verify_text_rewrite_facts(source, changed.replace("species", "trays"))
+
+
+@pytest.mark.parametrize("expression", ["Several dozen", "A few dozen", "Dozens of"])
+def test_approximate_dozens_cannot_be_added_or_removed(expression):
+    source = "Several young apprentices carefully applied resin to their models."
+    changed = f"{expression} trainees carefully applied resin to their models."
+    assert not lib.verify_text_rewrite_facts(source, changed)
+    assert not lib.verify_text_rewrite_facts(changed, source)
+
+
+def test_approximate_dozens_survive_rephrasing():
+    source = "Several dozen young apprentices carefully applied resin to their models."
+    equivalent = "Resin was carefully applied to their models by dozens of young apprentices."
+    assert lib.verify_text_rewrite_facts(source, equivalent)
+    assert lib.verify_text_rewrite_facts(equivalent, source)
+
+
 @pytest.mark.parametrize(
     ("source", "candidate"),
     [
@@ -80,6 +106,20 @@ def test_indefinite_participle_substitute_remains_in_prose():
     assert masked.startswith("A partly filled one, a fully sealed one,")
     assert list(replacements.values()) == ["one"]
     assert lib._extract_numeral_occurrences("a partly filled one-litre bottle") == ("1",)
+
+
+def test_identifier_comparison_can_use_a_definite_substitute():
+    source = "The clerk compares the inventory number shown on the scanner to the number on the label."
+    candidate = source.replace("to the number", "to the one")
+    assert lib.verify_text_rewrite_facts(source, candidate)
+    assert lib.verify_text_rewrite_facts(candidate, source)
+    assert lib._mask_local_rewrite_facts(candidate) == (candidate, {})
+
+
+def test_identifier_comparison_keeps_an_indefinite_count():
+    assert lib._extract_numeral_occurrences(
+        "The clerk compares the inventory number shown on the scanner to one on the label."
+    ) == ("1",)
 
 
 def test_legacy_value_set_still_deduplicates_for_callers():

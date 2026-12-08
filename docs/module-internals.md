@@ -4299,6 +4299,7 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   `split_protected_text_spans` locks fenced code blocks, inline code, display and
   inline LaTeX math, URLs, file paths, HTML blocks/tags, and Markdown structure,
   substituting `[[RAIW_SPAN_k]]` placeholders during paragraph rewriting.
+  A leading UTF-8 BOM is kept outside the prose and first-line Markdown syntax.
   Single-dollar math requires non-whitespace at both inner edges and a closing
   dollar not followed by a digit, so separate currency amounts do not lock the
   intervening prose. The pipeline continues by
@@ -4318,6 +4319,23 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   matching assertion. Matching recognizes regular singular present forms,
   bounded condition examples, and a definite noun with a single matching
   antecedent in the preceding sentence. Ambiguous matches are left unresolved.
+  The fact guard also distinguishes a possible recurring event from an
+  unqualified occurrence when the event and explicit calendar interval match.
+  For aligned sentences, `have to`, `has to`, and `had to` count as
+  obligation cues. A requirement in a different sentence cannot stand in for
+  a removed obligation in the matched sentence.
+  A newly introduced `or` cannot split a repeated two-word expression into
+  alternatives, such as turning `repair cafe` into `repair or cafe`.
+  Matching English group rosters distinguish an inclusion statement from an
+  exhaustive list when both versions name the same group and people, including
+  rosters introduced by a shared affiliation and selected maritime crew lists
+  containing named officer roles and deckhands. A directly adjacent
+  `this group` reference to a harbor crew also preserves this distinction
+  when the list uses an explicit inclusion or complete-membership phrase.
+  Matched reactions distinguish feeling dismay, disappointment, surprise,
+  or relief from explicitly expressing it.
+  Aligned same-day timing phrases preserve the distinction between an
+  unspecified earlier time and an explicit morning, afternoon, or evening.
 
   The optional `rewriter_backend="mlx"` uses cached local MLX loading on Apple
   silicon without requiring Torch for generation. Availability checks the concrete
@@ -4331,12 +4349,15 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   does not supply a semantic-equivalence judge. Selected English necessity forms
   (`need`, `needs`, `needed`, `needing`, `require`, `requires`, `required`,
   `necessary`, `necessity for`) share the requirement category; material needs are not discarded
-  merely because they lack an infinitive. Scope and actor binding remain heuristic.
+  merely because they lack an infinitive. Passive `obligated to` and `obliged to`
+  also express a requirement before selected explicit actions such as checking,
+  verifying, or signing. Scope and actor binding remain heuristic.
   Selected explicit seasons also survive the shared fact check. Bare `spring`
   and `fall` are ambiguous and serve only as aliases for explicit counterparts;
   they do not independently assert seasonal timing. A spring-to-autumn range
   contributes both seasons. This catches observed season loss/range expansion
   without treating a fall-related injury or a natural spring as a calendar fact.
+  Explicit English off-season timing is preserved across common spellings.
   It does not bind a season to an actor/event or establish temporal equivalence.
 
   `_extract_normalized_numerals` preserves its legacy set default and exposes a
@@ -4391,12 +4412,32 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   about users narrowing their searches as a capability. It can equate
   `allowing` and `enabling` in those matched frames. Unmatched actors, actions,
   and separate permission clauses still go through the constraint check.
+  Explicit requirement cues include both finite and participial forms of
+  `require`, such as “a reading that requires attention” and “a reading
+  requiring attention.” The phrase `without requiring` leaves the absence
+  of a prerequisite to the ordinary negation check.
 
   For bare numeral comparison, the shared fact guard treats the ordered opening
   pair “In one scenario,” and “In the second scenario,” as equivalent to
   “In a particular situation,” and “In another scenario,”. It still compares
   the numerical claims inside the examples and the count in a lone scenario.
   Local fact masking keeps its original numeral treatment.
+
+  In matched return-seal clauses, the shared fact guard keeps “a different
+  crate for the order” distinct from “a crate corresponding to a different
+  order.” It compares explicit, unambiguous clause forms on both sides.
+  In strict residual mode, a matched clerk's verification sentence can move
+  the encounter clause inside the sentence while keeping its seal-to-crate
+  relation and the clerk's verification task intact.
+
+  A matched explicit `before` clause keeps lifting distinct from removal
+  when both clauses name the same object and state a relative origin.
+  Strict residual repair can restore the source verb when the remainder
+  of the clause is unchanged.
+  Matching explicit oversize conditions distinguish equipment damage
+  from destruction for the same named item.
+  Explicit conditions for the same compatible part distinguish misplacement
+  from unspecified absence or unavailability.
 
   `build_text_api_rewriter` is an explicit Python API opt-in. It owns masking,
   the unchanged shared `_TEXT_REWRITE_SYSTEM_PROMPT`, restoration and the same
@@ -4452,27 +4493,294 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   `with`. For supported actions, it detects when the same description becomes
   a separate subject or a passive participant paired with the original title.
   It recognizes selected greeting and handover aliases, and either order of
-  two determiner-led description details. `_extract_event_phases` maps
+  two determiner-led description details. `_swaps_explicit_action_roles`
+  checks reciprocal swaps of explicit job roles across two matched
+  action–object pairs. It recognizes selected affirmative active and passive
+  clauses in separate sentences or two complete clauses joined by `and`.
+  It ignores quoted or locked spans and abstains on conflicting actors for
+  the same pair. `_changes_verification_scope` detects when an explicit
+  follow-up check becomes a purpose or result in selected active and
+  passive clauses with the same actor and both propositions. It also preserves
+  the stated purpose of an inspection when the actor, inspected item, and
+  described outcome match. Matched instrument checks preserve whether an
+  outcome is asserted or intended and whether the stated condition continues.
+  In matched inspection clauses, the thing checked for stays the target.
+  Matched clauses also preserve whether a necessity qualifies a plural
+  referent or the whole claim, and whether a contingency governs a
+  resource's benefit alone or its stated importance as well. For an explicit
+  English prerequisite such as “Stable pressure is essential for safe
+  filtration,” the validator rejects swapping the two literal arguments.
+  The outcome can come first in a “For safe filtration, …” clause. In matched
+  “proper installation” or “correct installation” phrases, changing “of the
+  housing” to “on the housing” makes the component an installation site and
+  fails validation. A continuing
+  condition stays distinct from the named audience's perception of it.
+  Matched preparation and distribution clauses distinguish a stated handout
+  from preparation for that handout to the same recipients.
+  Matched mandatory checks preserve repetition for the same actor, item, and
+  stated purpose, including when the purpose moves to the beginning.
+  Matched practical-condition examples preserve awareness versus monitoring
+  and the explicit possibility of the examples.
+  An optional check explicitly limited to
+  functionality keeps that scope when the rewritten clause introduces a
+  matched claim about meeting appearance standards. Matched standards clauses
+  retain the direction between a stated requirement and meeting the standard.
+  Matched stage inspection and readiness clauses preserve the stated stage
+  manager, director, or assistant role for the same item.
+  Matched contrast clauses preserve an explicit `can still` capability when
+  the subject, lexical action, and contrasting condition match.
+  `_changes_inspection_target` preserves the difference between inspecting
+  an item for possible defects and examining those defects on the item.
+  `_changes_worker_duty_scope` distinguishes workers from employees when
+  both versions place the same explicit duty on every member of the group.
+  `_changes_documentation_reporting_scope` keeps record creation distinct
+  from reporting when the issues, recipient and surrounding condition match.
+  `_extract_event_phases` maps
   selected affirmative English clauses to a plan, attempt or completed action.
   It compares literal actor/object pairs across selected active and passive
   forms, plus a shelter/refuge pair with a matching location string. Mixed
   evidence for the same pair and unmatched clauses abstain.
+  `_changes_measurement_completion` also compares stated decisions to measure
+  against affirmative measurements using the same actor, instrument, quantity
+  type and pair of endpoints. It recognizes direct measurement and completed
+  tool use, leaving mixed or unmatched statements unresolved.
+  `_changes_dimension_action` distinguishes measuring a physical dimension
+  from recording it for a matched actor and item in selected English frames.
+  `_changes_archive_medium` recognizes a switch between explicit film and video
+  archive descriptions when each version names only one of those media.
   `_changes_influence_qualification` compares selected affirmative English
   influence clauses. The key binds the factor, first `how` effect and any
   leading `in` condition. A narrow alias binds `surface absorbency of` to
   `level of surface absorption in` for the same following object. Ambiguous
   or unmatched frames abstain, and generic unmodified `can`/indicative pairs
-  remain eligible. Selected explicit
-  approval, permission, responsibility, restriction and requirement families in
-  English and Russian must agree. `_REWRITE_CONSTRAINT_PATTERNS` retains selected
+  remain eligible. `_changes_contribution_strength` compares selected English
+  present-tense claims about maintaining, preserving, preventing or reducing
+  the same stated result. It detects a switch between `helps (to)` and a direct
+  assertion when the literal actor, verb and result match across active or
+  passive voice. A separate bounded `as they` frame binds explicitly mentioned
+  records or documents to their contribution to quality or design standards for the
+  finished product, with selected maintenance and standards aliases. For
+  `maintaining … is achieved through` phrasing it matches the same process,
+  maintenance result, and `keeping` mechanism in an active clause. For
+  `key to ensuring` phrasing, the check preserves the contribution qualifier
+  when both the factor and the intended result match. Mixed or
+  unmatched claims are left unresolved.
+  Matched `conducive to` clauses distinguish favorable conditions from
+  making a result possible and accompanying circumstances from stated causes.
+  `_changes_asserted_outcome` distinguishes a supported affirmative
+  `ensures` clause from a fronted `to ensure` purpose with the same literal
+  actor and outcome. It abstains on mixed claims and ignores quoted or locked
+  spans.
+  `_changes_instruction_collaboration` compares selected affirmative English
+  instruction frames with the same explicit recipient, providers and topic.
+  It distinguishes receiving instructions from working with the providers and
+  recognizes collaboration stated separately with the same participants.
+  `_changes_observation_attribution` distinguishes a witnessed incident from a bare
+  occurrence for selected English clauses with a matched incident and literal
+  location. It ignores quoted or locked text and allows nearby observation cues.
+  `_changes_item_processing_operation` distinguishes sorting from collection in
+  selected before and after clauses. It matches the literal actor, items and
+  temporal relation, and leaves mixed operation matches unresolved.
+  `_changes_oversight_scope` checks selected English oversight clauses with
+  the same literal subgroup and task. A team acting with an explicitly included
+  subgroup cannot become the subgroup acting alone. Mixed scopes abstain.
+  `_changes_conditional_continuation` checks optional versus asserted progress
+  for English `if` clauses with the same literal condition, actor, and work.
+  It recognizes selected `proceed`, `go ahead`, and `move forward` forms.
+  When both versions explicitly determine a duration for the same named
+  activity, the fact guard distinguishes suitability from a minimum or maximum.
+  `_changes_corrective_condition` distinguishes a discrepancy-triggered
+  correction or adjustment from the same alternatives stated unconditionally.
+  `_swaps_timing_and_means` binds fronted `before` and `by` clauses to the
+  same literal verification or preparation action. It accepts reordering
+  the clauses and rejects exchanging which action specifies timing or means.
+  `_changes_fronted_check_timing` compares fronted `when`, `while`, `before`
+  and `after` clauses for selected English verification obligations. It
+  requires the same literal actor and event. A match with multiple timings
+  on either side leaves the comparison unresolved.
+  `_changes_action_stage` distinguishes preparing from proceeding for selected
+  English clauses with the same literal actor and action. Multiple stages for
+  the same actor and action leave the comparison unresolved.
+  Transfer clauses with the same item head and activity distinguish an
+  organizational recipient such as a department from a stage of the process.
+  `_changes_step_handover_order` binds `this step` to the explicit handover of
+  the same item to the same recipient and checks the stated order, including
+  when the temporal clause opens the sentence. It leaves unmatched or mixed
+  descriptions unresolved.
+  `_changes_record_signing` distinguishes signing from completing selected
+  English records when both texts identify the same literal actor and record.
+  For archival cards, it also distinguishes a signature from a matched actor
+  writing a record card in an archival ledger.
+  `_changes_valve_operation` checks explicit opening, closing, or unspecified
+  operation of the same named valve by the same actor. Mixed descriptions
+  for that pair stay unresolved.
+  `_changes_process_evaluation` distinguishes assessing effectiveness or
+  efficacy from assessing efficiency of the same named process. It recognizes
+  selected evaluation verbs and treats `process` and `procedure` alike.
+  It also compares explicit effectiveness and efficiency claims for the same
+  named system, including possessive phrases. In selected English possessive
+  evaluation clauses such as assessing a rotor's aerodynamic efficiency,
+  it compares the criterion when both the item and technical dimension match.
+  `_changes_material_assessment` distinguishes assessing an item's extent
+  and condition from assessing the extent of damage to that item. The
+  strict residual recast preserves both attributes in a possessive form.
+  `_changes_contribution_strength` also distinguishes contributing to a
+  named outcome from ensuring or guaranteeing it in selected additive claims.
+  It distinguishes supporting or boosting efficiency from ensuring efficiency for the
+  same collaboration.
+  `_changes_tear_extent` checks explicit full-length or full-width damage
+  for the same named item and axis.
+  `_changes_temperature_role` distinguishes parenthetical range and threshold
+  labels when the temperature, units, process, and material match.
+  `_changes_edge_alignment` distinguishes aligning a placed item with another
+  object's edges from placing the item near those edges, with the same literal
+  actor, item, and reference in both texts.
+  `_changes_slot_alignment_check` distinguishes checking alignment against a
+  reference slot from measuring for curvature or tilt when the actor, part,
+  and slot match in both texts.
+  `_changes_guide_fence_surface_check` keeps explicit smoothness distinct from
+  general surface quality in matched guide fence alignment checks.
+  `_changes_venue_opening_timing` distinguishes a timing statement tied to the
+  opening of a matched venue from an explicit delay at that opening.
+  `_changes_condition_progress` checks selected English statements that say an
+  action keeps a property unchanged or improves it. It requires the same
+  literal target and property on both sides and abstains when either text
+  asserts both maintenance and improvement for that pair.
+  `_changes_physical_change_certainty` distinguishes apparent shrinkage,
+  swelling, cracking, leaking, and warping from direct assertions about the
+  same item and change. It leaves mixed evidence unresolved.
+  `_changes_incident_causality` distinguishes the context of an explicit
+  English incident from a stated cause. It compares selected incident nouns
+  and otherwise matching activities, treating a few short lexical variants
+  as equivalent for matching. It abstains when either text uses both
+  contextual and causal phrasing for the same activity.
+  `_changes_explicit_tide_condition` distinguishes low or high tide from
+  rising or falling tide when each version states one recognized condition.
+  Equivalent direction terms such as `falling`, `receding`, and `ebbing`
+  share a category. Mixed and unrecognized conditions stay unresolved.
+  `_changes_physical_condition_evidence` compares selected English `if` and
+  `when` clauses for the same literal subject and physical state. A condition
+  based on power, overheating, or leakage cannot become one based on signs
+  of that state. Mixed and unmatched conditions abstain.
+  `_changes_signing_prerequisite` preserves a confirmed good, safe, or working
+  condition before explicitly signing the same record. An endorsement does
+  not establish an explicit signature. The strict source recast can
+  rephrase selected checks beginning with `Upon` while preserving the
+  prerequisite, signer, and record.
+  `_changes_prerequisite_accounting` preserves repeat checking and the
+  requirement to account for every item before the same process resumes.
+  `_changes_battery_charge_state` distinguishes verifying that a battery is
+  charged from checking its charge level for the same literal actor and
+  battery. It leaves mixed and unmatched checks unresolved.
+  `_changes_lifting_origin` distinguishes a stated position from an
+  unspecified or different position for the same literal lifted object.
+  It leaves mixed or unmatched lifting descriptions unresolved.
+  `_changes_piano_lift_route_role` distinguishes a piano loading route
+  using a lift from a route to transport the lift. It requires explicit
+  piano-moving context on the loading side.
+  `_swaps_transport_tool_and_cargo` detects reversals of the same two
+  literal noun phrases in recognized instrument and cargo positions for
+  the same actor. It recognizes explicit use and using clauses and leaves
+  mixed assignments unresolved.
+  `_reverses_explicit_replacement` distinguishes the item removed from its
+  substitute in selected affirmative active and passive clauses. It matches
+  the literal actor, optional timing condition and the same two noun phrases,
+  with mixed assignments left unresolved.
+  `_changes_compass_bearing` binds compass directions to their
+  angles and preserves the explicit true, magnetic, or grid reference.
+  It compares a single recognized bearing per shared angle when either
+  version names a reference.
+  `_changes_gathering_location` compares fronted English locatives
+  such as `east of the library` and `in the eastern section of the library`.
+  It requires the same explicit landmark and the same participant head noun
+  in a recognizable gathering clause. `_changes_explicit_effect_strength`
+  distinguishes eliminating from reducing an effect in explicit English
+  clauses when the cause and affected property match. Both comparisons
+  leave absent, unmatched, or mixed descriptions unresolved.
+  `_changes_ventilation_energy_flow` distinguishes a building's energy
+  loss from its consumption in explicit amount clauses citing poor
+  ventilation. It recognizes selected aliases for a house.
+  `_changes_weather_planning_factor` distinguishes weather from climate
+  in explicit clauses about factors to consider. It leaves mixed factors
+  unresolved.
+  `_changes_shutdown_step_scope` distinguishes a named step that is part
+  of a pre-shutdown checklist or inventory from a step described as the
+  entire checklist or inventory.
+  `_changes_data_quality_criterion` distinguishes validity, accuracy, and
+  legitimacy when paired with reliability of the same data.
+  `_changes_cable_inspection` checks selected descriptions of flagging
+  unstable cables and keeps fraying distinct from general wear.
+  `_changes_calibration_option` distinguishes calibration from adjustment
+  when the same instrument is offered alongside repeating a reading and
+  replacing the instrument. `_changes_issue_handling` distinguishes
+  addressing an identified issue from guaranteeing its resolution.
+  The restocking checks distinguish starting, resuming, and carrying out
+  the same actor's inventory restocking. Purchase remedy checks preserve a
+  coupon in the list that also names replacement and refund.
+  Maintenance request checks keep the document type and an explicit
+  submitter. Approval timing checks preserve the stated decision factors.
+  Maintenance review checks also preserve request versus report for the
+  same planned replacement. Data priority checks and matching-sheet
+  checks preserve explicit prioritization and matching requirements.
+  Installation readiness checks distinguish safety standards from regulations
+  when either is an explicit condition of immediate installation.
+  Matched phrases also distinguish spare frames in stock or on hand from
+  spare frames in general, transport protocols from guidelines, and physical
+  from in-person announcements in an email and social media channel list.
+  In bounded phrases, the checks preserve the original monitoring cue,
+  distinguish recommendations from obligations about the same direction,
+  and distinguish handling original records from responsibility for them.
+  Mounting checks distinguish a significant gap from a noticeable one
+  and retain the gallery viewing conditions named for stability.
+  A matched stability test distinguishes the option to shake a mounted
+  label gently from a statement that the attendant shakes it.
+  Archive inspection checks preserve whether one donated atlas or multiple
+  atlases are examined, the matching-sheet requirement in a torn-page search,
+  and uncertainty about whether a torn page needs to be discarded.
+  The alignment check preserves the example qualifier in "a tool such as
+  a level". Bold step labels at sentence boundaries stay in order and keep
+  their original text. Common transitions after the label are parsed as
+  sentence openings when extracting proper names.
+  Common clause openings after bold Markdown role-list labels are excluded
+  from name extraction. A transition after an ATX heading is treated as a
+  sentence opening. Actual names in the prose body remain protected.
+  An unambiguous standalone bullet that defines an abbreviation used
+  elsewhere preserves the association between the expanded name and the
+  abbreviation.
+  Equipment checks distinguish emptying a chamber after heating or firing
+  from removing or releasing the chamber itself, and efficiency from precision when
+  both texts name the same equipment's operation and upkeep.
+  `_changes_inspection_requirement` distinguishes required inspection from
+  required absence of a defect in bounded English clauses. It matches the
+  literal subject and a shared defect, treating leaks and seepage alike.
+  Subjects with both requirements for the same defect leave that comparison
+  unresolved. `_changes_storage_inspection_scope` distinguishes inspection
+  for damage from inspection for wear before returning the same item to storage.
+  It recognizes selected English clauses with the prerequisite before or after
+  the return clause. Matched literal qualifiers distinguish dry from arid or
+  humid storage in an explicit storage example, opening from unsealing before
+  visual inspection of the received items, and efficiency from productivity
+  for the same operation. The strict residual repair restores the source term
+  inside the matched draft sentence. Selected explicit approval, permission, responsibility,
+  restriction and requirement families in English and Russian must agree.
+  `_REWRITE_CONSTRAINT_PATTERNS` retains selected
   literal cue categories: funding availability cannot replace approval, and an
   activity statement cannot become responsibility or permission without a cue
-  mismatch. `_changes_explicit_expected_action` compares sentence-initial
-  affirmative `expected to` and `required to` constructions for the same
-  definite actor and literal action. It treats `agreed upon` and
-  `agreed-upon` alike in the action and abstains on mixed cues for a matched
-  actor/action pair. A requirement elsewhere in the text cannot mask the
-  matched shift. `_constraint_texts_for_capability_frames` supplies one paired English
+  mismatch. English “core duty is”, “main duty is” and “primary duty is”
+  count as responsibility when followed by an explicit action.
+  `_changes_explicit_expected_action` compares affirmative `should`
+  or `expected to` with `must` or `required to` for the same definite actor
+  and literal action. It also handles short fronted timing phrases and
+  parenthetical clauses, including Action, Order, and Condition notes. It treats
+  `agreed upon` and `agreed-upon` alike in the action and abstains on mixed cues for a matched
+  actor/action pair. It also distinguishes advice from instructions to leave
+  or exit the same place when the actor matches. A requirement elsewhere in
+  the text cannot mask the matched shift. For a recognized pair of planned
+  contact channels, the verifier preserves both channels and their conjunction
+  when the sender and recipient match.
+  Explicit two-setting tests distinguish named low and high settings from
+  minimum and maximum on the same item and dimension.
+  `_constraint_texts_for_capability_frames` supplies one paired English
   exception: matching sentence-initial technical subjects, actors, selected
   functional-action families and bounded objects distinguish `allow`/`enable`
   capability paraphrases. Selected object aliases are local to that comparison.
@@ -4509,12 +4817,18 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   Cached next matches are rescanned after overlaps, including name suffixes;
   absent patterns are not repeatedly searched. Superlative-one filtering uses whole-number
   boundaries rather than removing a component of a compound cardinal.
+  In a supported comparison of an explicit identifier, the definite
+  substitute “the one” stays in prose. Indefinite counts are still checked.
   `_MEASUREMENT_GAP` also recognizes a hyphen before selected English duration
   units (hour/day/week/month/year), so four-week and four weeks share a quantity
   and unit in masking, occurrence, measurement and numeric-bound checks. Other
   hyphenated expressions such as 5-m are not claimed as measurements.
   Selected adjacent measurements are compared as amount/unit multisets and masked
-  whole. Registered symbols are case-sensitive; word aliases share canonical
+  whole. For a single supported English comparison of two loads, the verifier
+  can carry the first unit into a parallel second clause with a bare number.
+  It matches the amounts by the two literal locations. Restating the unit
+  requires the same stated material and preserves the multiset outside the pair.
+  Registered symbols are case-sensitive; word aliases share canonical
   units. Known slash compounds and square-unit forms are explicit; Russian
   duration adjectives retain their unit as well as their number. Numeric bounds
   incorporate the recognized unit, preventing swaps between equal values in
@@ -4560,6 +4874,45 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   ownership, implicit scope or bindings to particular items. The check closes an
   observed shared-notebook-to-per-tool-notebook acceptance without claiming full
   semantic equivalence.
+  `_changes_record_update_alternatives` compares one explicit English update
+  object per version. It rejects changing an update to the system or records
+  into an update to system records or to both objects, and the reverse.
+  Unrecognized object phrases and multiple matching updates remain unresolved.
+  `_changes_comparison_purpose` distinguishes checking whether something
+  differs from a reference from ensuring that it differs. It compares
+  explicit inspection clauses with the same inspected object, pronoun and
+  reference. Missing or mixed purposes remain unresolved.
+  `_changes_evidence_target` distinguishes confirming observations or
+  measurements from confirming an explanation or hypothesis. It compares
+  one explicit active or passive confirmation per version and requires the
+  same test, experiment or trial phrase, with “distinct” and “separate”
+  treated alike. Unmatched or multiple confirmations remain unresolved.
+  `_changes_pairwise_inspection` distinguishes comparing two physical parts
+  or two labels on trays from inspecting them individually. It also recognizes
+  two seams on a sail or sailcloth. It requires
+  matching objects and recognizes explicit checks against each other as comparisons.
+  The phrases `tray labels` and `labels on trays` share the same object.
+  Mixed or unmatched actions remain unresolved.
+  Complete straight or curly double quotes and guillemets retain their literal
+  contents in order. A different supported delimiter style can preserve the
+  same quotation.
+  `_changes_expected_report` distinguishes a literal report from findings
+  when both clauses name the same waiting role and the same report owner.
+  `_changes_report_timing` preserves whether the timing of a required action
+  refers to report availability or to receiving the report. A bounded recast
+  can rephrase an availability clause while copying the required action.
+  `_changes_repair_choice` distinguishes deciding between repair and disposal
+  from being required to perform either action. It matches the same object
+  phrase, treating `does not conform to` as `does not match`. Missing or mixed
+  modes remain unresolved.
+  `_changes_retirement_alternative` distinguishes retirement from replacement
+  or removal in a matched repair decision. Selected source recasts preserve
+  the mandatory consideration of retirement and discussions before rehearsal.
+  `_changes_safety_assessment` distinguishes determining whether a mechanism is
+  safe or needs work from determining whether the work is permissible. It
+  compares explicit clauses with the same actor and repair or adjustment terms.
+  `_changes_repair_venue` checks for a substitution between an explicit repair
+  café and repair shop when each version names one venue type.
   `_extract_explicit_signal_directions` maps selected English signal nouns and
   literal group/owner descriptions to explicit `from`/`to` directions, including
   `nod in return to`. Opposite singleton directions for the same signal and
@@ -4591,18 +4944,146 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   `build_text_api_document_rewriters` uses the same single-request Chat
   Completions transport as the passage adapter. It parses ordered JSON strings
   before protected assembly. The transport receives the original prose slots
-  and, for repair, the rejected slots. The caller supplies the full-document
+  and, for repair, the rejected slots. The adapter withholds leading bold
+  Markdown step labels and their spacing from each request. It restores them
+  from the source before assembly. The caller supplies the full-document
   reviewer and its factual and semantic acceptance policy.
   The optional sentence style flattens prose into aligned sentences for both
   calls, then rebuilds each original prose slot with its original separators.
+  Sentence generation masks quoted numeric literals. A terminal mark inside
+  one of those quotes can start a separate request slot for the following
+  sentence. The adapter verifies marker order, restores the literal from the
+  source, and rejoins those request slots with their original separators.
   Fixed-length JSON Schema and reasoning controls are explicit endpoint options.
   The CLI's Ollama backend selects these settings on a loopback endpoint and
   applies the shared fact guard to the complete result. With strict CLI
   settings, a returned unchanged prose slot vetoes publication.
   The opt-in strict residual API and CLI use the document repair callback to
-  restore locally vetoed sentences and the refinement callback to regenerate
-  verbatim retained sentences in one additional structured request. They refuse
-  remaining verbatim sentence slots and failed sentence or document fact checks.
+  repair supported claims in locally vetoed sentences or restore those
+  sentences from the source. A strict first draft can also come from an
+  unlocked-span request if each span preserves its sentence count. Strict
+  processing restores the source separators before individual checks.
+  It uses the refinement callback to regenerate
+  individually rejected sentences and copies of any unlocked source
+  sentence in one additional
+  structured request. The repair callback also restores sentences containing
+  literal name runs missing from the draft when the original prose has enough
+  context to recognize those names. The Python API accepts a `residual_fallback_model` on
+  the same endpoint for one more request when primary refinement fails or leaves
+  copied or vetoed sentences. It sends the same source slots and preserves
+  acceptable primary replacements. Individual checks run even when the draft passes the
+  whole-document check. Adding only straight or curly double quotation marks
+  or a response label such as `Original:` to a source sentence triggers
+  refinement. An entirely unchanged draft stays provisional
+  until refinement finishes.
+  Before and after residual generation, strict refinement restores a definite
+  wear condition when the preceding sentences name the same qualified item.
+  It can also restore a matched tactile inspection qualifier or an accuracy
+  versus precision claim about a scale, gauge, or meter.
+  Other matched qualifiers preserve color variegation, scientific accuracy,
+  and a photographer's action under stated lighting conditions. For a
+  matched lens fitting, the guard also distinguishes an unspecified
+  adjustment from an explicit change in angle, position, or orientation.
+  In matched engineering and safety clauses it distinguishes preserving
+  the practice from preserving its significance. It also preserves a
+  historical accuracy or precision qualifier paired with safety, and the
+  importance or necessity of accuracy or precision in matched equipment claims.
+  Other matched clauses preserve the accuracy of historical records and the
+  scope of a community's history. The guard distinguishes preventing confusion
+  from reducing it in statements about accurate labeling. For a matching
+  collection, catalog, or inventory, it preserves both the quality and access
+  claims across equivalent noun and adjective forms.
+  A matched container sizing statement preserves the named dimensions of the
+  item, including its diameter and wall thickness, and distinguishes how it
+  fits from how it aligns inside the container.
+  A matched statement about base diameter and minimum support height preserves
+  the act of measuring, including when the draft merely records the dimensions.
+  Minimum support height and lowest acceptable height for support both express
+  the height requirement.
+  It also restores an explicit `then` when a size-and-shape check moves its
+  purpose to the front while keeping the same actor, action, and purpose.
+  `_recast_retained_source_sentence` supplies a local recast for copied or vetoed
+  tracking assurances, required two-setting tests, negative conditionals,
+  explicit qualification restrictions, optional checks with two quoted field
+  names, requirements tied to a stated prevention goal,
+  selected unquoted English contractions, incident descriptions, and
+  comparisons or lifting phrases with explicit timing, assurances that a battery
+  is charged, and descriptions of a role in a relationship in a valid second
+  response. It copies
+  the bound actors, objects, settings, and tracking details. The conditional
+  changes only `does not` to `doesn't`. Contraction expansion is limited to
+  `that's not working/functioning/operating` and clause-initial `Once/After/When they've`.
+  An incident recast moves `typically`, `usually`, or `often` to the start of
+  the sentence, retaining the context clause.
+  Preparation, terrain and cost recasts keep the stated conditions, visibility,
+  or assistance while changing the surrounding wording.
+  Timing recasts change `before` to `prior to` and keep the compared parts or
+  seams, or the lifted object and its spatial origin, literal.
+  Baseline recasts move the purpose clause ahead of baseline setup.
+  For selected inspection, load simulation, and documentation sentences,
+  a fixed set of source-derived recasts preserves the action, purpose, and
+  applicable limit. The fact guard filters the alternatives, then the rewriter
+  prefers lower overlap with source word sequences of two to five words.
+  Recalibration recasts preserve the trigger list and its modal force.
+  Bounded relation recasts preserve a tool's stated purposes, the condition
+  for an availability check, and the stated order of required steps. For
+  matching labeled passages, they retain the source heading when they
+  rephrase an assurance or tracking clause. The literal repair also preserves
+  the source reference point and locality in a matched co-location claim.
+  Bounded fallbacks also preserve optional verbal checks, negative assurances,
+  and prerequisites involving both verified items after a step heading.
+  This includes a fronted location phrase that omits the reference point.
+  Matched documentation clauses retain both record clarity and verifiability,
+  the stated potential usefulness, and the action scope in the log.
+  A matched event that triggers a response sequence cannot be rewritten as
+  mere temporal succession. Its source recast keeps the triggering link and
+  the response examples.
+  Duration recasts keep the requirement and its purpose while moving a
+  sentence-initial `Throughout` phrase into the main clause.
+  Data validity recasts preserve the evaluation question and both criteria.
+  Cable inspection recasts move the recording deadline to the front and
+  retain the instability flag and inspection details.
+  Calibration decision recasts keep all three options and the replacement
+  condition. Assurance recasts retain the guaranteed result and the
+  narrower claim that the issue is identified and addressed.
+  Restocking and maintenance request recasts move timing clauses while
+  retaining the action. Approval recasts preserve the responsible actor,
+  assigned duties, and the stated factors when estimating duration.
+  Mounting recasts retain the surface and the instruction to avoid damage.
+  A matched mounting recast retains both opening and hanging a label or
+  sign and moves the viewer's ability to read it into the opening clause.
+  Matching-page recasts preserve the unavailability condition and the
+  reference used to estimate which page or sheet to look for.
+  Data-priority and matching-sheet recasts retain the named priority
+  and the matching-sheet requirement.
+  A matched data-priority repair restores the source priority and strongest
+  accuracy claim. Matched scope repairs restore the source wording for
+  installation safety, spare-frame availability, transport rules, announcement
+  channels, mounting tolerances, gallery viewing conditions, or selected
+  monitoring, direction, and record-handling claims.
+  Scope repairs require one match per affected phrase in the source and draft
+  with the same contextual anchors. The surrounding draft still has to pass
+  normal sentence and document checks.
+  Refinement applies those same literal repairs to primary and alternate
+  responses. It considers the alternate model after repairing the primary
+  response and recasts a source sentence only if it still needs refinement.
+  A missing leading bold step label can be restored before rechecking a
+  plain rewrite. A matched stability recommendation can move its test clause
+  to the beginning while preserving "should" and explicit nonmovement.
+  The torn-page recast preserves both the possibility of salvage and the
+  possibility that discarding other torn pages is required.
+  For selected mandatory comparisons tied to an imminent action, the recast
+  moves `however` after the timing clause and preserves the original obligation.
+  A supported preparation to compare two tray labels can move the stated task
+  and purpose ahead of the unchanged comparison and preparation.
+  Selected direct speech attributions change `told` to `said to` while
+  retaining the original participants and literal quotation.
+  Selected introductory setting phrases can be recast with the main clause
+  copied literally.
+  Selected `Timing is crucial;` sentences move that phrase after the original
+  mandatory action. Selected `not only … but also …` recasts preserve the
+  direct benefit and the separate contribution while changing the connective.
+  Remaining verbatim slots and failed sentence or document checks veto output.
   The dependency-light `text_roles.py` module supplies the optional
   `verify_text_rewrite_loan_roles` callback helper. A caller-owned English parser
   provides complete, exact-input dependency/POS/lemma annotations. Borrow/lend/loan

@@ -5,6 +5,34 @@ import pytest
 from remove_ai_watermarks import text as lib
 
 
+def test_energy_loss_is_distinct_from_energy_consumption_under_the_same_condition():
+    source = "The auditor can determine how much energy the house is losing due to poor ventilation."
+    faithful = "She can estimate the amount of energy the dwelling loses because of inadequate ventilation."
+    changed = "She can estimate the amount of energy the dwelling is expending because of inadequate ventilation."
+    unrelated = "She can estimate the amount of energy the office is expending because of inadequate ventilation."
+
+    assert lib.verify_text_rewrite_facts(source, faithful)
+    assert not lib.verify_text_rewrite_facts(source, changed)
+    assert not lib.verify_text_rewrite_facts(changed, source)
+    assert lib.verify_text_rewrite_facts(source, unrelated)
+
+
+def test_compass_bearings_keep_each_direction_bound_to_its_angle():
+    source = "The first reading showed true south at 230 degrees, while the second indicated true east at 90 degrees."
+    reordered = "The second reading indicated true east at 90 degrees. The first showed true south at 230.0 degrees."
+    swapped = "The readings showed true east at 230 degrees and true south at 90 degrees."
+    changed = "The readings showed actual west at 230 degrees and true west at 90 degrees."
+    unspecified = "The readings showed a precise south direction at 230 degrees and east at 90 degrees."
+    magnetic = "The readings showed magnetic south at 230 degrees and true east at 90 degrees."
+
+    assert lib.verify_text_rewrite_facts(source, reordered)
+    assert not lib.verify_text_rewrite_facts(source, swapped)
+    assert not lib.verify_text_rewrite_facts(source, changed)
+    assert not lib.verify_text_rewrite_facts(source, unspecified)
+    assert not lib.verify_text_rewrite_facts(source, magnetic)
+    assert lib.verify_text_rewrite_facts("The path is north of the wall.", "North of the wall lies the path.")
+
+
 @pytest.mark.parametrize(
     ("source", "candidate"),
     [
@@ -64,6 +92,44 @@ def test_changed_or_dropped_measurement_bindings_are_rejected(source, candidate)
 def test_selected_measurement_aliases_are_equivalent(source, candidate):
     assert lib.verify_text_rewrite_facts(source, candidate)
     assert lib.verify_text_rewrite_facts(candidate, source)
+
+
+@pytest.mark.parametrize(
+    "explicit",
+    [
+        "The east shelf held 14 kilograms of paper, while the west shelf held 11 kilograms.",
+        "The east shelf, she found, carried 14 kilograms of paper, while 11 kilograms sat on the west shelf.",
+        "The west shelf held 11 kilograms of paper, while the east shelf held 14.",
+    ],
+)
+def test_parallel_loads_preserve_the_implied_unit(explicit):
+    source = "She found that the east shelf held 14 kilograms of paper, whereas the west shelf held 11."
+
+    assert lib.verify_text_rewrite_facts(source, explicit)
+    assert lib.verify_text_rewrite_facts(explicit, source)
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        "The east shelf held 14 kilograms of paper, while the west shelf held 11 grams.",
+        "The east shelf held 11 kilograms of paper, while the west shelf held 14 kilograms.",
+        "The west shelf held 14 kilograms of paper, while the east shelf held 11.",
+        "The east shelf held 14 kilograms of paper, while the rear shelf held 11 kilograms.",
+    ],
+)
+def test_parallel_loads_preserve_the_amount_unit_and_location(changed):
+    source = "The east shelf held 14 kilograms of paper, whereas the west shelf held 11."
+
+    assert not lib.verify_text_rewrite_facts(source, changed)
+    assert not lib.verify_text_rewrite_facts(changed, source)
+
+
+def test_unrelated_bare_quantity_does_not_inherit_a_unit():
+    source = "The east shelf held 14 kilograms of paper, whereas the west bin held 11."
+    explicit = "The east shelf held 14 kilograms of paper, whereas the west bin held 11 kilograms."
+
+    assert not lib.verify_text_rewrite_facts(source, explicit)
 
 
 @pytest.mark.parametrize(

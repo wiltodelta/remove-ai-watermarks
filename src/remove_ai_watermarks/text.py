@@ -2937,11 +2937,20 @@ _INDEFINITE_PARTICIPLE_ONE_RE = re.compile(
     r"[a-z]+ed[^\S\r\n]+(?P<substitute>one)(?=[,.;!?]|$)",
     re.I,
 )
+_IDENTIFIER_COMPARISON_ONE_RE = re.compile(
+    r"\b(?:compar(?:e|es|ed|ing)|match(?:es|ed|ing)?) the "
+    r"(?:inventory|serial|tracking|reference|batch|registration) number"
+    r"(?: (?:shown|printed|displayed|recorded) (?:on|in) the [a-z'-]+(?: [a-z'-]+){0,4}?)?"
+    r" (?:to|with|against) the (?P<substitute>one)(?= (?:on|in|from) (?:the|an?)\b)",
+    re.I,
+)
 
 
 def _contextual_one_offsets(text: str) -> set[int]:
     return {match.start("subject") for match in _GENERIC_KNOWLEDGE_SUBJECT_RE.finditer(text)} | {
-        match.start("substitute") for match in _INDEFINITE_PARTICIPLE_ONE_RE.finditer(text)
+        match.start("substitute")
+        for pattern in (_INDEFINITE_PARTICIPLE_ONE_RE, _IDENTIFIER_COMPARISON_ONE_RE)
+        for match in pattern.finditer(text)
     }
 
 
@@ -2956,7 +2965,7 @@ _PSEUDO_NEGATION_RE = re.compile(
 _NEGATION_TOKEN_RE = re.compile(
     r"\b(?:not|no|never|none|neither|nor|without|cannot|can't|won't|don't|doesn't|didn't|"
     r"isn't|aren't|wasn't|weren't|hasn't|haven't|hadn't|mustn't|shouldn't|wouldn't|couldn't|"
-    r"refus(?:e|es|ed)\s+to\s+let)\b",
+    r"devoid\s+of|refus(?:e|es|ed)\s+to\s+let)\b",
     re.IGNORECASE,
 )
 _ANTONYM_POLES: tuple[tuple[frozenset[str], frozenset[str]], ...] = (
@@ -3133,6 +3142,36 @@ def _preserves_rewrite_numerals(source: str, candidate: str) -> bool:
     return _extract_numeral_occurrences(source) == _extract_numeral_occurrences(candidate)
 
 
+_APPROXIMATE_SCALE_RE = re.compile(
+    r"\b(?:(?P<scale>hundreds|thousands|millions|billions) of|countless|innumerable|numerous|many) "
+    r"(?P<items>[a-z][a-z-]*(?: [a-z][a-z-]*){0,3}?)(?=[,.!?;:\r\n]|\Z)"
+)
+_APPROXIMATE_DOZEN_RE = re.compile(
+    r"\b(?:(?:a[^\S\r\n]+few|several)[^\S\r\n]+dozen|dozens[^\S\r\n]+of)\b",
+    re.I,
+)
+
+
+def _changes_approximate_scale(source: str, candidate: str) -> bool:
+    """Preserve selected approximate count scales across a rewrite."""
+
+    before_prose, after_prose = (_PLACEHOLDER_TOKEN_RE.sub(" ", value) for value in (source, candidate))
+    if len(_APPROXIMATE_DOZEN_RE.findall(before_prose)) != len(_APPROXIMATE_DOZEN_RE.findall(after_prose)):
+        return True
+
+    def extract(value: str) -> dict[str, set[str | None]]:
+        prose = re.sub(r"[ \t]+", " ", value).casefold()
+        claims: dict[str, set[str | None]] = {}
+        for match in _APPROXIMATE_SCALE_RE.finditer(prose):
+            claims.setdefault(match["items"], set()).add(match["scale"])
+        return claims
+
+    before, after = map(extract, (before_prose, after_prose))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
 def _normalize_measurement_amount(amount: str) -> str:
     if _RUSSIAN_NUMERAL_RE.fullmatch(amount):
         return _normalize_russian_integer(amount)
@@ -3161,6 +3200,81 @@ def _extract_measurements(text: str) -> tuple[tuple[str, str], ...]:
     return tuple(sorted(measurements))
 
 
+_PARALLEL_LOAD_LOCATION = r"the [a-z]+(?: [a-z]+){0,3}?"
+_PARALLEL_LOAD_VERB = r"(?:holds?|held|carr(?:ies|ied)|contains?|contained)"
+_PARALLEL_LOAD_NUMBER = r"[+-]?[0-9]+(?:\.[0-9]+)?"
+_PARALLEL_LOAD_MEASUREMENT = _PARALLEL_LOAD_NUMBER + _MEASUREMENT_GAP + _MEASUREMENT_UNIT_PATTERN + _MEASUREMENT_END
+_PARALLEL_LOAD_RE = re.compile(
+    r"(?:\A|(?<=[.!?\r\n]))[ \t]*"
+    r"(?:(?:he|she|they) (?:found|noted|reported) that )?"
+    rf"(?P<first_location>{_PARALLEL_LOAD_LOCATION})"
+    r"(?:, (?:he|she|they) (?:found|noted|reported),)? "
+    rf"{_PARALLEL_LOAD_VERB} (?P<first>{_PARALLEL_LOAD_MEASUREMENT})"
+    r"(?: of (?P<material>[a-z]+(?: [a-z]+){0,3}?))?,? (?:whereas|while) "
+    rf"(?:(?P<second_location>{_PARALLEL_LOAD_LOCATION}) {_PARALLEL_LOAD_VERB} "
+    rf"(?P<second>{_PARALLEL_LOAD_MEASUREMENT}|{_PARALLEL_LOAD_NUMBER})"
+    r"(?: of (?P<second_material>[a-z]+(?: [a-z]+){0,3}?))?"
+    rf"|(?P<fronted>{_PARALLEL_LOAD_MEASUREMENT}) (?:sat|lay|rested) (?:on|in) "
+    rf"(?P<fronted_location>{_PARALLEL_LOAD_LOCATION}))"
+    r"(?=[.!?\r\n]|\Z)",
+    re.IGNORECASE,
+)
+
+
+def _parallel_load_bindings(
+    passage: str,
+) -> tuple[str, dict[str, tuple[str, str]], tuple[str, str] | None] | None:
+    matches = list(_PARALLEL_LOAD_RE.finditer(passage))
+    if len(matches) != 1:
+        return None
+    match = matches[0]
+    material = (match["material"] or "").casefold()
+    if match["second_material"] and match["second_material"].casefold() != material:
+        return None
+    first = match["first_location"].casefold()
+    second = (match["second_location"] or match["fronted_location"]).casefold()
+    if first == second or first.rsplit(" ", 1)[-1] != second.rsplit(" ", 1)[-1]:
+        return None
+
+    first_measurement = _MEASUREMENT_RE.fullmatch(match["first"])
+    if first_measurement is None:
+        return None
+    first_value = _measurement_signature(first_measurement)
+    second_text = match["second"] or match["fronted"]
+    second_measurement = _MEASUREMENT_RE.fullmatch(second_text)
+    if second_measurement is not None:
+        return material, {first: first_value, second: _measurement_signature(second_measurement)}, None
+    if match["second_material"] or not match["second"]:
+        return None
+    implied = (_normalize_measurement_amount(second_text), first_value[1])
+    return material, {first: first_value, second: implied}, implied
+
+
+def _preserves_rewrite_measurements(source: str, candidate: str) -> bool:
+    """Compare explicit measurements and supported literal pairs of loads."""
+    original = _extract_measurements(source)
+    revised = _extract_measurements(candidate)
+    if not original and not revised:
+        return True
+    same_explicit = original == revised
+    left, right = _parallel_load_bindings(source), _parallel_load_bindings(candidate)
+    if left is None or right is None:
+        return same_explicit
+    left_material, left_bindings, left_implied = left
+    right_material, right_bindings, right_implied = right
+    if left_bindings.keys() != right_bindings.keys():
+        return same_explicit
+    if left_bindings != right_bindings:
+        return False
+    if same_explicit:
+        return True
+    if left_material != right_material:
+        return False
+    original += (left_implied,) if left_implied is not None else ()
+    revised += (right_implied,) if right_implied is not None else ()
+    return sorted(original) == sorted(revised)
+
+
 def _duration_measurement_signature(match: re.Match[str]) -> tuple[str, str]:
     units = {
         "летн": "year",
@@ -3172,6 +3286,23 @@ def _duration_measurement_signature(match: re.Match[str]) -> tuple[str, str]:
         "секундн": "second",
     }
     return _normalize_russian_duration(match), units[match.group("duration_unit").casefold()]
+
+
+_BOLD_STEP_LABEL_RE = re.compile(
+    r"(?:\A|(?<=[.!?\r\n]))[ \t]*(?P<label>\*\*[A-Z][a-zA-Z'-]*(?: [a-zA-Z'-]+){0,7}\*\*:)[ \t]+"
+)
+_STEP_TRANSITION_RE = re.compile(
+    r"(?:using|employing|after|following|before|prior to|to|(?:with|once) both)\b", re.IGNORECASE
+)
+_BOLD_ROLE_LIST_OPENER_RE = re.compile(
+    r"(?m)^(?P<label>[ \t]*(?:[-*+]|[0-9]+[.)])[ \t]+\*\*[^*:\r\n]+:\*\*[ \t]+)"
+    r"(?P<opener>Ensures|Verifies|Confirms|Checks|Assists|Ready(?=[ \t]+to\b)|"
+    r"Prepared(?=[ \t]+to\b)|Responsible(?=[ \t]+for\b)|No)(?=[ \t]+[a-z])"
+)
+_ATX_HEADING_TRANSITION_RE = re.compile(
+    r"(?m)^[ \t]*#{1,6}[ \t]+[^\r\n]+"
+    r"(?=\r?\n[ \t]*(?:When|While|After|Before|Once|Following|Using|Employing)\b)"
+)
 
 
 def _extract_mid_sentence_proper_nouns(text: str) -> set[str]:
@@ -3187,13 +3318,20 @@ def _extract_mid_sentence_proper_nouns(text: str) -> set[str]:
         return " "
 
     without_placeholders = _MEASUREMENT_RE.sub(without_unit_names, without_placeholders)
+    prose = _BOLD_STEP_LABEL_RE.sub(
+        lambda label: label[0] + ". " if _STEP_TRANSITION_RE.match(without_placeholders, label.end()) else label[0],
+        without_placeholders,
+    )
+    # A bold list label can supply the subject of the capitalized prose fragment.
+    prose = _BOLD_ROLE_LIST_OPENER_RE.sub(lambda m: m["label"] + m["opener"].lower(), prose)
+    prose = _ATX_HEADING_TRANSITION_RE.sub(lambda m: m[0] + ". ", prose)
     # Acronyms and literal uppercase terms carry facts even at sentence start.
     entities = {
         word.lower()
         for word in re.findall(r"\b[^\W\d_][\w-]*\b", without_placeholders)
         if len(word) > 1 and word.isupper()
     }
-    for sentence in re.split(r"[.!?]+", without_placeholders):
+    for sentence in re.split(r"[.!?]+", prose):
         words = re.findall(r"[\"'(\[]?[^\W\d_][\w-]*", sentence.strip())
         for idx, raw_word in enumerate(words):
             if idx == 0 or raw_word[0] in ('"', "'", "(", "["):
@@ -3288,6 +3426,20 @@ def _proper_name_run_pattern(entities: set[str]) -> str | None:
     return r"\b" + word + r"(?:[ \t]+" + word + r")*\b"
 
 
+def _missing_contextual_name_patterns(source: str, candidate: str) -> Iterator[re.Pattern[str]]:
+    """Find missing literal name runs using capitalization across the source."""
+    name_pattern = _proper_name_run_pattern(_extract_mid_sentence_proper_nouns(source))
+    if name_pattern is None:
+        return
+    source = _PLACEHOLDER_TOKEN_RE.sub(" ", source)
+    candidate = _PLACEHOLDER_TOKEN_RE.sub(" ", candidate)
+    for match in re.finditer(name_pattern, source, re.IGNORECASE):
+        parts = re.split(r"[ \t]+", match.group(0))
+        pattern = re.compile(r"\b" + r"\s+".join(re.escape(part) for part in parts) + r"\b", re.IGNORECASE)
+        if pattern.search(candidate) is None:
+            yield pattern
+
+
 def _sentence_content_words(sentence: str) -> set[str]:
     without_placeholders = _PLACEHOLDER_TOKEN_RE.sub(" ", sentence)
     return {
@@ -3306,6 +3458,7 @@ def _has_antonym_pole_inversion(src_words: set[str], cand_words: set[str]) -> bo
     return False
 
 
+_OBLIGATION_VERB = r"(?:check|complete|confirm|inspect|perform|record|report|return|review|sign|submit|verify)"
 _REWRITE_CONSTRAINT_PATTERNS = (
     (
         "approval",
@@ -3328,6 +3481,7 @@ _REWRITE_CONSTRAINT_PATTERNS = (
         "responsibility",
         re.compile(
             r"\b(?:responsib(?:le|ility|ilities)|accountab(?:le|ility)|in\s+charge\s+of|"
+            r"(?:core|main|primary)\s+duty\s+is(?=\s+(?:to\s+|[a-z-]+ing\b))|"
             r"ответственност(?:ь|и|ью)|отвеча(?:ет|ют|ешь|ем|ете|л[аи]?|ли)\s+за)\b",
             re.I,
         ),
@@ -3341,10 +3495,19 @@ _REWRITE_CONSTRAINT_PATTERNS = (
     (
         "requirement",
         re.compile(
-            r"\b(?:must|mustn\x27t|require(?:s|d)?|necessary|necessity\s+for|indispensable|mandatory|obligatory|need(?:s|ed|ing)?|"
+            r"\b(?:must|mustn\x27t|requir(?:e[sd]?|ing)|necessary|necessity\s+for|indispensable|mandatory|obligatory|"
+            r"need(?:s|ed|ing)?|"
             r"necessitat(?:e[ds]?|ing)|essential\s+(?:tools?|instruments?|to\s+(?:know|grasp|understand))|"
+            r"minimum\s+(?:required\s+)?support\s+height|lowest\s+acceptable\s+height\s+for\s+support|"
             r"обязательна|обязательно|обязательны|обязательный|обязательная|обязательное|обязательные|требуется|необходимо|должен|должна|должно|должны)\b",
             re.I,
+        ),
+    ),
+    (
+        "requirement",
+        re.compile(
+            rf"\b(?:is|are|was|were|be)[ \t]+(?:obligated|obliged)[ \t]+to[ \t]+{_OBLIGATION_VERB}\b",
+            re.IGNORECASE,
         ),
     ),
     (
@@ -3358,38 +3521,164 @@ _REWRITE_CONSTRAINT_PATTERNS = (
 )
 
 
-def _extract_rewrite_constraints(text: str) -> frozenset[str]:
+_HAVE_TO_OBLIGATION_RE = re.compile(
+    r"\b(?:had|has|have)[ \t]+to(?=[ \t]+(?!do[ \t]+with\b|(?:hand|spare)\b(?![ \t]+[a-z])|"
+    r"(?:a|an|the|this|that)\b)[a-z])",
+    re.I,
+)
+_WITHOUT_REQUIRING_RE = re.compile(r"\b(without)\s+requiring\b", re.IGNORECASE)
+
+
+def _extract_rewrite_constraints(text: str, *, aligned_sentence: bool = False) -> frozenset[str]:
     """Find selected explicit constraints, without proving their scope or role."""
     content = _PLACEHOLDER_TOKEN_RE.sub(" ", text.replace("\u2019", "'"))
     content = _PSEUDO_NEGATION_RE.sub(" ", content)
     content = re.sub(r"\bн\u0435\s+только\b", " ", content, flags=re.I)
-    return frozenset(name for name, pattern in _REWRITE_CONSTRAINT_PATTERNS if pattern.search(content))
+    content = _WITHOUT_REQUIRING_RE.sub(r"\1", content)
+    constraints = {name for name, pattern in _REWRITE_CONSTRAINT_PATTERNS if pattern.search(content)}
+    if aligned_sentence and _HAVE_TO_OBLIGATION_RE.search(content):
+        constraints.add("requirement")
+    return frozenset(constraints)
 
 
-_EXPECTED_OR_REQUIRED_ACTION_RE = re.compile(
-    r"(?:\A\s*|(?<=[.!?;])\s+)"
-    r"(?P<actor>the[ \t]+[a-z'-]+(?:[ \t]+[a-z'-]+){0,4})[ \t]+"
-    r"(?:is|are|was|were|will[ \t]+be)[ \t]+(?P<cue>expected|required)[ \t]+to[ \t]+"
-    r"(?P<action>[a-z][a-z'-]*(?:[ \t]+(?!(?:before|prior|after|until|when|once)\b)[a-z][a-z'-]*){0,11})"
-    r"(?=[ \t]+(?:before|prior[ \t]+to|after|until|when|once)\b|[,.!?;:\r\n]|\Z)",
-    re.I,
+def _preserves_have_to_obligation(source: str, candidate: str) -> bool:
+    """Compare obligation in an aligned sentence with a have-to cue."""
+    if _HAVE_TO_OBLIGATION_RE.search(source) is None and _HAVE_TO_OBLIGATION_RE.search(candidate) is None:
+        return True
+    source, candidate = _constraint_texts_for_capability_frames(source, candidate)
+    return ("requirement" in _extract_rewrite_constraints(source, aligned_sentence=True)) == (
+        "requirement" in _extract_rewrite_constraints(candidate, aligned_sentence=True)
+    )
+
+
+_SAME_DAY_TIMING_RE = re.compile(
+    r"\b(?:earlier[ \t]+(?P<earlier>today|that day|the same day|in the day)|"
+    r"(?:that|this|during the|in the)[ \t]+(?P<period>morning|afternoon|evening))\b",
+    re.IGNORECASE,
 )
 
 
-def _changes_explicit_expected_action(source: str, candidate: str) -> bool:
-    """Compare affirmative expected/required clauses with a matching literal actor and action."""
+def _changes_same_day_timing(source: str, candidate: str) -> bool:
+    """Compare explicit same-day timing cues in an aligned sentence."""
+    before = list(_SAME_DAY_TIMING_RE.finditer(source))
+    after = list(_SAME_DAY_TIMING_RE.finditer(candidate))
+    if len(before) != 1 or len(after) != 1:
+        return False
+    source_period = before[0]["period"] or ""
+    candidate_period = after[0]["period"] or ""
+    return source_period.casefold() != candidate_period.casefold()
 
-    def extract(value: str) -> dict[tuple[str, str], set[str]]:
-        cues: dict[tuple[str, str], set[str]] = {}
+
+_EXPECTED_OR_REQUIRED_ACTION_RE = re.compile(
+    r"(?:\A\s*|(?<=[.!?;])\s+|\([ \t]*(?:(?:action|order|condition)[ \t]*:[ \t]*)?)"
+    r"(?:(?:before|after|prior[ \t]+to|following)[ \t]+(?:the[ \t]+)?"
+    r"[a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){0,4},[ \t]+)?"
+    r"(?P<actor>the[ \t]+[a-z'-]+(?:[ \t]+[a-z'-]+){0,4}?)[ \t]+"
+    r"(?:(?:is|are|was|were|will[ \t]+be)[ \t]+"
+    rf"(?P<cue>expected|required|(?:obligated|obliged)(?=[ \t]+to[ \t]+{_OBLIGATION_VERB}\b))[ \t]+to[ \t]+"
+    r"|(?P<modal>should|must)[ \t]+(?!not\b))"
+    r"(?P<action>[a-z][a-z'-]*(?:[ \t]+(?!(?:before|prior|after|until|when|once)\b)[a-z][a-z'-]*){0,11})"
+    r"(?=[ \t]+(?:before|prior[ \t]+to|after|until|when|once)\b|[ \t]*[()]|[,.!?;:\r\n]|\Z)",
+    re.I,
+)
+_DEPARTURE_ADVICE_RE = re.compile(
+    r"(?:\A\s*|(?<=[.!?;])\s+)(?:the[ \t]+)?"
+    r"(?P<actor>[a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){0,3}?)[ \t]+"
+    r"(?:is|are|was|were)[ \t]+(?P<cue>advised|instructed)[ \t]+to[ \t]+"
+    r"(?:leave|exit|depart from)[ \t]+"
+    r"(?P<location>[^,.!?;:\r\n]+?)(?=[ \t]+(?:to|in order to)\b|[,.:;!?\r\n]|\Z)",
+    re.IGNORECASE,
+)
+_ROLE_COORDINATED_MODAL_RE = re.compile(
+    r"(?:\A\s*|(?<=[.!?;])\s+)"
+    r"(?P<actor>[a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){0,4}?)[ \t]+"
+    r"(?:is|are|serves?[ \t]+as|acts?[ \t]+as)[ \t]+(?:the|an?)[ \t]+"
+    r"[a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){0,4}?[ \t]+and[ \t]+"
+    r"(?P<modal>must|should)[ \t]+(?P<action>[^,.!?;:\r\n]+)",
+    re.IGNORECASE,
+)
+_AVAILABILITY_ACTION_RE = re.compile(
+    r"(?:\A|(?<=[.!?;,]))\s*(?P<actor>the[ \t]+[a-z'-]+(?:[ \t]+[a-z'-]+){0,4}?)[ \t]+"
+    r"(?P<modal>must|should)[ \t]+be[ \t]+(?:available|accessible)[ \t]+to[ \t]+"
+    r"(?P<action>[a-z][a-z'-]*"
+    r"(?:[ \t]+(?!(?:and|or|but|before|after|during|while|until|when|once)\b)[a-z][a-z'-]*){0,9})"
+    r"(?=[ \t]+(?:and|or|but|before|after|during|while|until|when|once)\b|[,.!?;:\r\n]|\Z)",
+    re.IGNORECASE,
+)
+
+
+def _availability_action_key(match: re.Match[str]) -> tuple[str, str]:
+    actor = " ".join(match["actor"].casefold().split())
+    action = " ".join(match["action"].casefold().split())
+    return actor, f"be available to {action}"
+
+
+def restore_text_availability_force(source: str, candidate: str) -> str:
+    """Restore an explicit modal only for a uniquely matched availability action."""
+    before = list(_AVAILABILITY_ACTION_RE.finditer(source))
+    after = list(_AVAILABILITY_ACTION_RE.finditer(candidate))
+    if len(before) != 1 or len(after) != 1:
+        return candidate
+    original, proposal = before[0], after[0]
+    if _availability_action_key(original) != _availability_action_key(proposal):
+        return candidate
+    if original["modal"].casefold() == proposal["modal"].casefold():
+        return candidate
+    start, end = proposal.span("modal")
+    return candidate[:start] + original["modal"] + candidate[end:]
+
+
+def _changes_explicit_expected_action(source: str, candidate: str) -> bool:
+    """Compare recommendation and obligation cues in matching clauses, including parentheses."""
+
+    def extract(value: str) -> dict[tuple[str, ...], set[bool]]:
+        cues: dict[tuple[str, ...], set[bool]] = {}
         for match in _EXPECTED_OR_REQUIRED_ACTION_RE.finditer(value):
             actor = " ".join(match["actor"].casefold().split())
             action = " ".join(match["action"].casefold().split()).replace(" agreed-upon ", " agreed upon ")
-            cues.setdefault((actor, action), set()).add(match["cue"].casefold())
+            cue = (match["cue"] or match["modal"]).casefold()
+            cues.setdefault((actor, action), set()).add(cue not in {"expected", "should"})
+        for match in _DEPARTURE_ADVICE_RE.finditer(value):
+            actor = " ".join(match["actor"].casefold().split())
+            location = " ".join(match["location"].casefold().split())
+            cues.setdefault((actor, f"leave {location}"), set()).add(match["cue"].casefold() == "instructed")
+        for match in _AVAILABILITY_ACTION_RE.finditer(value):
+            cues.setdefault(_availability_action_key(match), set()).add(match["modal"].casefold() == "must")
+        for match in _ROLE_COORDINATED_MODAL_RE.finditer(value):
+            actor = " ".join(match["actor"].casefold().split())
+            action = " ".join(match["action"].casefold().split())
+            cues.setdefault(("role coordination", actor, action), set()).add(match["modal"].casefold() == "must")
         return cues
 
     before, after = map(extract, (source, candidate))
     return any(
         len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_AFFECT_ACTOR = r"(?:the[ \t]+)?(?P<actor>[a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){0,3}?)"
+_AFFECT_FEELING = r"(?P<feeling>dismay|disappointment|surprise|relief)"
+_FEELING_REACTION_RE = re.compile(rf"\bto the {_AFFECT_FEELING} of {_AFFECT_ACTOR}(?=[,.!?;:]|[ \t]*\Z)", re.IGNORECASE)
+_EXPRESSED_REACTION_RE = re.compile(
+    rf"(?:\A\s*|(?<=[,.!?;:])\s+){_AFFECT_ACTOR}[ \t]+(?:(?:sometimes|often)[ \t]+)?"
+    rf"express(?:es|ed)?[ \t]+(?:(?:their|his|her|its)[ \t]+)?{_AFFECT_FEELING}\b",
+    re.IGNORECASE,
+)
+
+
+def _changes_expressed_reaction(source: str, candidate: str) -> bool:
+    """Distinguish feeling a reaction from expressing it for the same actor."""
+
+    def reactions(value: str, pattern: re.Pattern[str]) -> set[tuple[str, str]]:
+        return {
+            (" ".join(match["actor"].casefold().split()), match["feeling"].casefold())
+            for match in pattern.finditer(value)
+        }
+
+    before_expressed, after_expressed = (reactions(value, _EXPRESSED_REACTION_RE) for value in (source, candidate))
+    return bool(
+        (reactions(source, _FEELING_REACTION_RE) - before_expressed) & after_expressed
+        or (reactions(candidate, _FEELING_REACTION_RE) - after_expressed) & before_expressed
     )
 
 
@@ -3581,6 +3870,7 @@ _EXPLICIT_SEASON_PATTERNS = (
     ("winter", re.compile(r"\b(?:winters?|wintertime|зима|зимой|зиму|зимы|зиме)\b", re.I)),
     ("summer", re.compile(r"\b(?:summers?|summertime|лето|летом)\b", re.I)),
     ("spring", re.compile(r"\b(?:springtime|весна|весной|весну|весны|весне)\b", re.I)),
+    ("off-season", re.compile(r"\b(?:off[-\u2010\u2011]?seasons?|(?:an?|the)[ \t]+off[ \t]+seasons?)\b", re.I)),
 )
 _AMBIGUOUS_SEASON_ALIASES = {
     "autumn": re.compile(r"\bfall\b", re.I),
@@ -3704,6 +3994,115 @@ def _extract_explicit_membership_stances(text: str) -> dict[tuple[str, str], fro
     return {key: frozenset(values) for key, values in frames.items()}
 
 
+_ROSTER_GROUP = r"(?:the|this|that)[ \t]+(?P<group>group|team|crew|committee|panel)"
+_ROSTER_PERSON = r"(?-i:[A-Z][a-z]+(?:[ \t-][A-Z][a-z]+)?)"
+_ROSTER_NAMES = rf"(?P<names>{_ROSTER_PERSON}(?:,[ \t]+{_ROSTER_PERSON})+,?[ \t]+and[ \t]+{_ROSTER_PERSON})"
+_ROSTER_END = r"(?=[ \t]*(?:[.!?;\r\n]|\Z))"
+_ROSTER_AFFILIATION = r"(?:members from [^,.:;!?\r\n]{1,50}:[ \t]+)?"
+_MARITIME_CREW = r"(?:the|this|that)[ \t]+(?P<group>crew)"
+_MARITIME_CREW_REFERENCE = (
+    r"\b(?:a|the)[ \t]+harbor[ \t]+(?P<group>crew),[ \t]+(?:led|guided) by the harbor master,[ \t]+"
+    r"[^,.!?;\r\n]{1,160}\.[ \t]+this group"
+)
+_DECKHAND_GROUPS = ("a team of deckhands", "a squad of deckhands", "several deckhands")
+_MARITIME_ROSTER_NAMES = (
+    r"(?P<names>(?:the )?harbor master,[ \t]+(?:the )?chief mate,?[ \t]+and[ \t]+"
+    rf"(?:{'|'.join(_DECKHAND_GROUPS)}))"
+)
+_ROSTER_SCOPES = (
+    (
+        False,
+        re.compile(
+            rf"\b{_ROSTER_GROUP}[ \t]+include[sd]?[ \t]+{_ROSTER_AFFILIATION}" + _ROSTER_NAMES + _ROSTER_END,
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        True,
+        re.compile(
+            rf"\b{_ROSTER_GROUP}[ \t]+(?:consists? of|consisted of|(?:is|was) composed of|comprises?|comprised)[ \t]+"
+            + _ROSTER_AFFILIATION
+            + _ROSTER_NAMES
+            + _ROSTER_END,
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        True,
+        re.compile(
+            rf"\b{_ROSTER_NAMES},?[ \t]+(?:comprised|comprise|made up|make up)[ \t]+{_ROSTER_GROUP}{_ROSTER_END}",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        False,
+        re.compile(
+            rf"\b{_MARITIME_CREW}[ \t]+include[sd]?[ \t]+{_MARITIME_ROSTER_NAMES}{_ROSTER_END}",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        False,
+        re.compile(
+            rf"\bamong[ \t]+{_MARITIME_CREW}[ \t]+(?:are|were)[ \t]+{_MARITIME_ROSTER_NAMES}{_ROSTER_END}",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        True,
+        re.compile(
+            rf"\b{_MARITIME_CREW}[ \t]+(?:comprises?|comprised|consists? of|consisted of)[ \t]+"
+            rf"{_MARITIME_ROSTER_NAMES}{_ROSTER_END}",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        True,
+        re.compile(
+            rf"\bcomprising[ \t]+{_MARITIME_CREW}[ \t]+(?:are|were)[ \t]+{_MARITIME_ROSTER_NAMES}{_ROSTER_END}",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        False,
+        re.compile(
+            rf"{_MARITIME_CREW_REFERENCE}[ \t]+include[sd]?[ \t]+{_MARITIME_ROSTER_NAMES}{_ROSTER_END}",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        True,
+        re.compile(
+            rf"{_MARITIME_CREW_REFERENCE}[ \t]+(?:consists? of|consisted of|(?:is|was) composed entirely of)[ \t]+"
+            rf"{_MARITIME_ROSTER_NAMES}{_ROSTER_END}",
+            re.IGNORECASE,
+        ),
+    ),
+)
+
+
+def _changes_named_roster_scope(source: str, candidate: str) -> bool:
+    """Compare inclusion and complete membership for a matching group and named list."""
+
+    def rosters(value: str) -> dict[tuple[str, tuple[str, ...]], set[bool]]:
+        found: dict[tuple[str, tuple[str, ...]], set[bool]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value)
+        for exhaustive, pattern in _ROSTER_SCOPES:
+            for match in pattern.finditer(prose):
+                entries = re.split(r"[,\s]*\band\b[ \t]+|,[ \t]*", match["names"].casefold())
+                names = tuple(
+                    sorted(
+                        "deckhands" if value in _DECKHAND_GROUPS else value.removeprefix("the ") for value in entries
+                    )
+                )
+                key = match["group"].casefold(), names
+                found.setdefault(key, set()).add(exhaustive)
+        return found
+
+    before, after = map(rosters, (source, candidate))
+    return any(len(before[k]) == len(after[k]) == 1 and before[k] != after[k] for k in before.keys() & after.keys())
+
+
 _TYPE_COVERAGE_PATTERN = (
     r"(?<![\w\-\u2010\u2011])"
     r"(?:(?:each|every)\s+(?:[a-z][a-z'-]*\s+){0,2}type"
@@ -3744,6 +4143,261 @@ _APPOSITIVE_ACTION = {
     "thanked": "thanked",
 }
 _SENTENCE_START = r"(?:\A|(?<=[.!?\n]))[ \t]*"
+_STEP_HANDOVER_ITEM = r"(?P<item>the [a-z'-]+(?: [a-z'-]+){0,4}?)"
+_STEP_HANDOVER_RECIPIENT = r"(?P<recipient>the [a-z'-]+(?: (?!before\b|after\b|prior\b|following\b)[a-z'-]+){0,12}?)"
+_STEP_HANDOVER_ACTION = r"(?:is|will be) (?:handed(?: over)?|passed|transferred) to "
+_STEP_HANDOVER_TIME = r"(?P<timing>before|prior to|after|following)"
+_STEP_FIRST_HANDOVER_RE = re.compile(
+    _SENTENCE_START
+    + rf"this step is (?:crucial|important|essential) {_STEP_HANDOVER_TIME} "
+    + _STEP_HANDOVER_ITEM
+    + " "
+    + _STEP_HANDOVER_ACTION
+    + _STEP_HANDOVER_RECIPIENT
+    + r"(?=[,.!?\r\n]|\Z)",
+    re.I,
+)
+_HANDOVER_FIRST_STEP_RE = re.compile(
+    _SENTENCE_START
+    + r"(?:it is (?:crucial|important|essential) that )?"
+    + _STEP_HANDOVER_ITEM
+    + " "
+    + _STEP_HANDOVER_ACTION
+    + _STEP_HANDOVER_RECIPIENT
+    + rf" {_STEP_HANDOVER_TIME} this step(?=[,.!?\r\n]|\Z)",
+    re.I,
+)
+_FRONTED_STEP_HANDOVER_RE = re.compile(
+    _SENTENCE_START
+    + rf"{_STEP_HANDOVER_TIME} {_STEP_HANDOVER_ITEM} "
+    + _STEP_HANDOVER_ACTION
+    + _STEP_HANDOVER_RECIPIENT
+    + r", this step is (?:crucial|important|essential)\b",
+    re.I,
+)
+
+
+def _changes_step_handover_order(source: str, candidate: str) -> bool:
+    """Match an explicit step's order relative to handing the same item to the same recipient."""
+
+    def extract(text: str) -> dict[tuple[str, str], set[bool]]:
+        events: dict[tuple[str, str], set[bool]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", text).casefold()
+        for pattern, step_subject in (
+            (_STEP_FIRST_HANDOVER_RE, True),
+            (_FRONTED_STEP_HANDOVER_RE, True),
+            (_HANDOVER_FIRST_STEP_RE, False),
+        ):
+            for match in pattern.finditer(prose):
+                before = match["timing"] in {"before", "prior to"}
+                events.setdefault((match["item"], match["recipient"]), set()).add(before == step_subject)
+        return events
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_RECORD_SIGNING_ACTOR = r"\bthe (?P<actor>(?:[a-z-]+ ){0,2}(?:conservator|clerk|operator|technician|coordinator)) "
+_RECORD_FOLLOWED_BY_SIGNING = r",?[ \t]+and[ \t]+(?:then[ \t]+)?(?:signs?|signed)\b"
+_RECORD_SIGNING_RE = re.compile(
+    _RECORD_SIGNING_ACTOR + r"(?P<action>signs?|signed|completes?|completed|fills? out|filled out) (?:an?|the) "
+    r"(?P<record>(?:archival )?log card|(?:intake|inspection|incident) form)\b"
+    rf"(?![-\u2010\u2011]\w|{_RECORD_FOLLOWED_BY_SIGNING})"
+)
+_ARCHIVAL_LEDGER_ENTRY_RE = re.compile(
+    _RECORD_SIGNING_ACTOR
+    + r"(?:inscribes?|inscribed|writes?|wrote) (?:a|the) record card (?:in|into) (?:an|the) archival ledger\b"
+    + rf"(?![-\u2010\u2011]\w|{_RECORD_FOLLOWED_BY_SIGNING})"
+)
+
+
+def _changes_record_signing(source: str, candidate: str) -> bool:
+    """Distinguish signing a record from filling it out for a matched actor and record."""
+
+    def extract(value: str) -> dict[tuple[str, str], set[bool]]:
+        events: dict[tuple[str, str], set[bool]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for match in _RECORD_SIGNING_RE.finditer(prose):
+            key = (match["actor"], match["record"])
+            events.setdefault(key, set()).add(match["action"].startswith("sign"))
+        for match in _ARCHIVAL_LEDGER_ENTRY_RE.finditer(prose):
+            events.setdefault((match["actor"], "archival log card"), set()).add(False)
+        return events
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_EXPECTED_REPORT_RE = re.compile(
+    r"\bthe (?P<actor>archivist|clerk|coordinator|inspector)"
+    r"(?:, a [a-z-]+(?: [a-z-]+){0,4},| [-\u2013\u2014])? "
+    r"(?:patiently |still )?(?:awaits?|awaited|waits? for|waited for|"
+    r"anticipates?|anticipated|expects?|expected) the "
+    r"(?P<owner>[a-z-]+(?: [a-z-]+){0,2})['\u2019]s (?P<item>report|findings)\b"
+    r"(?=\s*[,.;!?]|\Z)"
+)
+
+
+def _changes_expected_report(source: str, candidate: str) -> bool:
+    """Keep a literal report distinct from findings for the same roles."""
+
+    def expected(value: str) -> dict[tuple[str, str], set[str]]:
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        items: dict[tuple[str, str], set[str]] = {}
+        for match in _EXPECTED_REPORT_RE.finditer(prose):
+            items.setdefault((match["actor"], match["owner"]), set()).add(match["item"])
+        return items
+
+    before, after = map(expected, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_REPORT_TIMING_RE = re.compile(
+    _SENTENCE_START + r"""["\u201c]?(?:before|prior to) """
+    r"(?:(?P<receipt>obtaining|receiving) |(?P<availability>the availability of) )?"
+    r"(?P<report>(?:an?|the) (?P<owner>[a-z-]+(?: [a-z-]+){0,2})['\u2019]s report)"
+    r"(?: (?P<available>is available|becomes available))?, "
+    r"(?P<action>(?P<actor>the [a-z-]+(?: [a-z-]+){0,3}?) must "
+    r"(?:[a-z-]+ly )?(?P<verb>transcribe|copy|record|sign) [^.!?\r\n]+[.])",
+    re.IGNORECASE,
+)
+
+
+def _changes_report_timing(source: str, candidate: str) -> bool:
+    """Distinguish report availability from actual receipt before the same action."""
+
+    def events(value: str) -> dict[tuple[str, str, str], set[bool]]:
+        facts: dict[tuple[str, str, str], set[bool]] = {}
+        for match in _REPORT_TIMING_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            available = bool(match["available"] or match["availability"])
+            receipt = bool(match["receipt"])
+            if available == receipt:
+                continue
+            verb = "transcribe" if match["verb"] == "copy" else match["verb"]
+            facts.setdefault((match["owner"], match["actor"], verb), set()).add(available)
+        return facts
+
+    before, after = map(events, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_VALVE_OPERATION_RE = re.compile(
+    r"\b(?P<actor>the [a-z'-]+(?: [a-z'-]+){0,3}?)(?: then)? "
+    r"(?P<operation>opens?|opened|closes?|closed|shuts?|actuates?|actuated|operates?|operated) the "
+    r"(?P<valve>(?:(?:source|inlet|outlet|control|drain|bypass|supply) )?valve)"
+    r"\b(?=[ \t]*(?:[,.!?;:\r\n]|\Z)|[ \t]+(?:and|or|before|after|with|when|to|while|at|for|during)\b)"
+)
+
+
+def _changes_valve_operation(source: str, candidate: str) -> bool:
+    """Distinguish explicit direction from unspecified operation of the same valve."""
+
+    def extract(value: str) -> dict[tuple[str, str], set[str]]:
+        events: dict[tuple[str, str], set[str]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for match in _VALVE_OPERATION_RE.finditer(prose):
+            operation = match["operation"]
+            direction = "open" if operation.startswith("open") else "close"
+            if operation.startswith(("actuat", "operat")):
+                direction = "unspecified"
+            events.setdefault((match["actor"], match["valve"]), set()).add(direction)
+        return events
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_EVALUATION_VERB = r"(?:assess(?:es|ed|ing)?|evaluat(?:e[sd]?|ing)|measur(?:e[sd]?|ing)|determin(?:e[sd]?|ing))"
+_PROCESS_EVALUATION_RE = re.compile(
+    rf"\b{_EVALUATION_VERB} the (?P<criterion>effectiveness|efficacy|efficiency) of the "
+    r"(?P<process>[a-z'-]+(?: [a-z'-]+){0,3}?) (?:process|procedure)"
+    r"\b(?=[ \t]*(?:[,.!?;:\r\n]|\Z)|[ \t]+(?:and|or|by|before|after|for|during|with)\b)"
+)
+_SYSTEM_EVALUATION_PATTERNS = (
+    re.compile(r"\bthe (?P<criterion>effectiveness|efficacy|efficiency) of the (?P<system>[a-z-]+) system\b"),
+    re.compile(r"\bthe (?P<system>[a-z-]+) system['\u2019]s (?P<criterion>effectiveness|efficacy|efficiency)\b"),
+)
+_QUALIFIED_ITEM_EVALUATION_RE = re.compile(
+    rf"\b{_EVALUATION_VERB} (?:the )?(?P<item>[a-z][a-z-]*)['\u2019]s "
+    r"(?P<dimension>aerodynamic|thermal|electrical|mechanical|optical|hydraulic|computational|operational|energy) "
+    r"(?P<criterion>effectiveness|efficacy|efficiency)\b"
+)
+_MATERIAL_ASSESSMENT_VERB = r"(?:assess(?:es|ed)?|evaluat(?:e[sd]?))"
+_MATERIAL_ASSESSMENT_RE = re.compile(
+    rf"\b(?P<verb>{_MATERIAL_ASSESSMENT_VERB}) the extent and condition of the (?P<item>[a-z-]+)[.]",
+    re.IGNORECASE,
+)
+_ASSESSMENT_POSSESSIVE_RE = re.compile(
+    rf"\b{_MATERIAL_ASSESSMENT_VERB} the (?P<item>[a-z-]+)['\u2019]s extent and condition[.]"
+)
+_DAMAGE_ASSESSMENT_CRITERIA = r"(?:state|condition) and (?:degree|extent) of damage"
+_DAMAGE_ASSESSMENT_RE = re.compile(
+    rf"\b(?P<active>{_MATERIAL_ASSESSMENT_VERB} )?the {_DAMAGE_ASSESSMENT_CRITERIA} "
+    r"(?:to|in) the (?P<item>[a-z-]+)"
+    r"(?(active)| (?:are|were) (?:assessed|evaluated))[.]"
+)
+_DAMAGE_ASSESSMENT_POSSESSIVE_RE = re.compile(
+    rf"\bthe (?P<item>[a-z-]+)['\u2019]s {_DAMAGE_ASSESSMENT_CRITERIA} "
+    r"(?:are|were) (?:assessed|evaluated|part of (?:their|the) (?:assessment|evaluation))[.]"
+)
+
+
+def _changes_material_assessment(source: str, candidate: str) -> bool:
+    """Distinguish the extent of an item from the extent of damage to it."""
+
+    def extract(value: str) -> dict[str, set[bool]]:
+        facts: dict[str, set[bool]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for pattern, damage in (
+            (_MATERIAL_ASSESSMENT_RE, False),
+            (_ASSESSMENT_POSSESSIVE_RE, False),
+            (_DAMAGE_ASSESSMENT_RE, True),
+            (_DAMAGE_ASSESSMENT_POSSESSIVE_RE, True),
+        ):
+            for match in pattern.finditer(prose):
+                item = "fabric" if match["item"] == "material" else match["item"]
+                facts.setdefault(item, set()).add(damage)
+        return facts
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[item]) == len(after[item]) == 1 and before[item] != after[item]
+        for item in before.keys() & after.keys()
+    )
+
+
+def _changes_process_evaluation(source: str, candidate: str) -> bool:
+    """Keep efficiency distinct from effectiveness in matching evaluations."""
+
+    def extract(value: str) -> dict[tuple[str, ...], set[bool]]:
+        evaluations: dict[tuple[str, ...], set[bool]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for match in _PROCESS_EVALUATION_RE.finditer(prose):
+            evaluations.setdefault(("process", match["process"]), set()).add(match["criterion"] == "efficiency")
+        for pattern in _SYSTEM_EVALUATION_PATTERNS:
+            for match in pattern.finditer(prose):
+                evaluations.setdefault(("system", match["system"]), set()).add(match["criterion"] == "efficiency")
+        for match in _QUALIFIED_ITEM_EVALUATION_RE.finditer(prose):
+            key = ("qualified_item", match["item"], match["dimension"])
+            evaluations.setdefault(key, set()).add(match["criterion"] == "efficiency")
+        return evaluations
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
 _ACTOR_APPOSITION_RE = re.compile(
     _SENTENCE_START
     + r"(?P<title>the(?: [a-z][a-z'-]*){1,6}), "
@@ -3838,6 +4492,192 @@ def _extract_event_phases(text: str) -> dict[tuple[str, str, str], set[str]]:
     return phases
 
 
+_ROLE_ACTION_FORMS = {
+    "adjust": ("adjusts", "adjusted"),
+    "check": ("checks", "checked"),
+    "inspect": ("inspects", "inspected"),
+    "label": ("labels", "labeled", "labelled"),
+    "measure": ("measures", "measured"),
+    "record": ("records", "recorded"),
+}
+_ROLE_ACTION_LEMMA = {form: lemma for lemma, forms in _ROLE_ACTION_FORMS.items() for form in forms}
+_ROLE_ACTION_ACTIVE = "|".join(forms[0] for forms in _ROLE_ACTION_FORMS.values())
+_ROLE_ACTION_PAST = "|".join(form for forms in _ROLE_ACTION_FORMS.values() for form in forms[1:])
+_ROLE_ACTION_ACTOR = r"(?:the|an?) (?P<actor>assistant|clerk|engineer|inspector|manager|operator|technician|worker)"
+_ROLE_ACTION_OBJECT = rf"(?P<object>{_EVENT_NOUN})"
+_ROLE_ACTION_END = r"(?= *(?:[.!?](?:\s|$)|\r?\n|$))"
+_ROLE_ACTION_PATTERNS = (
+    re.compile(
+        _SENTENCE_START
+        + rf"{_ROLE_ACTION_ACTOR} (?P<action>{_ROLE_ACTION_ACTIVE}|{_ROLE_ACTION_PAST}) {_ROLE_ACTION_OBJECT}"
+        + _ROLE_ACTION_END
+    ),
+    re.compile(
+        _SENTENCE_START
+        + rf"{_ROLE_ACTION_OBJECT} (?:is|are|was|were) (?P<action>{_ROLE_ACTION_PAST}) by {_ROLE_ACTION_ACTOR}"
+        + _ROLE_ACTION_END
+    ),
+)
+_ROLE_ACTION_SENTENCE = re.compile(_SENTENCE_START + r"(?P<sentence>[^.!?\r\n]+)" + _ROLE_ACTION_END)
+_ROLE_ACTION_CONJUNCTION = re.compile(r",? and (?=(?:the|an?) )")
+
+
+def _coordinated_role_action_matches(prose: str) -> Iterator[re.Match[str]]:
+    if " and " not in prose:
+        return
+    for sentence in _ROLE_ACTION_SENTENCE.finditer(prose):
+        parts = _ROLE_ACTION_CONJUNCTION.split(sentence["sentence"].strip())
+        if len(parts) != 2:
+            continue
+        left, right = (
+            next((match for pattern in _ROLE_ACTION_PATTERNS if (match := pattern.fullmatch(part)) is not None), None)
+            for part in parts
+        )
+        if left is not None and right is not None:
+            yield left
+            yield right
+
+
+def _explicit_role_actions(value: str) -> dict[tuple[str, str], set[str]]:
+    bindings: dict[tuple[str, str], set[str]] = {}
+    for span in split_protected_text_spans(value):
+        if span.locked:
+            continue
+        prose = re.sub(r"[ \t]+", " ", _PAIRED_QUOTE_RE.sub(" ", span.text)).casefold()
+        matches = [match for pattern in _ROLE_ACTION_PATTERNS for match in pattern.finditer(prose)]
+        matches.extend(_coordinated_role_action_matches(prose))
+        for match in matches:
+            object_text = match["object"].partition(" ")[2]
+            key = (_ROLE_ACTION_LEMMA[match["action"]], object_text)
+            bindings.setdefault(key, set()).add(match["actor"])
+    return bindings
+
+
+def _swaps_explicit_action_roles(source: str, candidate: str) -> bool:
+    """Catch reciprocal actor swaps across matched, unambiguous affirmative actions."""
+    before = _explicit_role_actions(source)
+    if len(before) < 2:
+        return False
+    after = _explicit_role_actions(candidate)
+    changes = {
+        (next(iter(before[key])), next(iter(after[key])))
+        for key in before.keys() & after.keys()
+        if len(before[key]) == len(after[key]) == 1 and before[key] != after[key]
+    }
+    return any((new, original) in changes for original, new in changes)
+
+
+_TIDE_CONDITIONS = {
+    "low": "low",
+    "high": "high",
+    "rising": "rising",
+    "incoming": "rising",
+    "falling": "falling",
+    "receding": "falling",
+    "ebbing": "falling",
+}
+_TIDE_WORDS = "|".join(_TIDE_CONDITIONS)
+_EXPLICIT_TIDE_RE = re.compile(
+    rf"\b(?:at|during)[ \t]+(?:(?:a|the)[ \t]+)?(?P<direct>{_TIDE_WORDS})[ \t]+tides?\b"
+    rf"|\bwhen[ \t]+the[ \t]+tides?[ \t]+(?:is|was|are|were)[ \t]+(?P<predicate>{_TIDE_WORDS})\b",
+    re.IGNORECASE,
+)
+
+
+def _changes_explicit_tide_condition(source: str, candidate: str) -> bool:
+    """Check mismatches between single, explicit tidal levels or directions."""
+
+    def conditions(value: str) -> set[str]:
+        return {
+            _TIDE_CONDITIONS[(match["direct"] or match["predicate"]).casefold()]
+            for match in _EXPLICIT_TIDE_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value))
+        }
+
+    before, after = map(conditions, (source, candidate))
+    return len(before) == len(after) == 1 and before != after
+
+
+_MEASUREMENT_START = _SENTENCE_START + r"(?:to [^,.!?;:\r\n]{1,70}, )?"
+_MEASUREMENT_TARGET = (
+    r"the (?P<target>angle|distance|width|height|length) between "
+    r"(?:the )?(?P<first>[a-z-]+) and (?:the )?(?P<second>[a-z-]+)"
+    r"(?: (?:meridians|reference lines|axes|markers|posts|points))?"
+)
+_MEASUREMENT_TOOL = r"(?:an?|the) [a-z][a-z-]*(?: [a-z][a-z-]*){0,3}?"
+_MEASUREMENT_WITH_RE = re.compile(
+    _MEASUREMENT_START
+    + rf"(?P<actor>{_EVENT_ACTOR}) (?P<action>(?:decided|resolved) to measure|measured) "
+    + rf"{_MEASUREMENT_TARGET} with (?P<tool>{_MEASUREMENT_TOOL})"
+    + _EVENT_END
+)
+_MEASUREMENT_USED_RE = re.compile(
+    _MEASUREMENT_START
+    + rf"(?P<actor>{_EVENT_ACTOR}) used (?P<tool>{_MEASUREMENT_TOOL}) to measure {_MEASUREMENT_TARGET}"
+    + _EVENT_END
+)
+_ARCHIVE_MEDIUM_RE = re.compile(r"\b(film|video) archives?\b", re.IGNORECASE)
+_REPAIR_VENUE_RE = re.compile(r"\brepair[ \t]+(caf[e\u00e9]|shop)s?\b", re.IGNORECASE)
+
+
+def _measurement_completion(text: str) -> dict[tuple[str, str, str, str, str], set[bool]]:
+    """Bind selected affirmative measurements by actor, instrument and endpoints."""
+    prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", text)).casefold()
+    results: dict[tuple[str, str, str, str, str], set[bool]] = {}
+    for pattern in (_MEASUREMENT_WITH_RE, _MEASUREMENT_USED_RE):
+        for match in pattern.finditer(prose):
+            first, second = sorted((match["first"], match["second"]))
+            key = match["actor"], match["tool"], match["target"], first, second
+            results.setdefault(key, set()).add(match.groupdict().get("action", "measured") == "measured")
+    return results
+
+
+def _changes_measurement_completion(source: str, candidate: str) -> bool:
+    before, after = map(_measurement_completion, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_DIMENSION_ACTION_RE = re.compile(
+    r"\bthe (?P<actor>supplier|vendor|inspector|technician) "
+    r"(?P<action>measures?|measured|records?|recorded) "
+    r"the (?P<item>(?:[a-z-]+ ){0,3}(?:valve|panel|pipe|gauge|bracket))['\u2019]s "
+    r"(?P<dimension>dimensions|size|length|width|height|diameter)\b"
+    r"(?=[,.!?;:\r\n]|\Z| (?:and|or|before|while|during)\b)"
+)
+
+
+def _changes_dimension_action(source: str, candidate: str) -> bool:
+    """Distinguish performing a measurement from recording a matched dimension."""
+
+    def extract(value: str) -> dict[tuple[str, str, str], set[bool]]:
+        claims: dict[tuple[str, str, str], set[bool]] = {}
+        for match in _DIMENSION_ACTION_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            actor = "supplier" if match["actor"] == "vendor" else match["actor"]
+            dimension = "size" if match["dimension"] == "dimensions" else match["dimension"]
+            claims.setdefault((actor, match["item"], dimension), set()).add(match["action"].startswith("measur"))
+        return claims
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+def _changes_archive_medium(source: str, candidate: str) -> bool:
+    before, after = ({match.lower() for match in _ARCHIVE_MEDIUM_RE.findall(value)} for value in (source, candidate))
+    return len(before) == len(after) == 1 and before != after
+
+
+def _changes_repair_venue(source: str, candidate: str) -> bool:
+    """Reject a repair cafe changed to a repair shop, or vice versa."""
+    before, after = (
+        {"shop" if match.casefold() == "shop" else "cafe" for match in _REPAIR_VENUE_RE.findall(value)}
+        for value in (source, candidate)
+    )
+    return len(before) == len(after) == 1 and before != after
+
+
 _INFLUENCE_CLAUSE_RE = re.compile(
     rf"(?:{_SENTENCE_START}(?:(?P<condition>in [a-z][a-z '-]{{0,60}}), )?|(?:understand|recognize) that )"
     + rf"(?P<factor>{_EVENT_NOUN}) (?:(?P<modal>may|might|could|can) )?"
@@ -3877,6 +4717,40 @@ def _changes_influence_qualification(source: str, candidate: str) -> bool:
     return any(
         len(before[key]) == len(after[key]) == 1 and before[key] | after[key] in conflicts
         for key in before.keys() & after.keys()
+    )
+
+
+_RECURRING_EVENT_RE = re.compile(
+    _SENTENCE_START
+    + r"(?:(?:for example|for instance), )?"
+    + r"(?:an?|the) (?P<event>[a-z][a-z'-]*(?: [a-z][a-z'-]*){0,5}?) "
+    + r"(?:(?P<possible>may|might|could|can) (?:occur|happen|take place|be (?:held|conducted|performed))"
+    + r"|(?:occurs|happens|takes place|is (?:held|conducted|performed))) "
+    + r"(?:each|every) (?P<interval>monday|tuesday|wednesday|thursday|friday|saturday|sunday"
+    + r"|january|february|march|april|may|june|july|august|september|october|november|december"
+    + r"|day|week|month|quarter|year)"
+    + r"(?= *[,.;!?\n]|$)(?!,? *(?:if|unless|provided|depending|subject)\b)"
+)
+
+
+def _changes_recurring_event_qualification(source: str, candidate: str) -> bool:
+    """Keep possibility distinct from occurrence for a matched recurring event."""
+
+    def claims(value: str) -> dict[tuple[str, str], set[bool]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        found: dict[tuple[str, str], set[bool]] = {}
+        for match in _RECURRING_EVENT_RE.finditer(prose):
+            event = match["event"]
+            if event.startswith(("annual ", "yearly ")):
+                event = event.split(" ", 1)[1]
+            if event == "check":
+                event = "audit"
+            found.setdefault((event, match["interval"]), set()).add(bool(match["possible"]))
+        return found
+
+    before, after = map(claims, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
     )
 
 
@@ -3933,6 +4807,2866 @@ def _changes_coordinated_outcome_qualification(source: str, candidate: str) -> b
     )
 
 
+_VERIFICATION_TAIL = (
+    r" that (?P<initial>[^,.;!?\r\n]{2,170}?)"
+    r"(?:(?P<verification>, (?:also )?(?:checking|confirming|verifying) that )"
+    r"|,? (?:so that|in order to ensure that) )"
+    r"(?P<followup>[^,.;!?\r\n]{2,170})(?=[.!?\r\n]|\Z)"
+)
+_VERIFICATION_CHAINS = (
+    re.compile(
+        _SENTENCE_START
+        + r"(?:(?:additionally|in addition), )?"
+        + _ROLE_ACTION_ACTOR
+        + r" (?:also )?(?:checks|confirms|verifies)"
+        + _VERIFICATION_TAIL
+    ),
+    re.compile(
+        _SENTENCE_START
+        + r"it is (?:additionally )?(?:checked|confirmed|verified) by "
+        + _ROLE_ACTION_ACTOR
+        + _VERIFICATION_TAIL
+    ),
+)
+_INSPECTION_ACTOR = r"(?P<actor>(?:the|an?) [a-z-]+(?: [a-z-]+){0,4}?)"
+_INSPECTION_TARGET = r"(?P<target>[^,.;!?\r\n]{2,100}?)"
+_INSPECTION_OUTCOME = r"(?P<outcome>[^,.;!?\r\n]{2,220}?)"
+_INSPECTION_SCOPE_ACTION = r"(?:looks at|inspects|examines|reviews)"
+_INSPECTION_GERUND = r"(?:looking at|inspecting|examining|reviewing)"
+_INSPECTION_SCOPE_FRAMES = tuple(
+    (re.compile(_SENTENCE_START + frame + r"(?=[.!?\r\n]|\Z)"), asserted)
+    for frame, asserted in (
+        (
+            rf"{_INSPECTION_ACTOR} {_INSPECTION_SCOPE_ACTION} {_INSPECTION_TARGET}"
+            rf" to ensure that {_INSPECTION_OUTCOME}",
+            False,
+        ),
+        (
+            rf"to ensure that {_INSPECTION_OUTCOME}, {_INSPECTION_ACTOR}"
+            rf" {_INSPECTION_SCOPE_ACTION} {_INSPECTION_TARGET}",
+            False,
+        ),
+        (rf"{_INSPECTION_ACTOR} ensures that {_INSPECTION_OUTCOME} by {_INSPECTION_GERUND} {_INSPECTION_TARGET}", True),
+        (rf"{_INSPECTION_GERUND} {_INSPECTION_TARGET}, {_INSPECTION_ACTOR} ensures that {_INSPECTION_OUTCOME}", True),
+    )
+)
+_TOOL_CHECK_OUTCOME = (
+    r"(?P<outcome> (?:that )?(?P<subject>the [a-z-]+(?: [a-z-]+){0,4}?) "
+    r"(?P<state>is|remains) (?P<predicate>[^,.;!?\r\n]{2,100}))(?=[.!?\r\n]|\Z)"
+)
+_TOOL_CHECK_ASSERTION_RE = re.compile(
+    _SENTENCE_START
+    + rf"{_INSPECTION_ACTOR} is used to check for {_INSPECTION_TARGET} and ensures"
+    + _TOOL_CHECK_OUTCOME,
+    re.IGNORECASE,
+)
+_TOOL_CHECK_FRAMES = (
+    (_TOOL_CHECK_ASSERTION_RE, "asserted"),
+    (
+        re.compile(
+            _SENTENCE_START
+            + rf"using {_INSPECTION_ACTOR} to check for {_INSPECTION_TARGET} ensures"
+            + _TOOL_CHECK_OUTCOME
+        ),
+        "asserted",
+    ),
+    (
+        re.compile(
+            _SENTENCE_START
+            + rf"{_INSPECTION_ACTOR} is (?:used|employed) to check for {_INSPECTION_TARGET}, ensuring"
+            + _TOOL_CHECK_OUTCOME
+        ),
+        "asserted",
+    ),
+    (
+        re.compile(
+            _SENTENCE_START
+            + rf"{_INSPECTION_ACTOR} (?:checks|is (?:used|employed) to check) for {_INSPECTION_TARGET} to ensure"
+            + _TOOL_CHECK_OUTCOME
+        ),
+        "purpose",
+    ),
+)
+_FUNCTIONALITY_ONLY_CHECK_RE = re.compile(
+    _SENTENCE_START
+    + rf"(?:(?:alternatively|instead), )?{_INSPECTION_ACTOR} "
+    + r"(?:may|might|can) (?:(?:choose|opt) to )?"
+    + r"(?:(?P<focus>focus solely on) (?:checking|inspecting|verifying)|check|inspect|verify) "
+    + r"(?P<leading>only )?(?P<item>the (?:[a-z-]+ ){0,4}[a-z-]+)['\u2019]s functionality"
+    + r"(?P<trailing> only)?, (?P<scope>[^.!?\r\n]{2,260})(?=[.!?\r\n]|\Z)"
+)
+_APPEARANCE_CHECK_OUTCOME_RE = re.compile(
+    r"\b(?:ensuring|verifying|confirming) that it meets? (?:the )?"
+    r"(?:expected )?standards of appearance\b"
+)
+_STANDARDS_REQUIREMENT_BODY = r"(?P<requirement>(?:an?|the) [^,.;!?\r\n]{2,100}? should [^,.;!?\r\n]{2,120}?)"
+_STANDARDS_RESULT_BODY = r"(?P<standard>the [a-z'\u2019-]+(?: [a-z'\u2019-]+){0,4} standards for [^,.;!?\r\n]{2,120}?)"
+_STANDARDS_DIRECTION_FRAMES = tuple(
+    (re.compile(_SENTENCE_START + frame + r"(?=[.!?\r\n]|\Z)"), reversed_direction)
+    for frame, reversed_direction in (
+        (rf"this means that {_STANDARDS_REQUIREMENT_BODY}, (?:thereby )?meeting {_STANDARDS_RESULT_BODY}", False),
+        (rf"meeting {_STANDARDS_RESULT_BODY} means that {_STANDARDS_REQUIREMENT_BODY}", True),
+    )
+)
+
+
+_STAGE_INSPECTION_ROLE = (
+    r"(?P<role>(?:(?:theatre|theater) )?stage manager|stage director|"
+    r"(?:(?:director|manager)['\u2019]s )?stage assistant|director['\u2019]s assistant)"
+)
+_STAGE_ROLE_FRAMES = (
+    (
+        "pre-rehearsal inspection",
+        re.compile(
+            _SENTENCE_START
+            + rf"(?:before (?:a|the) rehearsal, )?(?:an?|the) {_STAGE_INSPECTION_ROLE} "
+            + r"(?:conducts an? (?:thorough )?(?:check|inspection)(?: of)?|inspects) "
+            + r"(?:an? |the )?(?P<item>(?:[a-z-]+ ){0,6}?[a-z-]+)"
+            + r"(?= before (?:a|the) rehearsal\b| to ensure\b|[,.!?\r\n]|\Z)"
+        ),
+    ),
+    (
+        "stage repair confidence",
+        re.compile(
+            _SENTENCE_START + r"(?:a successful (?:check|inspection) not only ensures|"
+            r"not only does a successful (?:check|inspection) ensure) that "
+            + r"(?:the )?(?P<item>(?:[a-z-]+ ){0,4}?[a-z-]+) is ready for use,? "
+            + r"but (?:it )?also (?:builds|reinforces|strengthens) "
+            + r"(?:trust and confidence|confidence and assurance) in (?:a|the) "
+            + rf"{_STAGE_INSPECTION_ROLE}['\u2019]s ability to "
+            + r"(?:handle|perform|carry out) (?:the )?necessary repairs\b"
+        ),
+    ),
+)
+
+
+_CAPABILITY_CONTRAST_RE = re.compile(
+    _SENTENCE_START
+    + r"(?P<front>although )?(?P<item>the [a-z-]+(?: [a-z-]+){0,4}?) "
+    + r"(?:(?P<ability>can) )?still (?P<action>[a-z]+), (?(front)|but )"
+    + r"(?P<contrast>[^.!?\r\n]{2,150})(?=[.!?\r\n]|\Z)"
+)
+_CONFIGURABLE_CAPABILITY_RE = re.compile(
+    _SENTENCE_START
+    + r"(?P<item>(?:the|this|these|that|those) (?:[a-z-]+ ){0,3}?"
+    + r"(?:systems?|devices?|controllers?|sensors?|software|equipment)) "
+    + r"(?P<modal>can|may|might) be (?P<configuration>programmed|configured) to "
+    + r"(?P<action>[^,.!?;:\r\n]{2,120})(?=[,.!?;:\r\n]|\Z)"
+)
+_VERIFICATION_SCOPE_PHRASE = r"[^,.;!?\r\n]{2,120}?"
+_VERIFICATION_SCOPE_END = r"(?=[.!?\r\n]|\Z)"
+_VERIFICATION_CHECK_TARGET = rf"(?P<target>{_VERIFICATION_SCOPE_PHRASE})"
+_VERIFICATION_CHECK_TARGET_FRAMES = (
+    (
+        re.compile(
+            _SENTENCE_START + rf"(?:this|it|the (?:check|inspection|process)) (?:involves|includes) checking for "
+            rf"{_VERIFICATION_CHECK_TARGET}(?=[,.!?\r\n]|\Z)"
+        ),
+        True,
+    ),
+    (
+        re.compile(
+            rf"\b(?:may |can |could )?be affected by {_VERIFICATION_CHECK_TARGET}, "
+            r"which (?:involves|includes) checking" + _VERIFICATION_SCOPE_END
+        ),
+        False,
+    ),
+    (
+        re.compile(
+            _SENTENCE_START + rf"{_VERIFICATION_CHECK_TARGET}, which {_VERIFICATION_SCOPE_PHRASE}, "
+            r"(?:involves|includes) checking" + _VERIFICATION_SCOPE_END
+        ),
+        False,
+    ),
+)
+_VERIFICATION_NECESSITY_CLAIM = r"(?P<claim>[^.;!?\r\n]{4,190}?)"
+_NECESSITY_PREDICATE = r" (?:is|are|was|were) (?:essential|necessary|vital|critical)"
+_PREREQUISITE_DIRECTION_FRAMES = (
+    re.compile(
+        _SENTENCE_START
+        + r"(?P<prerequisite>[^.;!?\r\n\x00]{1,512}?)"
+        + _NECESSITY_PREDICATE
+        + r" for (?P<outcome>[^.;!?\r\n\x00]{1,512})"
+        + _VERIFICATION_SCOPE_END
+    ),
+    re.compile(
+        _SENTENCE_START
+        + r"for (?P<outcome>[^,.;!?\r\n\x00]{1,512}), (?P<prerequisite>[^,.;!?\r\n\x00]{1,512})"
+        + _NECESSITY_PREDICATE
+        + _VERIFICATION_SCOPE_END
+    ),
+)
+_VERIFICATION_NECESSITY_PURPOSE = rf"(?P<purpose>{_VERIFICATION_SCOPE_PHRASE})"
+_INSTALLATION_ARGUMENT_RE = re.compile(
+    r"\b(?:proper|correct) installation (?P<role>of|on|onto) "
+    r"(?P<item>(?:a|an|the) [a-z][\w-]*(?: [a-z][\w-]*){0,5})(?=[,.;!?\r\n]|\Z)"
+)
+_VERIFICATION_NECESSITY_FRAMES = (
+    (
+        re.compile(
+            _SENTENCE_START
+            + rf"{_VERIFICATION_NECESSITY_CLAIM}, which are necessary for {_VERIFICATION_NECESSITY_PURPOSE}"
+            + _VERIFICATION_SCOPE_END
+        ),
+        False,
+    ),
+    (
+        re.compile(
+            _SENTENCE_START
+            + rf"it is necessary for {_VERIFICATION_NECESSITY_PURPOSE} that {_VERIFICATION_NECESSITY_CLAIM}"
+            + _VERIFICATION_SCOPE_END
+        ),
+        True,
+    ),
+)
+_VERIFICATION_STATE_SOURCE = r"(?P<cause>this [a-z-]+(?: [a-z-]+){0,4}?) ensures (?:that )?"
+_VERIFICATION_STATE_ITEM = r"(?P<item>the [a-z-]+(?: [a-z-]+){0,4}?)"
+_VERIFICATION_STATE_QUALITY = r"(?P<quality>[a-z-]+ and [a-z-]+)"
+_VERIFICATION_STATE_AUDIENCE = r"(?P<audience>all [a-z-]+(?: [a-z-]+){0,4}?)"
+_VERIFICATION_STATE_FRAMES = (
+    (
+        re.compile(
+            _SENTENCE_START
+            + _VERIFICATION_STATE_SOURCE
+            + rf"{_VERIFICATION_STATE_ITEM} remains {_VERIFICATION_STATE_QUALITY} for {_VERIFICATION_STATE_AUDIENCE}"
+            + _VERIFICATION_SCOPE_END
+        ),
+        True,
+    ),
+    (
+        re.compile(
+            _SENTENCE_START
+            + _VERIFICATION_STATE_SOURCE
+            + rf"{_VERIFICATION_STATE_AUDIENCE} find {_VERIFICATION_STATE_ITEM} {_VERIFICATION_STATE_QUALITY}"
+            + _VERIFICATION_SCOPE_END
+        ),
+        False,
+    ),
+)
+_DISTRIBUTION_ITEM = r"(?P<item>the [a-z'-]+(?: [a-z'-]+){0,6}?)"
+_DISTRIBUTION_RECIPIENT = r"(?P<recipient>the [a-z'-]+(?: [a-z'-]+){0,6}?)"
+_DISTRIBUTION_SCOPE_FRAMES = (
+    (
+        re.compile(
+            rf"\bprepare(?:s|d)? {_DISTRIBUTION_ITEM}(?:, (?:which|and they)|; they) "
+            rf"(?:are|were) (?:then )?distributed to {_DISTRIBUTION_RECIPIENT}" + _VERIFICATION_SCOPE_END
+        ),
+        True,
+    ),
+    (
+        re.compile(
+            rf"\bprepare(?:s|d)? {_DISTRIBUTION_ITEM} for distribution to {_DISTRIBUTION_RECIPIENT}"
+            + _VERIFICATION_SCOPE_END
+        ),
+        False,
+    ),
+)
+_REQUIRED_CHECK = (
+    r"(?P<actor>the [a-z-]+(?: [a-z-]+){0,4}?) must "
+    r"(?P<check>double-check|recheck|check|verify)(?P<early> again)? "
+    r"(?P<item>the [a-z'-]+(?: (?!again\b)[a-z'-]+){0,5}?)(?P<late> again)?"
+)
+_REQUIRED_CHECK_PURPOSE = rf"to (?:ensure|confirm|make sure) that (?P<purpose>{_VERIFICATION_SCOPE_PHRASE})"
+_REQUIRED_CHECK_FRAMES = (
+    re.compile(_SENTENCE_START + rf"{_REQUIRED_CHECK} {_REQUIRED_CHECK_PURPOSE}" + _VERIFICATION_SCOPE_END),
+    re.compile(_SENTENCE_START + rf"{_REQUIRED_CHECK_PURPOSE}, {_REQUIRED_CHECK}" + _VERIFICATION_SCOPE_END),
+)
+_PRACTICAL_CONDITION_DUTY = (
+    r"(?P<actor>the [a-z-]+(?: [a-z-]+){0,4}?) must also (?P<duty>be aware of|monitor|account for)"
+)
+_PRACTICAL_CONDITION_EXAMPLES = r"(?P<examples>[^.!?;:\r\n]{5,180})"
+_PRACTICAL_CONDITION_FRAMES = (
+    re.compile(
+        _SENTENCE_START
+        + rf"{_PRACTICAL_CONDITION_DUTY} (?:the )?practical conditions, such as {_PRACTICAL_CONDITION_EXAMPLES}"
+        + _VERIFICATION_SCOPE_END
+    ),
+    re.compile(
+        _SENTENCE_START
+        + rf"(?:the )?practical conditions that {_PRACTICAL_CONDITION_DUTY} include {_PRACTICAL_CONDITION_EXAMPLES}"
+        + _VERIFICATION_SCOPE_END
+    ),
+)
+_PRACTICAL_EXAMPLE_POSSIBILITY = re.compile(r"\b(who|that) (?:may|might) (?:have )?")
+_CONDITIONAL_RESOURCE = r"(?P<resource>(?:the|this|that|an?) [a-z-]+(?: [a-z-]+){0,5}?)"
+_CONDITIONAL_IMPORTANCE = (
+    rf"(?P<importance>(?:important|critical|essential|necessary) for {_VERIFICATION_SCOPE_PHRASE})"
+)
+_CONDITIONAL_BENEFIT = rf"(?P<benefit>{_VERIFICATION_SCOPE_PHRASE})"
+_CONDITIONAL_EVENT = rf"(?P<event>{_VERIFICATION_SCOPE_PHRASE})"
+_CONDITIONAL_BENEFIT_FRAMES = (
+    (
+        re.compile(
+            _SENTENCE_START
+            + rf"{_CONDITIONAL_RESOURCE} is {_CONDITIONAL_IMPORTANCE}, providing {_CONDITIONAL_BENEFIT} "
+            rf"should {_CONDITIONAL_EVENT}" + _VERIFICATION_SCOPE_END
+        ),
+        False,
+    ),
+    (
+        re.compile(
+            _SENTENCE_START + rf"providing {_CONDITIONAL_BENEFIT} should {_CONDITIONAL_EVENT}, "
+            rf"{_CONDITIONAL_RESOURCE} is {_CONDITIONAL_IMPORTANCE}" + _VERIFICATION_SCOPE_END
+        ),
+        False,
+    ),
+    (
+        re.compile(
+            _SENTENCE_START + rf"should {_CONDITIONAL_EVENT}, {_CONDITIONAL_RESOURCE} provides {_CONDITIONAL_BENEFIT} "
+            rf"and is {_CONDITIONAL_IMPORTANCE}" + _VERIFICATION_SCOPE_END
+        ),
+        True,
+    ),
+)
+
+
+def _changes_verification_scope(source: str, candidate: str) -> bool:
+    """Distinguish explicit checks, intended purposes and asserted outcomes."""
+
+    def checks(value: str) -> dict[tuple[str, ...], set[bool | str]]:
+        matches: dict[tuple[str, ...], set[bool | str]] = {}
+        for span in split_protected_text_spans(value):
+            if span.locked:
+                continue
+            prose = re.sub(r"[ \t]+", " ", _PAIRED_QUOTE_RE.sub(" ", span.text)).casefold()
+            for pattern in _VERIFICATION_CHAINS:
+                for match in pattern.finditer(prose):
+                    key = match["actor"], match["initial"].strip(), match["followup"].strip()
+                    matches.setdefault(key, set()).add(match["verification"] is not None)
+            for pattern, asserted in _INSPECTION_SCOPE_FRAMES:
+                for match in pattern.finditer(prose):
+                    inspection_key = "inspection", match["actor"], match["target"], match["outcome"]
+                    matches.setdefault(inspection_key, set()).add(asserted)
+            for pattern, scope in _TOOL_CHECK_FRAMES:
+                for match in pattern.finditer(prose):
+                    tool_key = "tool check", match["actor"], match["target"], match["subject"], match["predicate"]
+                    matches.setdefault(tool_key, set()).add(f"{scope}:{match['state']}")
+            for match in _FUNCTIONALITY_ONLY_CHECK_RE.finditer(prose):
+                if match["focus"] or match["leading"] or match["trailing"]:
+                    functionality_key = "functionality only", match["actor"], match["item"]
+                    checks_appearance = _APPEARANCE_CHECK_OUTCOME_RE.match(match["scope"]) is not None
+                    matches.setdefault(functionality_key, set()).add(checks_appearance)
+            for pattern, reversed_direction in _STANDARDS_DIRECTION_FRAMES:
+                for match in pattern.finditer(prose):
+                    standards_key = (
+                        "standards direction",
+                        match["requirement"],
+                        match["standard"].replace("\u2019", "'"),
+                    )
+                    matches.setdefault(standards_key, set()).add(reversed_direction)
+            for frame, pattern in _STAGE_ROLE_FRAMES:
+                for match in pattern.finditer(prose):
+                    role = match["role"].replace("\u2019", "'").removeprefix("theatre ").removeprefix("theater ")
+                    matches.setdefault((frame, match["item"]), set()).add(role)
+            for match in _CAPABILITY_CONTRAST_RE.finditer(prose):
+                ability = match["ability"] is not None
+                action = _singular_present(match["action"]) if ability else match["action"]
+                capability_key = "explicit capability", match["item"], action, match["contrast"]
+                matches.setdefault(capability_key, set()).add(ability)
+            for match in _CONFIGURABLE_CAPABILITY_RE.finditer(prose):
+                key = "configurable capability", match["item"], match["configuration"], match["action"]
+                matches.setdefault(key, set()).add(match["modal"] == "can")
+            for pattern, has_target in _VERIFICATION_CHECK_TARGET_FRAMES:
+                for match in pattern.finditer(prose):
+                    matches.setdefault(("checking target", match["target"]), set()).add(has_target)
+            for pattern, whole_claim in _VERIFICATION_NECESSITY_FRAMES:
+                for match in pattern.finditer(prose):
+                    necessity_key = "necessity attachment", match["claim"], match["purpose"]
+                    matches.setdefault(necessity_key, set()).add(whole_claim)
+            if "for " in prose or "installation " in prose:
+                # A quotation cannot serve as an anonymous, interchangeable argument.
+                literal = re.sub(r"[ \t]+", " ", _PAIRED_QUOTE_RE.sub("\x00", span.text)).casefold()
+                for pattern in _PREREQUISITE_DIRECTION_FRAMES:
+                    for match in pattern.finditer(literal):
+                        prerequisite = match["prerequisite"].strip(" ,")
+                        outcome = match["outcome"].strip(" ,")
+                        if prerequisite and outcome:
+                            first, second = sorted((prerequisite, outcome))
+                            key = ("prerequisite direction", first, second)
+                            matches.setdefault(key, set()).add(prerequisite == first)
+                for match in _INSTALLATION_ARGUMENT_RE.finditer(literal):
+                    installation_key = ("installation role", match["item"])
+                    matches.setdefault(installation_key, set()).add(match["role"] == "of")
+            for pattern, actual_state in _VERIFICATION_STATE_FRAMES:
+                for match in pattern.finditer(prose):
+                    state_key = "continued state", match["cause"], match["item"], match["quality"], match["audience"]
+                    matches.setdefault(state_key, set()).add(actual_state)
+            for pattern, distributed in _DISTRIBUTION_SCOPE_FRAMES:
+                for match in pattern.finditer(prose):
+                    distribution_key = "distribution", match["item"], match["recipient"]
+                    matches.setdefault(distribution_key, set()).add(distributed)
+            for pattern in _REQUIRED_CHECK_FRAMES:
+                for match in pattern.finditer(prose):
+                    check_key = "required check", match["actor"], match["item"], match["purpose"]
+                    repeat = match["check"] in {"double-check", "recheck"} or bool(match["early"] or match["late"])
+                    matches.setdefault(check_key, set()).add(repeat)
+            for pattern in _PRACTICAL_CONDITION_FRAMES:
+                for match in pattern.finditer(prose):
+                    examples = re.sub(r"(^| (?:and|or) )any ", r"\1", match["examples"])
+                    examples = re.sub(r"\bchanges in the ", "changes in ", examples)
+                    literal, qualified = _PRACTICAL_EXAMPLE_POSSIBILITY.subn(r"\1 ", examples)
+                    condition_key = "practical conditions", match["actor"], literal
+                    matches.setdefault(condition_key, set()).add(f"{match['duty']}:{qualified}")
+            for pattern, whole_claim in _CONDITIONAL_BENEFIT_FRAMES:
+                for match in pattern.finditer(prose):
+                    benefit_key = (
+                        "conditional benefit",
+                        match["resource"],
+                        match["benefit"],
+                        match["event"],
+                        match["importance"],
+                    )
+                    matches.setdefault(benefit_key, set()).add(whole_claim)
+        return matches
+
+    before, after = map(checks, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_CONTACT_CHANNEL = r"(?:(?:phone|telephone|video) call|call|e-?mail|(?:text|instant) message|message)"
+_CONTACT_PARTICIPANT = r"the [a-z][a-z'-]*(?: [a-z][a-z'-]*){0,4}?"
+_PLANNED_CONTACT_OPTIONS_RE = re.compile(
+    rf"\b(?P<actor>{_CONTACT_PARTICIPANT}) (?:schedules|arranges|plans|organizes) "
+    rf"(?:an? )?(?P<first>{_CONTACT_CHANNEL}) (?P<link>and|or) (?:an? )?(?P<second>{_CONTACT_CHANNEL}) "
+    rf"(?:to|with) (?P<recipient>{_CONTACT_PARTICIPANT})(?=[,.!?;:\r\n)]|\Z)"
+)
+
+
+def _changes_planned_contact_options(source: str, candidate: str) -> bool:
+    """Compare explicit pairs of contact channels for the same participants."""
+    aliases = {"phone call": "call", "telephone call": "call", "e-mail": "email"}
+
+    def bindings(value: str) -> dict[tuple[str, str], set[tuple[str, frozenset[str]]]]:
+        options: dict[tuple[str, str], set[tuple[str, frozenset[str]]]] = {}
+        for match in _PLANNED_CONTACT_OPTIONS_RE.finditer(value.casefold()):
+            actors = match["actor"], match["recipient"]
+            channels = frozenset(aliases.get(match[name], match[name]) for name in ("first", "second"))
+            options.setdefault(actors, set()).add((match["link"], channels))
+        return options
+
+    before, after = map(bindings, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_TEST_SETTING_LEVEL = r"(?:low|high|lowest|highest|minimal|maximal|minimum|maximum)"
+_TWO_TEST_SETTING_LEVELS_RE = re.compile(
+    r"\b(?:test(?:s|ed|ing)?|evaluat(?:e|es|ed|ing)) (?P<item>the [a-z-]+(?: [a-z-]+){0,3}?) "
+    r"(?:at|under) (?:two|2) (?:distinct )?(?P<dimension>power|pressure|speed|tension) (?:settings|levels)"
+    rf"[ \t]*[,\u2014:][ \t]*(?P<first>{_TEST_SETTING_LEVEL}) and (?P<second>{_TEST_SETTING_LEVEL})\b"
+)
+
+
+def _changes_test_setting_levels(source: str, candidate: str) -> bool:
+    """Distinguish named low/high settings from extrema for the same test item."""
+    aliases = {"lowest": "minimum", "minimal": "minimum", "highest": "maximum", "maximal": "maximum"}
+
+    def declarations(value: str) -> dict[tuple[str, str], set[frozenset[str]]]:
+        levels: dict[tuple[str, str], set[frozenset[str]]] = {}
+        for match in _TWO_TEST_SETTING_LEVELS_RE.finditer(value.casefold()):
+            pair = frozenset(aliases.get(match[name], match[name]) for name in ("first", "second"))
+            levels.setdefault((match["item"], match["dimension"]), set()).add(pair)
+        return levels
+
+    before, after = map(declarations, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_DETERMINED_DURATION_RE = re.compile(
+    r"\b(?:determine|identify|establish|select|calculate) (?:the )?"
+    r"(?P<qualification>appropriate|suitable|minimum|shortest|maximum|longest) "
+    r"(?P<activity>[a-z][a-z-]*ing) (?:times?|durations?)"
+    r"(?: (?:needed|required|necessary))?(?= (?:for|to)\b|[,.!?;:\r\n]|$)"
+)
+
+
+def _changes_determined_duration(source: str, candidate: str) -> bool:
+    """Keep a suitable duration distinct from an extremum for the same named activity."""
+    aliases = {"appropriate": "suitable", "shortest": "minimum", "longest": "maximum"}
+
+    def durations(value: str) -> dict[str, set[str]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        found: dict[str, set[str]] = {}
+        for match in _DETERMINED_DURATION_RE.finditer(prose):
+            qualification = match["qualification"]
+            found.setdefault(match["activity"], set()).add(aliases.get(qualification, qualification))
+        return found
+
+    before, after = map(durations, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_CONDITIONAL_CONTINUATION_RE = re.compile(
+    _SENTENCE_START
+    + r"if (?P<condition>[^,.;!?\r\n]{1,140}), "
+    + r"(?P<actor>the [a-z'-]+(?: [a-z'-]+){0,4}?) "
+    + r"(?:(?:(?P<optional>can|may|could|might)|will) (?:proceed|move forward|go ahead)"
+    + r"|proceeds|moves forward|goes ahead) with (?P<work>[^,.;!?\r\n]{1,120})(?=[.!?\r\n]|\Z)"
+)
+
+
+def _changes_conditional_continuation(source: str, candidate: str) -> bool:
+    """Distinguish optional continuation from asserted continuation for matching work."""
+
+    def extract(value: str) -> dict[tuple[str, str, str], set[bool]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        found: dict[tuple[str, str, str], set[bool]] = {}
+        for match in _CONDITIONAL_CONTINUATION_RE.finditer(prose):
+            key = (match["condition"].strip(), match["actor"], match["work"].strip())
+            found.setdefault(key, set()).add(match["optional"] is not None)
+        return found
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_DISCREPANCY_CONDITION = r"if (?:a |any )?discrepancy is (?:noticed|detected|found|observed)"
+_CORRECTIVE_ALTERNATIVES_RE = re.compile(
+    _SENTENCE_START
+    + rf"(?:(?P<before>{_DISCREPANCY_CONDITION}), )?(?:then )?"
+    + r"(?P<actor>the [a-z-]+(?: [a-z-]+){0,3}?) "
+    + r"(?P<action>corrects the [a-z-]+(?: [a-z-]+){0,3} or adjusts "
+    + r"the [a-z-]+(?:'s)?(?: (?!if\b)[a-z-]+){0,4}?)"
+    + rf"(?: (?P<after>{_DISCREPANCY_CONDITION}))?(?=[.!?\r\n]|\Z)"
+)
+
+
+def _changes_corrective_condition(source: str, candidate: str) -> bool:
+    """Preserve an explicit discrepancy condition for matched corrective alternatives."""
+
+    def extract(value: str) -> dict[tuple[str, str], set[bool]]:
+        conditions: dict[tuple[str, str], set[bool]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold().replace("\u2019", "'")
+        for match in _CORRECTIVE_ALTERNATIVES_RE.finditer(prose):
+            conditions.setdefault((match["actor"], match["action"]), set()).add(bool(match["before"] or match["after"]))
+        return conditions
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_FRONTED_TIMING_OR_MEANS_RE = re.compile(
+    _SENTENCE_START
+    + r"(?:(?P<time_first>before)|by) (?P<front>[a-z]+ing [^,.!?;:\r\n]{2,150}), "
+    + r"(?P<main>the [a-z'-]+(?: [a-z'-]+){0,4}? (?:ensures|confirms|verifies|prepares) "
+    + r"(?:(?!\b(?:before|by)\b)[^,.!?;:\r\n]){3,150}) "
+    + r"(?(time_first)by|before) (?P<tail>[a-z]+ing [^,.!?;:\r\n]{2,150})(?=[.!?\r\n]|\Z)"
+)
+
+
+def _swaps_timing_and_means(source: str, candidate: str) -> bool:
+    """Detect swapping the explicit timing and means for the same literal action."""
+
+    def extract(value: str) -> dict[tuple[str, str, str], set[str]]:
+        roles: dict[tuple[str, str, str], set[str]] = {}
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        for match in _FRONTED_TIMING_OR_MEANS_RE.finditer(prose):
+            first, last = sorted((match["front"], match["tail"]))
+            key = (match["main"], first, last)
+            roles.setdefault(key, set()).add(match["front"] if match["time_first"] else match["tail"])
+        return roles
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_FRONTED_CHECK_TIMING_RE = re.compile(
+    _SENTENCE_START
+    + r"(?P<timing>when|while|before|after) (?P<event>[a-z]+ing [a-z'-]+(?: [a-z'-]+){0,8}), "
+    + r"(?P<actor>the [a-z'-]+(?: [a-z'-]+){0,4}?|they|he|she|we|i|you) "
+    + r"(?:must|should|has to|have to|needs to|need to) (?:ensure|confirm|verify|check|inspect)\b"
+)
+
+
+def _changes_fronted_check_timing(source: str, candidate: str) -> bool:
+    """Compare when the same actor must check relative to the same stated event."""
+
+    def timings(value: str) -> dict[tuple[str, str], set[str]]:
+        found: dict[tuple[str, str], set[str]] = {}
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold())
+        for match in _FRONTED_CHECK_TIMING_RE.finditer(prose):
+            timing = match["timing"]
+            found.setdefault((match["actor"], match["event"]), set()).add(
+                "during" if timing in {"when", "while"} else timing
+            )
+        return found
+
+    before, after = map(timings, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_ACTION_STAGE_RE = re.compile(
+    _SENTENCE_START
+    + r"(?:(?:after|before|once|when|following) [^,.;!?\r\n]{1,140}, )?"
+    + r"(?P<actor>the [a-z'-]+(?: [a-z'-]+){0,4}?|they|he|she|we|i) "
+    + r"(?:(?P<preparation>prepares?|prepared|gets? ready|got ready)|proceeds?|proceeded) to "
+    + r"(?P<action>[a-z]+ (?:the|an?) [a-z'-]+(?: (?!by\b)[a-z'-]+){0,7}?)"
+    + r"(?= by [a-z]+ing\b|[,.;!?\r\n]|\Z)"
+)
+_RESTOCKING_STAGE_RE = re.compile(
+    _SENTENCE_START
+    + r"(?:(?:after|with) [^,.;!?\r\n]{1,140}, )?"
+    + r"(?P<actor>the [a-z-]+(?: [a-z-]+){0,3}?) "
+    + r"(?:(?P<start>begins|starts) restocking|(?P<resume>resumes) restocking|restocks) (?:the )?inventory\b"
+)
+
+
+def _changes_action_stage(source: str, candidate: str) -> bool:
+    """Distinguish stages of the same literal action."""
+
+    def extract(value: str) -> dict[tuple[str, str], set[str]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        stages: dict[tuple[str, str], set[str]] = {}
+        for match in _ACTION_STAGE_RE.finditer(prose):
+            key = (match["actor"], match["action"])
+            stages.setdefault(key, set()).add("preparation" if match["preparation"] else "execution")
+        for match in _RESTOCKING_STAGE_RE.finditer(prose):
+            stage = "start" if match["start"] else "resume" if match["resume"] else "execution"
+            stages.setdefault((match["actor"], "restock the inventory"), set()).add(stage)
+        return stages
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_TRANSFER_DESTINATION_RE = re.compile(
+    _SENTENCE_START
+    + r"(?:(?:next|then|subsequently|(?:after|following) [^,.!?;:\r\n]{1,100}), )?"
+    + r"the (?:[a-z][a-z'-]* ){0,4}?(?P<item>[a-z][a-z'-]*) "
+    + r"(?:(?:is|are|was|were) (?:routed|sent|directed|delivered|passed|transferred)|moves?|moved) to the "
+    + r"(?P<activity>[a-z][a-z'-]*(?: [a-z][a-z'-]*){0,3}?) "
+    + r"(?:(?P<recipient>department|division|team|unit)|stage|phase|step)(?=[,.!?;:\r\n]|$)"
+)
+
+
+def _changes_transfer_destination(source: str, candidate: str) -> bool:
+    """Distinguish an organizational recipient from a stage of the same activity."""
+
+    def destinations(value: str) -> dict[tuple[str, str], set[bool]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        found: dict[tuple[str, str], set[bool]] = {}
+        for match in _TRANSFER_DESTINATION_RE.finditer(prose):
+            found.setdefault((match["item"], match["activity"]), set()).add(bool(match["recipient"]))
+        return found
+
+    before, after = map(destinations, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_INSTRUCTION_PARTY = r"[a-z][a-z'-]*(?: [a-z][a-z'-]*){0,8}?"
+_INSTRUCTION_TOPIC = r"(?:detailed )?instructions (?:on|about) [a-z][a-z'-]*(?: [a-z][a-z'-]*){0,10}"
+_INSTRUCTION_COLLABORATION_RE = re.compile(
+    _SENTENCE_START
+    + rf"(?P<recipient>the {_INSTRUCTION_PARTY}) (?:works|collaborates|cooperates) with "
+    + rf"(?P<providers>{_INSTRUCTION_PARTY}) who provides? (?P<topic>{_INSTRUCTION_TOPIC})(?=[.!?\r\n]|\Z)",
+    re.I,
+)
+_DIRECT_INSTRUCTION_RE = re.compile(
+    _SENTENCE_START
+    + rf"(?P<providers>{_INSTRUCTION_PARTY}) provides? (?P<recipient>the {_INSTRUCTION_PARTY}) with "
+    + rf"(?P<topic>{_INSTRUCTION_TOPIC})(?=[.!?\r\n]|\Z)",
+    re.I,
+)
+_COLLABORATION_CUE_RE = re.compile(
+    r"\b(?:work(?:s|ed|ing)?|collaborat(?:e[ds]?|ing)|cooperat(?:e[ds]?|ing))"
+    r"(?: closely)? (?:with|alongside|together)\b"
+)
+
+
+def _changes_instruction_collaboration(source: str, candidate: str) -> bool:
+    """Check a matched instruction claim for loss of explicit work with its providers."""
+
+    def extract(value: str) -> dict[tuple[str, str, str], bool]:
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        if " instructions " not in prose:
+            return {}
+        cooperation = [sentence for sentence in re.split(r"[.!?\n]", prose) if _COLLABORATION_CUE_RE.search(sentence)]
+        records: dict[tuple[str, str, str], bool] = {}
+        for pattern, combined in ((_DIRECT_INSTRUCTION_RE, False), (_INSTRUCTION_COLLABORATION_RE, True)):
+            for match in pattern.finditer(prose):
+                recipient = match["recipient"].removeprefix("the ")
+                providers = match["providers"].removeprefix("the ")
+                topic = match["topic"].replace("instructions about ", "instructions on ")
+                separate = any(
+                    re.search(rf"\b{re.escape(recipient)}\b", sentence)
+                    and re.search(rf"\b{re.escape(providers)}\b", sentence)
+                    for sentence in cooperation
+                )
+                records[recipient, providers, topic] = combined or separate
+        return records
+
+    before, after = map(extract, (source, candidate))
+    return any(before[key] != after[key] for key in before.keys() & after.keys())
+
+
+_OVERSIGHT_SCOPE_RE = re.compile(
+    _SENTENCE_START
+    + r"(?:meanwhile, )?"
+    + r"(?:(?P<collective>the (?:rest of the )?(?:team|crew|staff)), including )?"
+    + r"(?P<subgroup>(?:the |[a-z][a-z'-]*'s )(?:[a-z'-]+ ){0,3}"
+    + r"(?:assistants|helpers|apprentices|technicians|volunteers))"
+    + r"(?(collective),) (?:oversees?|supervises?) "
+    + r"(?P<task>the [a-z'-]+(?: [a-z'-]+){0,8}?)(?= while\b|[,.!?;\r\n]|\Z)"
+)
+
+
+def _changes_oversight_scope(source: str, candidate: str) -> bool:
+    """Check whether the same oversight task moves from a group to its subgroup."""
+
+    def extract(value: str) -> dict[tuple[str, str], set[bool]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold().replace("\u2019", "'")
+        roles: dict[tuple[str, str], set[bool]] = {}
+        for match in _OVERSIGHT_SCOPE_RE.finditer(prose):
+            key = (match["subgroup"], match["task"])
+            roles.setdefault(key, set()).add(match["collective"] is not None)
+        return roles
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_CONTRIBUTION_VERBS = {
+    "maintain": "maintained",
+    "preserve": "preserved",
+    "prevent": "prevented",
+    "reduce": "reduced",
+}
+_ACTIVE_CONTRIBUTION_VERBS = {form: base for base in _CONTRIBUTION_VERBS for form in (base, _singular_present(base))}
+_PASSIVE_CONTRIBUTION_VERBS = {form: base for base, form in _CONTRIBUTION_VERBS.items()}
+_CONTRIBUTION_PHRASE = r"[a-z][a-z'-]*(?: [a-z][a-z'-]*){0,13}?"
+_CONTRIBUTION_ACTOR = rf"(?:an?|the) {_CONTRIBUTION_PHRASE}"
+_CONTRIBUTION_END = r"(?=[.!?\r\n]|$)"
+_ACTIVE_CONTRIBUTION_RE = re.compile(
+    _SENTENCE_START
+    + rf"(?P<actor>{_CONTRIBUTION_ACTOR}) (?P<help>helps? (?:to )?)?"
+    + rf"(?P<verb>{'|'.join(_ACTIVE_CONTRIBUTION_VERBS)}) (?P<result>{_CONTRIBUTION_PHRASE})"
+    + _CONTRIBUTION_END
+)
+_PASSIVE_CONTRIBUTION_RE = re.compile(
+    _SENTENCE_START
+    + rf"(?P<result>{_CONTRIBUTION_PHRASE}) (?:is|are) (?P<help>helped to be )?"
+    + rf"(?P<verb>{'|'.join(_PASSIVE_CONTRIBUTION_VERBS)}) by (?P<actor>{_CONTRIBUTION_ACTOR})"
+    + _CONTRIBUTION_END
+)
+_RECORD_CONTRIBUTION_RE = re.compile(
+    _SENTENCE_START
+    + r"""['"“]?(?:these (?:records|documents) are (?:crucial|important|essential) for [^,.!?;\r\n]{1,140}|"""
+    + r"[^,.!?;\r\n]{1,100} relies (?:heavily )?on these (?:records|documents)), as they "
+    + r"(?P<help>help (?:to )?)?(?:maintain|preserve|uphold) (?:the )?(?:essential )?"
+    + r"(?P<kind>quality and design|quality|design) (?:standards|benchmarks)"
+    + r"(?: that are (?:critical|essential))? for the (?:final product|finished piece|finished product)"
+    + _CONTRIBUTION_END
+)
+_PROCESS_CONTRIBUTION_ACTOR = r"(?:the|this) (?P<process>process|procedure|method)"
+_PROCESS_CONTRIBUTION_ACTIVE_RE = re.compile(
+    _SENTENCE_START
+    + rf"{_PROCESS_CONTRIBUTION_ACTOR} (?P<help>helps? (?:to )?)?maintains? "
+    + rf"(?P<result>{_CONTRIBUTION_PHRASE}) by keeping (?P<means>{_CONTRIBUTION_PHRASE})"
+    + _CONTRIBUTION_END
+)
+_PROCESS_CONTRIBUTION_NOMINAL_RE = re.compile(
+    _SENTENCE_START
+    + rf"maintaining (?P<result>{_CONTRIBUTION_PHRASE}) is "
+    + r"(?:(?P<help>helped) by|achieved (?:by|through)) "
+    + rf"{_PROCESS_CONTRIBUTION_ACTOR}, which keeps (?P<means>{_CONTRIBUTION_PHRASE})"
+    + _CONTRIBUTION_END
+)
+_ADDITIVE_CONTRIBUTION_BENEFIT = r"(?:enhances|improves|elevates) [^,.!?;:\r\n]{4,150}?"
+_ADDITIVE_CONTRIBUTION_RE = re.compile(
+    _SENTENCE_START
+    + r"(?:(?:furthermore|moreover|in addition), )?this (?:process|procedure|method|approach|technique) "
+    + rf"(?:not only {_ADDITIVE_CONTRIBUTION_BENEFIT} but also |{_ADDITIVE_CONTRIBUTION_BENEFIT} and (?:also )?)?"
+    + rf"(?:(?P<help>contributes to)|ensures|guarantees) (?:the )?(?P<result>{_CONTRIBUTION_PHRASE})"
+    + _CONTRIBUTION_END
+)
+_COLLABORATION_ACTOR = r"the (?:collaboration|teamwork) between these two (?P<workers>[a-z-]+)"
+_COLLABORATION_EFFICIENCY_PATTERNS = (
+    re.compile(
+        _SENTENCE_START
+        + _COLLABORATION_ACTOR
+        + r" (?:not only )?(?P<help>promotes|supports|boosts|helps ensure|ensures|guarantees) efficiency\b"
+    ),
+    re.compile(
+        _SENTENCE_START
+        + r"not only does "
+        + _COLLABORATION_ACTOR
+        + r" (?P<help>promote|support|boost|help ensure|ensure|guarantee) efficiency\b"
+    ),
+)
+_KEY_CONTRIBUTION_FACTOR = rf"(?P<actor>{_CONTRIBUTION_ACTOR})"
+_KEY_CONTRIBUTION_RESULT = rf"(?P<result>{_CONTRIBUTION_ACTOR})"
+_KEY_CONTRIBUTION_FRAMES = tuple(
+    (re.compile(_SENTENCE_START + frame + _CONTRIBUTION_END), contribution)
+    for frame, contribution in (
+        (rf"{_KEY_CONTRIBUTION_FACTOR} is key to ensuring {_KEY_CONTRIBUTION_RESULT}", True),
+        (rf"key to ensuring {_KEY_CONTRIBUTION_RESULT} is {_KEY_CONTRIBUTION_FACTOR}", True),
+        (rf"to ensure {_KEY_CONTRIBUTION_RESULT}, {_KEY_CONTRIBUTION_FACTOR} is key", True),
+        (rf"{_KEY_CONTRIBUTION_FACTOR} (?:ensures|guarantees) {_KEY_CONTRIBUTION_RESULT}", False),
+        (rf"{_KEY_CONTRIBUTION_RESULT} is (?:ensured|guaranteed) by {_KEY_CONTRIBUTION_FACTOR}", False),
+    )
+)
+_CONDUCIVE_ACTOR = rf"(?P<actor>{_CONTRIBUTION_PHRASE})"
+_CONDUCIVE_RESULT = rf"(?P<result>{_CONTRIBUTION_PHRASE})"
+_CONDUCIVE_CLAUSE = rf"{_CONDUCIVE_ACTOR} (?:is|are) conducive to {_CONDUCIVE_RESULT}"
+_CONDUCIVE_FRAMES = (
+    re.compile(
+        _SENTENCE_START
+        + _CONDUCIVE_CLAUSE
+        + rf"(?:, with (?P<context>{_CONTRIBUTION_PHRASE}) present)?"
+        + _CONTRIBUTION_END
+    ),
+    re.compile(
+        _SENTENCE_START + rf"with (?P<context>{_CONTRIBUTION_PHRASE}) present, " + _CONDUCIVE_CLAUSE + _CONTRIBUTION_END
+    ),
+    re.compile(
+        _SENTENCE_START + rf"(?P<cause>since|because|given that) (?P<context>{_CONTRIBUTION_PHRASE}) "
+        r"(?:is|are) present, " + _CONDUCIVE_CLAUSE + _CONTRIBUTION_END
+    ),
+)
+_MADE_POSSIBLE_RE = re.compile(
+    _SENTENCE_START + rf"{_CONDUCIVE_RESULT} (?:is|are) made possible by {_CONDUCIVE_ACTOR}"
+    rf"(?:, (?:given that|because|since) {_CONTRIBUTION_PHRASE} (?:is|are) present)?" + _CONTRIBUTION_END
+)
+_CONTRIBUTION_CUE_RE = re.compile(
+    r"\b(?:help(?:s|ed)?|contributes to|(?:promotes?|supports?|boosts?) efficiency|"
+    r"key to ensuring|is key|conducive to)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_contribution_strength(text: str) -> dict[tuple[str, str, str], set[bool]]:
+    """Bind supported present-tense claims to the same actor, action and result."""
+    prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", text)).casefold().replace("\u2019", "'")
+    claims: dict[tuple[str, str, str], set[bool]] = {}
+    for pattern, verbs in (
+        (_ACTIVE_CONTRIBUTION_RE, _ACTIVE_CONTRIBUTION_VERBS),
+        (_PASSIVE_CONTRIBUTION_RE, _PASSIVE_CONTRIBUTION_VERBS),
+    ):
+        for match in pattern.finditer(prose):
+            key = match["actor"], verbs[match["verb"]], match["result"]
+            claims.setdefault(key, set()).add(bool(match["help"]))
+    for match in _RECORD_CONTRIBUTION_RE.finditer(prose):
+        key = "these records", "maintain", f"{match['kind']} standards for the final product"
+        claims.setdefault(key, set()).add(bool(match["help"]))
+    for pattern in (_PROCESS_CONTRIBUTION_ACTIVE_RE, _PROCESS_CONTRIBUTION_NOMINAL_RE):
+        for match in pattern.finditer(prose):
+            key = f"the {match['process']}", "maintain", f"{match['result']} by keeping {match['means']}"
+            claims.setdefault(key, set()).add(bool(match["help"]))
+    for match in _ADDITIVE_CONTRIBUTION_RE.finditer(prose):
+        key = "this process", "ensure", match["result"]
+        claims.setdefault(key, set()).add(bool(match["help"]))
+    for pattern in _COLLABORATION_EFFICIENCY_PATTERNS:
+        for match in pattern.finditer(prose):
+            key = f"the collaboration between these two {match['workers']}", "ensure", "efficiency"
+            claims.setdefault(key, set()).add(match["help"] not in {"ensure", "ensures", "guarantee", "guarantees"})
+    for pattern, contribution in _KEY_CONTRIBUTION_FRAMES:
+        for match in pattern.finditer(prose):
+            key = match["actor"], "contribution to ensuring", match["result"]
+            claims.setdefault(key, set()).add(contribution)
+    for pattern in _CONDUCIVE_FRAMES:
+        for match in pattern.finditer(prose):
+            actor, result = match["actor"].removeprefix("the "), match["result"]
+            claims.setdefault((actor, "conducive", result), set()).add(True)
+            if context := match["context"]:
+                key = actor, "explicit cause of conducive conditions", f"{result}, {context} present"
+                claims.setdefault(key, set()).add(bool(match.groupdict().get("cause")))
+    for match in _MADE_POSSIBLE_RE.finditer(prose):
+        key = match["actor"].removeprefix("the "), "conducive", match["result"]
+        claims.setdefault(key, set()).add(False)
+    return claims
+
+
+def _changes_contribution_strength(source: str, candidate: str) -> bool:
+    if not (_CONTRIBUTION_CUE_RE.search(source) or _CONTRIBUTION_CUE_RE.search(candidate)):
+        return False
+    before, after = map(_extract_contribution_strength, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_ASSERTED_OUTCOME_RE = re.compile(
+    _SENTENCE_START
+    + rf"(?P<actor>{_CONTRIBUTION_ACTOR}) ensures (?P<outcome>{_CONTRIBUTION_PHRASE})"
+    + r"(?= by |, thereby |[.!?\r\n]|$)"
+)
+_INTENDED_OUTCOME_RE = re.compile(
+    _SENTENCE_START
+    + rf"to ensure (?P<outcome>{_CONTRIBUTION_PHRASE})"
+    + rf"(?: and (?:maintain|preserve|reduce) {_CONTRIBUTION_PHRASE})?, "
+    + rf"(?P<actor>{_CONTRIBUTION_ACTOR}) (?:uses|employs|follows|adopts|applies)\b"
+    + r"(?P<clause>[^.!?\r\n]*)"
+)
+
+
+def _changes_asserted_outcome(source: str, candidate: str) -> bool:
+    """Distinguish an asserted outcome from its purpose for the same literal actor."""
+    if not any("to ensure" in value.casefold() for value in (source, candidate)):
+        return False
+
+    def claims(value: str) -> dict[tuple[str, str], set[bool]]:
+        result: dict[tuple[str, str], set[bool]] = {}
+        for span in split_protected_text_spans(value):
+            if span.locked:
+                continue
+            prose = re.sub(r"[ \t]+", " ", _PAIRED_QUOTE_RE.sub(" ", span.text)).casefold().replace("\u2019", "'")
+            for asserted, pattern in ((True, _ASSERTED_OUTCOME_RE), (False, _INTENDED_OUTCOME_RE)):
+                for match in pattern.finditer(prose):
+                    outcome = match["outcome"]
+                    states = result.setdefault((match["actor"], outcome), set())
+                    states.add(asserted)
+                    if not asserted and re.search(rf"\b(?:ensures|guarantees) {re.escape(outcome)}\b", match["clause"]):
+                        states.add(True)
+        return result
+
+    before, after = claims(source), claims(candidate)
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_INCIDENT_CONTEXT_OR_CAUSE_RE = re.compile(
+    _SENTENCE_START + r"(?:(?:typically|usually|often), )?"
+    r"this (?P<incident>error|mistake|oversight|problem|issue) (?:(?:typically|usually|often) )?"
+    r"(?:(?:occurs|happens) in the context of|(?P<cause>arises from|stems from|results from|is caused by)) "
+    r"(?P<activity>[^.!?;,\r\n]{8,180})(?=[.!?;,\r\n]|\Z)"
+)
+_INCIDENT_ACTIVITY_EQUIVALENTS = {"staff": "personnel", "required": "necessary"}
+_INCIDENT_CULPABILITY_ADVERBS = {"improperly", "incorrectly", "mistakenly"}
+
+
+def _changes_incident_causality(source: str, candidate: str) -> bool:
+    """Distinguish context from a stated cause for the same explicit incident and activity."""
+
+    def claims(value: str) -> dict[tuple[str, tuple[str, ...]], set[bool]]:
+        prose = re.sub(r"[ \t]+", " ", value).casefold().replace("\u2019", "'")
+        found: dict[tuple[str, tuple[str, ...]], set[bool]] = {}
+        for match in _INCIDENT_CONTEXT_OR_CAUSE_RE.finditer(prose):
+            activity = tuple(
+                _INCIDENT_ACTIVITY_EQUIVALENTS.get(word) or word
+                for word in re.findall(r"[a-z'-]+", match["activity"])
+                if word not in _INCIDENT_CULPABILITY_ADVERBS
+            )
+            if len(activity) < 4:
+                continue
+            incident = "error" if match["incident"] in {"error", "mistake", "oversight"} else "issue"
+            found.setdefault((incident, activity), set()).add(match["cause"] is not None)
+        return found
+
+    before, after = map(claims, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_OBSERVATION_VERB = r"(?:noticed|observed|detected|spotted|witnessed|saw|became aware of)"
+_OBSERVATION_EVENT = (
+    r"(?:an?|the) (?:(?:brief|faint|minor|sharp|slight|small|sudden|unexpected|unusual|visible),? ){0,3}"
+    r"(?P<event>disturbance|flash|fluctuation|interruption|leak|movement|oscillation|tremor|vibration)"
+)
+_OBSERVATION_OCCURRENCE = r"(?:occurred|happened|arose|began|developed|emerged|took place)"
+_OBSERVATION_LOCATION = (
+    r"(?:along|at|beside|by|in|near|next to|on) (?:an?|the) "
+    r"(?P<location>[a-z-]+(?: [a-z-]+){0,3}?)(?=[.!?,;]| (?:and|but|while|when|during)\b|$)"
+)
+_ATTRIBUTED_OBSERVATION_RE = re.compile(
+    r"\b(?:i|we|you|he|she|they|the (?:[a-z-]+ ){0,2}?"
+    r"(?:crew|inspectors?|officers?|operators?|staff|team|technicians?|workers?)"
+    r"|(?-i:[A-Z][a-z]+(?: and [A-Z][a-z]+)?)) "
+    rf"{_OBSERVATION_VERB} (?:that )?{_OBSERVATION_EVENT} (?:{_OBSERVATION_OCCURRENCE} )?{_OBSERVATION_LOCATION}",
+    re.I,
+)
+_BARE_OBSERVATION_EVENT_RE = re.compile(
+    rf"\b{_OBSERVATION_EVENT} {_OBSERVATION_OCCURRENCE} {_OBSERVATION_LOCATION}", re.I
+)
+_AMBIGUOUS_OBSERVATION_RE = re.compile(r"\b(?:if|unless|whether|nobody|no one|neither)\b", re.I)
+_OBSERVATION_CUE_RE = re.compile(
+    rf"\b(?:{_OBSERVATION_VERB}|seeing|noticing|observation|noted|registered|picked up on"
+    r"|(?:drew|caught) [a-z ]{1,40}attention)\b",
+    re.I,
+)
+_OBSERVATION_REFERENCE_RE = re.compile(
+    rf"\b(?:{_OBSERVATION_VERB} (?:it|this|that)|(?:it|this|that) was {_OBSERVATION_VERB})\b", re.I
+)
+
+
+def _changes_observation_attribution(source: str, candidate: str) -> bool:
+    """Distinguish witnessing a located incident from its occurrence alone."""
+    if not (_OBSERVATION_CUE_RE.search(source) or _OBSERVATION_CUE_RE.search(candidate)):
+        return False
+
+    def claims(value: str) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+        witnessed: set[tuple[str, str]] = set()
+        unobserved: set[tuple[str, str]] = set()
+        for span in split_protected_text_spans(value):
+            if span.locked:
+                continue
+            prose = re.sub(r"[ \t]+", " ", _PAIRED_QUOTE_RE.sub(" ", span.text))
+            sentences = re.split(r"(?<=[.!?]) +|\r?\n", prose)
+            for index, sentence in enumerate(sentences):
+                if sentence.endswith("?") or _AMBIGUOUS_OBSERVATION_RE.search(sentence):
+                    continue
+                for match in _ATTRIBUTED_OBSERVATION_RE.finditer(sentence):
+                    witnessed.add((match["event"].casefold(), match["location"].casefold()))
+                nearby = sentences[max(0, index - 1) : index + 2]
+                if _OBSERVATION_CUE_RE.search(sentence) or any(
+                    _OBSERVATION_REFERENCE_RE.search(other) for other in nearby
+                ):
+                    continue
+                for match in _BARE_OBSERVATION_EVENT_RE.finditer(sentence):
+                    unobserved.add((match["event"].casefold(), match["location"].casefold()))
+        return witnessed, unobserved - witnessed
+
+    before, before_bare = claims(source)
+    after, after_bare = claims(candidate)
+    return bool(before & after_bare or after & before_bare)
+
+
+_SORTING_OPERATION = r"(?:sorting|classifying|categori[sz]ing|grouping)"
+_COLLECTION_OPERATION = r"(?:collecting|gathering)"
+_PROCESSING_ACTOR = (
+    r"(?:the (?:[a-z'-]+ ){0,2}?(?:workers?|technicians?|inspectors?|librarians?|operators?|crew|team)"
+    r"|[a-z][a-z'-]+)"
+)
+_PROCESSING_CLAUSE = (
+    rf"(?P<timing>after|before) (?P<operation>{_SORTING_OPERATION}|{_COLLECTION_OPERATION}) "
+    r"the (?P<items>[a-z][a-z'-]*(?: [a-z][a-z'-]*){0,6})"
+)
+_PROCESSING_CONTINUATION = r"(?:returned|went back|left|resumed|continued|went on|proceeded)\b"
+_PROCESSING_FRAMES = (
+    re.compile(_SENTENCE_START + rf"{_PROCESSING_CLAUSE}, (?P<actor>{_PROCESSING_ACTOR}) {_PROCESSING_CONTINUATION}"),
+    re.compile(_SENTENCE_START + rf"(?P<actor>{_PROCESSING_ACTOR}), {_PROCESSING_CLAUSE}, {_PROCESSING_CONTINUATION}"),
+    re.compile(
+        _SENTENCE_START
+        + rf"(?P<actor>{_PROCESSING_ACTOR}) {_PROCESSING_CONTINUATION} "
+        + r"(?:(?:to|in) (?:the|her|his|their) (?:(?!(?:after|before|not)\b)[a-z][a-z'-]* ){1,5})?"
+        + rf"{_PROCESSING_CLAUSE}(?=[.!?;,]|$)"
+    ),
+)
+_SORTING_OPERATION_RE = re.compile(_SORTING_OPERATION)
+_PROCESSING_OPERATION_RE = re.compile(rf"\b(?:{_SORTING_OPERATION}|{_COLLECTION_OPERATION})\b")
+
+
+def _changes_item_processing_operation(source: str, candidate: str) -> bool:
+    """Distinguish sorting and collection at a matched stage for the same actor and items."""
+    if not all(_PROCESSING_OPERATION_RE.search(value.casefold()) for value in (source, candidate)):
+        return False
+
+    def operations(value: str) -> dict[tuple[str, str, str], set[bool]]:
+        found: dict[tuple[str, str, str], set[bool]] = {}
+        for span in split_protected_text_spans(value):
+            if span.locked:
+                continue
+            prose = re.sub(r"[ \t]+", " ", _PAIRED_QUOTE_RE.sub(" ", span.text)).casefold()
+            for pattern in _PROCESSING_FRAMES:
+                for match in pattern.finditer(prose):
+                    key = match["actor"], match["items"], match["timing"]
+                    found.setdefault(key, set()).add(_SORTING_OPERATION_RE.fullmatch(match["operation"]) is not None)
+        return found
+
+    before, after = map(operations, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_CONFIRMATION_CLAUSE_START = r"(?:\A|(?<=[.!?;\n])) *(?:however, +)?|(?<=[,;]) *(?:but|yet) +"
+_CONFIRMATION_TARGET = (
+    r"(?:the|their|this|that|these|those) "
+    r"(?:proposed )?(?P<target>observations?|measurements?|readings?|hypothesis|explanation)"
+)
+_CONFIRMATION_EVIDENCE = r"(?:an?|the) (?P<evidence>(?:[a-z-]+ ){0,3}?(?:experiment|test|trial))"
+_CONFIRMATION_ADVERB = r"(?:(?:soon|quickly|later|independently|subsequently) )?"
+_CONFIRMATION_PAST = r"(?:confirmed|validated|verified|corroborated)"
+_ACTIVE_CONFIRMATION_RE = re.compile(
+    rf"(?:{_CONFIRMATION_CLAUSE_START}){_CONFIRMATION_EVIDENCE} "
+    rf"{_CONFIRMATION_ADVERB}{_CONFIRMATION_PAST} {_CONFIRMATION_TARGET}(?= *[.!;]| *$)"
+)
+_PASSIVE_CONFIRMATION_RE = re.compile(
+    rf"(?:{_CONFIRMATION_CLAUSE_START}){_CONFIRMATION_TARGET} (?:was|were) "
+    rf"{_CONFIRMATION_ADVERB}{_CONFIRMATION_PAST} by {_CONFIRMATION_EVIDENCE}"
+    r"(?= (?:conducted|carried out|performed|run) by\b| *[.!;]| *$)"
+)
+
+
+def _changes_evidence_target(source: str, candidate: str) -> bool:
+    """Compare the kind of claim confirmed by the same explicit test."""
+    if not all(re.search(_CONFIRMATION_PAST, text.casefold()) for text in (source, candidate)):
+        return False
+
+    def confirmations(value: str) -> list[tuple[str, bool]]:
+        result: list[tuple[str, bool]] = []
+        for span in split_protected_text_spans(value):
+            if span.locked:
+                continue
+            prose = re.sub(r"[ \t]+", " ", _PAIRED_QUOTE_RE.sub(" ", span.text)).casefold()
+            for pattern in (_ACTIVE_CONFIRMATION_RE, _PASSIVE_CONFIRMATION_RE):
+                for match in pattern.finditer(prose):
+                    evidence = match["evidence"]
+                    if evidence.startswith("distinct "):
+                        evidence = "separate " + evidence.removeprefix("distinct ")
+                    result.append((evidence, match["target"] in {"hypothesis", "explanation"}))
+        return result
+
+    before, after = confirmations(source), confirmations(candidate)
+    if len(before) != 1 or len(after) != 1:
+        return False
+    return before[0][0] == after[0][0] and before[0][1] != after[0][1]
+
+
+_RECORD_UPDATE_OBJECT_RE = re.compile(
+    r"\b(?:updat(?:e[ds]?|ing)|adjust(?:s|ed|ing)?|modif(?:y|ies|ied|ying)|"
+    r"revis(?:e[ds]?|ing))[ \t]+(?:(?:either|both)[ \t]+)?(?:the[ \t]+)?"
+    r"(?:system[ \t]+(?P<forward>or|and)[ \t]+(?:the[ \t]+)?records|"
+    r"records[ \t]+(?P<reverse>or|and)[ \t]+(?:the[ \t]+)?system|system(?:['\u2019]s)?[ \t]+records)"
+    r"(?=[ \t]+(?:to|so)\b|[ \t]*[,.;:!?]|[ \t]*$)",
+    re.IGNORECASE,
+)
+
+
+def _changes_record_update_alternatives(source: str, candidate: str) -> bool:
+    """Flag an explicit alternative changed to a compound object or joint update."""
+    before = list(_RECORD_UPDATE_OBJECT_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", source)))
+    after = list(_RECORD_UPDATE_OBJECT_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", candidate)))
+    if len(before) != 1 or len(after) != 1:
+        return False
+
+    def has_alternative(match: re.Match[str]) -> bool:
+        return (match["forward"] or match["reverse"] or "").casefold() == "or"
+
+    return has_alternative(before[0]) != has_alternative(after[0])
+
+
+_ARTICLE_ALTERNATIVE_RE = re.compile(
+    r"\b(?:a|an|the)[ \t]+([a-z][a-z-]*[a-z])[ \t]+or[ \t]+"
+    r"(?:(?:a|an|the)[ \t]+)?([a-z][a-z-]*[a-z])\b",
+    re.IGNORECASE,
+)
+
+
+def _splits_repeated_compound(source: str, candidate: str) -> bool:
+    """Find a new alternative between words of a repeated source expression."""
+    source = _PLACEHOLDER_TOKEN_RE.sub(" ", source).casefold()
+    candidate = _PLACEHOLDER_TOKEN_RE.sub(" ", candidate).casefold()
+    added = set(_ARTICLE_ALTERNATIVE_RE.findall(candidate)) - set(_ARTICLE_ALTERNATIVE_RE.findall(source))
+    for left, right in added:
+        occurrences = re.finditer(rf"\b{re.escape(left)}[ \t]+{re.escape(right)}\b", source)
+        if next(occurrences, None) is not None and next(occurrences, None) is not None:
+            return True
+    return False
+
+
+_COMPARISON_PURPOSE_RE = re.compile(
+    r"\b(?:(?:check|inspect)(?:s|ed|ing)?|examin(?:e[ds]?|ing))[ \t]+"
+    r"(?P<object>[a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){0,8}?)[ \t]+to[ \t]+"
+    r"(?:(?P<question>see|determine|find[ \t]+out)[ \t]+(?:if|whether)|"
+    r"(?:ensure|make[ \t]+sure)(?:[ \t]+that)?)[ \t]+"
+    r"(?P<subject>it|they)[ \t]+(?:differs?|var(?:y|ies)|deviates?)[ \t]+from[ \t]+"
+    r"(?P<reference>[a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){0,4})[ \t]*(?=[.!?;]|\Z)",
+    re.IGNORECASE,
+)
+
+
+def _changes_comparison_purpose(source: str, candidate: str) -> bool:
+    """Check open versus affirmative difference goals for matching inspections."""
+
+    def purposes(value: str) -> dict[tuple[str, ...], set[bool]]:
+        found: dict[tuple[str, ...], set[bool]] = {}
+        for match in _COMPARISON_PURPOSE_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value)):
+            key = tuple(" ".join(match[part].casefold().split()) for part in ("object", "subject", "reference"))
+            found.setdefault(key, set()).add(match["question"] is not None)
+        return found
+
+    before, after = map(purposes, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_PAIRWISE_INSPECTION_RE = re.compile(
+    r"\b(?:(?P<compare>compar(?:e[ds]?|ing))|assess(?:es|ed|ing)?|"
+    r"(?:inspect|check)(?:s|ed|ing)?|examin(?:e[ds]?|ing)) "
+    r"(?:the )?(?:both|two) (?:(?P<parts>faces|sides|edges|surfaces) of (?:a|an|the) "
+    r"(?P<object>[a-z][a-z'-]*(?: [a-z][a-z'-]*){0,5}?)|"
+    r"(?P<seams>(?:repaired )?seams) on (?:a|the) (?P<sail>sail|sailcloth)|"
+    r"labels (?:affixed to |on )(?:the )?trays|tray labels)"
+    r"(?= (?:before|prior to|after|while|as|for|to|during|with|and|against)\b|[,.!?;:\r\n]|\Z)"
+)
+
+
+def _changes_pairwise_inspection(source: str, candidate: str) -> bool:
+    """Keep a direct comparison from becoming separate checks of the same parts."""
+
+    def actions(value: str) -> dict[tuple[str, str], set[bool]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        found: dict[tuple[str, str], set[bool]] = {}
+        for match in _PAIRWISE_INSPECTION_RE.finditer(prose):
+            tail = prose[match.end() :]
+            comparison = match["compare"] is not None or tail.startswith(
+                (" against each other", " against one another")
+            )
+            key = (match["parts"] or match["seams"] or "labels", match["object"] or match["sail"] or "trays")
+            found.setdefault(key, set()).add(comparison)
+        return found
+
+    before, after = map(actions, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_REPAIR_CHOICE_RE = re.compile(
+    r"\b(?:(?P<choice>(?:(?:mak(?:e|es|ing)|made)[ \t]+(?:the[ \t]+)?"
+    r"(?:(?:correct|right)[ \t]+)?decision|decid(?:e[ds]?|ing)|choos(?:es?|ing)|chose)[ \t]+to)|"
+    r"(?:(?:be|being|is|are|was|were)[ \t]+(?:obligated|obliged|required)[ \t]+to|must))"
+    r"[ \t]+either[ \t]+(?:repair|restore|fix)[ \t]+the[ \t]+"
+    r"(?P<object>[a-z][a-z'-]*(?:[ \t]+[a-z][a-z'-]*){0,14}?)[ \t]+or[ \t]+"
+    r"(?:discard|dispose[ \t]+of|eliminate)[ \t]+it(?:[ \t]+(?:entirely|completely))?[ \t]*(?=[.!?;]|\Z)",
+    re.IGNORECASE,
+)
+
+
+def _changes_repair_choice(source: str, candidate: str) -> bool:
+    """Detect a stated decision replaced by an obligation to perform either action."""
+
+    def choices(value: str) -> dict[str, set[bool]]:
+        found: dict[str, set[bool]] = {}
+        content = _PLACEHOLDER_TOKEN_RE.sub(" ", value)
+        for match in _REPAIR_CHOICE_RE.finditer(content):
+            target = " ".join(match["object"].casefold().split()).replace("does not conform to ", "does not match ")
+            found.setdefault(target, set()).add(match["choice"] is not None)
+        return found
+
+    before, after = map(choices, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_REPAIR_DECISION_PREFIX = r"\b(?:choosing|deciding|considering) whether to (?:repair|restore|fix|mend) "
+_REPAIR_DECISION_ITEM = r"(?:an?|the) (?:(?:faded|discolored) )?(?P<item>[a-z-]+(?: [a-z-]+){0,3}?)"
+_RETIREMENT_ALTERNATIVES = (
+    re.compile(_REPAIR_DECISION_PREFIX + _REPAIR_DECISION_ITEM + r" or (?P<action>retire|replace|remove) it\b"),
+    re.compile(
+        _REPAIR_DECISION_PREFIX + r"or (?P<action>retire|replace|remove) " + _REPAIR_DECISION_ITEM + r"(?=[,.;!?]|\Z)"
+    ),
+)
+
+
+def _changes_retirement_alternative(source: str, candidate: str) -> bool:
+    """Preserve retirement versus replacement in a matched repair decision."""
+
+    def alternatives(value: str) -> dict[str, set[str]]:
+        result: dict[str, set[str]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for pattern in _RETIREMENT_ALTERNATIVES:
+            for match in pattern.finditer(prose):
+                result.setdefault(match["item"], set()).add(match["action"])
+        return result
+
+    before, after = map(alternatives, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_SAFETY_ASSESSMENT_RE = re.compile(
+    r"\b(?P<actor>the[ \t]+[a-z'-]+(?:[ \t]+[a-z'-]+){0,4}?)[ \t]+(?:can|could|may|must)[ \t]+"
+    r"(?:(?:diagnose|assess|determine|evaluate|inspect)[ \t]+[^,.!?;\r\n]{1,100}?[ \t]+and[ \t]+)?"
+    r"(?:determine|identify|establish|decide|assess|check)[ \t]+(?:if|whether)[ \t]+"
+    r"it(?:[ \t]+is|['\u2019]s)[ \t]+"
+    r"(?:(?P<safety>safe)[ \t]+or[ \t]+(?:(?:if|whether)[ \t]+)?|"
+    r"permissible[ \t]+to[ \t]+proceed[ \t]+with[ \t]+)"
+    r"(?:(?:further|additional)[ \t]+)?(?P<work>repairs|adjustments)"
+    r"(?:[ \t]+or[ \t]+(?P<other_work>repairs|adjustments))?"
+    r"(?(safety)[ \t]+are[ \t]+(?:necessary|required))[ \t]*(?=[,.!?;]|\Z)",
+    re.IGNORECASE,
+)
+
+
+def _changes_safety_assessment(source: str, candidate: str) -> bool:
+    """Distinguish assessed safety or need from permission for the same work."""
+
+    def assessments(value: str) -> dict[tuple[str, frozenset[str]], set[bool]]:
+        found: dict[tuple[str, frozenset[str]], set[bool]] = {}
+        for match in _SAFETY_ASSESSMENT_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value)):
+            actor = " ".join(match["actor"].casefold().split())
+            work = frozenset(match[name].casefold() for name in ("work", "other_work") if match[name])
+            found.setdefault((actor, work), set()).add(match["safety"] is not None)
+        return found
+
+    before, after = map(assessments, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_CONDITION_COMPARATIVES = {
+    "safer": "safe",
+    "more safe": "safe",
+    "more secure": "secure",
+    "more stable": "stable",
+    "more reliable": "reliable",
+    "more accessible": "accessible",
+    "more comfortable": "comfortable",
+}
+_CONDITION_ACTION = _SENTENCE_START + r"this (?:action|step|measure|procedure) "
+_CONDITION_TARGET = r"(?P<target>the [a-z][a-z'-]*(?: [a-z][a-z'-]*){0,6}?)"
+_CONDITION_END = r"(?=[ \t,.!?;:]|\Z)"
+_MAINTAINED_PROPERTY = rf"(?P<property>{'|'.join(dict.fromkeys(_CONDITION_COMPARATIVES.values()))})"
+_MAINTAINED_CONDITIONS = (
+    re.compile(
+        rf"{_CONDITION_ACTION}ensures? (?:that )?{_CONDITION_TARGET} (?:remains|stays) "
+        rf"{_MAINTAINED_PROPERTY}{_CONDITION_END}"
+    ),
+    re.compile(rf"{_CONDITION_ACTION}keeps? {_CONDITION_TARGET} {_MAINTAINED_PROPERTY}{_CONDITION_END}"),
+)
+_IMPROVED_CONDITION_RE = re.compile(
+    rf"{_CONDITION_ACTION}makes? {_CONDITION_TARGET} "
+    rf"(?P<property>{'|'.join(_CONDITION_COMPARATIVES)}){_CONDITION_END}"
+)
+
+
+def _changes_condition_progress(source: str, candidate: str) -> bool:
+    """Compare maintenance and improvement of the same explicit target property."""
+
+    def conditions(value: str) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        maintained = {
+            (match["target"], match["property"])
+            for pattern in _MAINTAINED_CONDITIONS
+            for match in pattern.finditer(prose)
+        }
+        improved = {
+            (match["target"], _CONDITION_COMPARATIVES[match["property"]])
+            for match in _IMPROVED_CONDITION_RE.finditer(prose)
+        }
+        return maintained - improved, improved - maintained
+
+    before_maintained, before_improved = conditions(source)
+    after_maintained, after_improved = conditions(candidate)
+    return bool(before_maintained & after_improved or before_improved & after_maintained)
+
+
+_PHYSICAL_STATES = {
+    "powered": "power",
+    "energized": "power",
+    "receiving power": "power",
+    "overheating": "overheating",
+    "leaking": "leakage",
+}
+_PHYSICAL_CONDITION_RE = re.compile(
+    _SENTENCE_START
+    + r"""['"“]?(?:if|when) (?P<subject>the [a-z][a-z'-]*(?: [a-z][a-z'-]*){0,5}?) """
+    + rf"(?:is (?P<state>{'|'.join(_PHYSICAL_STATES)})|"
+    + r"(?:shows|exhibits) (?:signs|indications) of "
+    + rf"(?P<evidence>{'|'.join(dict.fromkeys(_PHYSICAL_STATES.values()))})),"
+)
+
+
+def _changes_physical_condition_evidence(source: str, candidate: str) -> bool:
+    """Distinguish a physical state from signs of that same state in matched conditions."""
+
+    def conditions(value: str) -> dict[tuple[str, str], set[bool]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        found: dict[tuple[str, str], set[bool]] = {}
+        for match in _PHYSICAL_CONDITION_RE.finditer(prose):
+            evidence = match["evidence"]
+            property_name = evidence or _PHYSICAL_STATES[match["state"]]
+            found.setdefault((match["subject"], property_name), set()).add(evidence is not None)
+        return found
+
+    before, after = map(conditions, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_SIGNING_PREREQUISITE_RE = re.compile(
+    _SENTENCE_START + r"""["\u201c]?(?:(?:upon|after) (?P<check>confirming|verifying|checking) """
+    r"(?:(?:that )?(?P<qualified>(?P<item>the [a-z-]+(?: [a-z-]+){0,4}?) "
+    r"(?:is|are) in (?P<state>good|satisfactory|safe|working) condition)|"
+    r"(?P<examined>the [a-z-]+(?: [a-z-]+){0,4}?)(?:['\u2019]s|(?<=s)['\u2019]) condition)|"
+    r"once (?P<verified>the [a-z-]+(?: [a-z-]+){0,4}?) (?:is|are) (?:verified|confirmed) to be in "
+    r"(?P<verified_state>good|satisfactory|safe|working) condition), "
+    r"(?P<actor>the [a-z-]+(?: [a-z-]+){0,3}?) "
+    r"(?:proceeds to sign|(?:then )?(?P<sign>signs?)|(?P<endorse>(?:advances to |proceeds to )?endorses?)) "
+    r"(?P<record>the (?:transfer |inspection |archival )?(?:log|record|receipt|form))[.]",
+    re.IGNORECASE,
+)
+
+
+_ACCOUNTING_CHECK = (
+    r"(?P<check_clause>they should also (?P<check>double-check|check again|verify again|verify|check) "
+    r"that all (?P<items>[a-z-]+(?: [a-z-]+){0,3}) are (?P<status>accounted for|present))"
+)
+_ACCOUNTING_PROCESS = r"(?P<resume>continuing|resuming) (?P<process>the [a-z-]+(?: [a-z-]+){0,3} process)"
+_ACCOUNTING_BEFORE_RESUMING_RE = re.compile(
+    _SENTENCE_START + _ACCOUNTING_CHECK + r" before " + _ACCOUNTING_PROCESS + r"[.]", re.IGNORECASE
+)
+_FRONTED_ACCOUNTING_CHECK_RE = re.compile(
+    _SENTENCE_START + r"before " + _ACCOUNTING_PROCESS + r", " + _ACCOUNTING_CHECK + r"[.]", re.IGNORECASE
+)
+
+
+def _changes_prerequisite_accounting(source: str, candidate: str) -> bool:
+    """Preserve repeated checking and accountability before the same work resumes."""
+
+    def checks(value: str) -> dict[tuple[str, str], set[tuple[bool, str]]]:
+        found: dict[tuple[str, str], set[tuple[bool, str]]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for pattern in (_ACCOUNTING_BEFORE_RESUMING_RE, _FRONTED_ACCOUNTING_CHECK_RE):
+            for match in pattern.finditer(prose):
+                repetition = match["check"] in {"double-check", "check again", "verify again"}
+                found.setdefault((match["items"], match["process"]), set()).add((repetition, match["status"]))
+        return found
+
+    before, after = map(checks, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+def _changes_signing_prerequisite(source: str, candidate: str) -> bool:
+    """Preserve the condition prerequisite and the explicit signature on a matched record."""
+
+    def checks(value: str) -> dict[tuple[str, str, str], set[tuple[str, bool]]]:
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        found: dict[tuple[str, str, str], set[tuple[str, bool]]] = {}
+        for match in _SIGNING_PREREQUISITE_RE.finditer(prose):
+            key = (match["item"] or match["examined"] or match["verified"], match["actor"], match["record"])
+            state = match["state"] or match["verified_state"] or ""
+            found.setdefault(key, set()).add(("good" if state == "satisfactory" else state, match["endorse"] is None))
+        return found
+
+    before, after = map(checks, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_TEAR_EXTENT_RE = re.compile(
+    _SENTENCE_START
+    + r'["“]?(?P<object>the (?:seam|panel|strap|sheet) (?:on|of) the [a-z-]+(?: [a-z-]+){0,4}?) '
+    + r"(?:has been weakened by|was weakened by|has suffered damage (?:from|due to)) "
+    + r"(?:a|an) (?:tear|rupture|split) (?:along |(?:running|runs) (?:along )?)its "
+    + r"(?:(?P<full>full|entire|whole) )?(?P<axis>length|width)"
+    + r"\b(?=[ ,]*[.;!?\r\n]|[, ]+(?:but|though|although)\b|\Z)"
+)
+
+
+def _changes_tear_extent(source: str, candidate: str) -> bool:
+    """Compare full-axis claims about a tear on the same explicitly named item."""
+
+    def extract(value: str) -> dict[tuple[str, str], set[bool]]:
+        claims: dict[tuple[str, str], set[bool]] = {}
+        for match in _TEAR_EXTENT_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            claims.setdefault((match["object"], match["axis"]), set()).add(bool(match["full"]))
+        return claims
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_TEMPERATURE_ROLE_RE = re.compile(
+    r"(?<![\w.,+-])(?P<amount>[0-9]+(?:\.[0-9]+)?)[ \t]*°[ \t]*(?P<unit>[cf])[ \t]*\("
+    r"(?:which is )?the (?:usual |typical |standard )?(?P<operation>firing|curing|drying) "
+    r"(?P<role>range|threshold) for (?P<material>[a-z-]+(?: [a-z-]+){0,3})\)"
+)
+
+
+def _changes_temperature_role(source: str, candidate: str) -> bool:
+    """Keep parenthetical range and threshold labels distinct for a matched temperature."""
+
+    def extract(value: str) -> dict[tuple[str, str, str, str], set[str]]:
+        claims: dict[tuple[str, str, str, str], set[str]] = {}
+        for match in _TEMPERATURE_ROLE_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            key = match["amount"], match["unit"], match["operation"], match["material"]
+            claims.setdefault(key, set()).add(match["role"])
+        return claims
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_EDGE_PLACEMENT_RE = re.compile(
+    r"\b(?P<actor>the [a-z-]+(?: [a-z-]+){0,2}?) (?:lays|places|sets|positions) "
+    r"(?P<item>the (?:[a-z-]+ )?(?:cover|panel|sheet|plate)) "
+    r"(?:on|upon) (?:a|the) (?:flat|level) (?:surface|plane|workbench), "
+    r"(?:(?P<aligned>aligning it(?: closely| exactly)? with|lining it up with)|(?:positioning|placing) it near) "
+    r"the (?:edges|margins) of (?P<reference>the [a-z-]+(?: [a-z-]+){0,2}?)"
+    r"(?=[,.!?;:\r\n]|\Z)"
+)
+
+
+def _changes_edge_alignment(source: str, candidate: str) -> bool:
+    """Keep alignment distinct from proximity for the same actor, item, and reference."""
+
+    def extract(value: str) -> dict[tuple[str, str, str], set[bool]]:
+        claims: dict[tuple[str, str, str], set[bool]] = {}
+        for match in _EDGE_PLACEMENT_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            key = match["actor"], match["item"], match["reference"]
+            claims.setdefault(key, set()).add(bool(match["aligned"]))
+        return claims
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_SLOT_ALIGNMENT_CHECK = (
+    r"\b(?P<actor>the [a-z-]+(?: [a-z-]+){0,2}?) (?:checks|evaluates|verifies) "
+    r"the (?P<part>[a-z-]+)['\u2019]s alignment by "
+)
+_SLOT_ALIGNMENT_REFERENCE = r"(?P<fixture>the [a-z-]+)['\u2019]s (?P<slot>[a-z-]+ slot) "
+_SLOT_ALIGNMENT_CHECKS = (
+    re.compile(
+        _SLOT_ALIGNMENT_CHECK
+        + r"the (?P=part)['\u2019]s alignment with "
+        + _SLOT_ALIGNMENT_REFERENCE
+        + r"to (?:confirm|verify) it(?:['\u2019]s| is) not (?:crooked or skewed|skewed or crooked)\b"
+    ),
+    re.compile(
+        _SLOT_ALIGNMENT_CHECK
+        + r"measuring its position against "
+        + _SLOT_ALIGNMENT_REFERENCE
+        + r"to (?:confirm|verify) it lacks (?:curvature or tilt|tilt or curvature)\b"
+    ),
+)
+
+
+def _changes_slot_alignment_check(source: str, candidate: str) -> bool:
+    """Keep checking alignment against a slot distinct from measuring curvature or tilt."""
+
+    def extract(value: str) -> dict[tuple[str, str, str, str], set[int]]:
+        claims: dict[tuple[str, str, str, str], set[int]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for method, pattern in enumerate(_SLOT_ALIGNMENT_CHECKS):
+            for match in pattern.finditer(prose):
+                key = match["actor"], match["part"], match["fixture"], match["slot"]
+                claims.setdefault(key, set()).add(method)
+        return claims
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_GUIDE_FENCE_SURFACE_RE = re.compile(
+    r"\bguide fence(?:['\u2019]s| to (?:ensure|check|verify) its) alignment and "
+    r"(?:(?P<smooth>(?:surface )?smoothness)|surface quality)(?= (?:before|for)\b|[.!?\r\n]|\Z)"
+)
+
+
+def _changes_guide_fence_surface_check(source: str, candidate: str) -> bool:
+    """Keep explicit guide fence smoothness distinct from general surface quality."""
+
+    def extract(value: str) -> set[bool]:
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        return {bool(match["smooth"]) for match in _GUIDE_FENCE_SURFACE_RE.finditer(prose)}
+
+    before, after = map(extract, (source, candidate))
+    return len(before) == len(after) == 1 and before != after
+
+
+_VENUE_TIMING_RE = re.compile(
+    _SENTENCE_START
+    + r'["“]?(?:timing occurs|(?P<delay>delays?) (?:emerge|occur|arise)) '
+    + r"at (?:specific|precise|particular) (?:points|moments|times) (?:such as|like) "
+    + r"(?:the )?(?P<venue>theat(?:er|re)|auditorium|venue)(?:['\u2019]s)? "
+    + r"(?:opening|commencement|start), when\b"
+)
+
+
+def _changes_venue_opening_timing(source: str, candidate: str) -> bool:
+    """Distinguish timing tied to a venue opening from a delay at that opening."""
+
+    def extract(value: str) -> dict[str, set[bool]]:
+        claims: dict[str, set[bool]] = {}
+        for match in _VENUE_TIMING_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            venue = "theater" if match["venue"] == "theatre" else match["venue"]
+            claims.setdefault(venue, set()).add(bool(match["delay"]))
+        return claims
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_BATTERY_CHARGE_ACTOR = (
+    _SENTENCE_START + r"(?:to [^,.!?;:\r\n]{1,100}, )?(?P<actor>the [a-z][a-z'-]*(?: [a-z][a-z'-]*){0,3}?) "
+)
+_BATTERY_CHARGE_TARGET = r"(?P<battery>the (?:[a-z][a-z'-]* ){0,3}?battery)"
+_BATTERY_CHARGE_END = r"(?=[,.!?;:\r\n]|\Z)"
+_BATTERY_CHARGE_STATE_RE = re.compile(
+    _BATTERY_CHARGE_ACTOR
+    + r"(?:ensures|makes sure|confirms|verifies|checks) (?:that )?"
+    + _BATTERY_CHARGE_TARGET
+    + r" is (?:fully )?charged"
+    + _BATTERY_CHARGE_END
+)
+_BATTERY_CHARGE_LEVEL_RES = (
+    re.compile(
+        _BATTERY_CHARGE_ACTOR
+        + r"(?:checks|confirms|verifies|assesses|measures) "
+        + _BATTERY_CHARGE_TARGET
+        + r"'s charge(?: level)?"
+        + _BATTERY_CHARGE_END
+    ),
+    re.compile(
+        _BATTERY_CHARGE_ACTOR
+        + r"(?:checks|confirms|verifies|assesses|measures) the charge level of "
+        + _BATTERY_CHARGE_TARGET
+        + _BATTERY_CHARGE_END
+    ),
+)
+
+
+def _changes_battery_charge_state(source: str, candidate: str) -> bool:
+    """Distinguish a verified charged state from an unspecified charge-level check."""
+
+    def checks(value: str) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold().replace("\u2019", "'")
+        charged = {(m["actor"], m["battery"]) for m in _BATTERY_CHARGE_STATE_RE.finditer(prose)}
+        level = {(m["actor"], m["battery"]) for pattern in _BATTERY_CHARGE_LEVEL_RES for m in pattern.finditer(prose)}
+        return charged - level, level - charged
+
+    before_state, before_level = checks(source)
+    after_state, after_level = checks(candidate)
+    return bool(before_state & after_level or before_level & after_state)
+
+
+_LIFT_ORIGINS = {
+    "underneath": "below",
+    "beneath": "below",
+    "below": "below",
+    "under": "below",
+    "above": "above",
+    "behind": "behind",
+    "beside": "beside",
+}
+_LIFT_ORIGIN_RE = re.compile(
+    r"\b(?:lift(?:s|ed|ing)?|rais(?:e[ds]?|ing)) the "
+    r"(?P<object>[a-z][a-z'-]*(?: [a-z][a-z'-]*){0,4}?)"
+    rf"(?: from (?P<origin>{'|'.join(_LIFT_ORIGINS)})(?: [^,.!?;:\r\n]{{1,90}})?)?"
+    r"(?=[,.!?;:\r\n]|\Z)"
+)
+
+
+def _changes_lifting_origin(source: str, candidate: str) -> bool:
+    """Check that an explicit relative origin is kept when the same object is lifted."""
+
+    def origins(value: str) -> dict[str, set[str | None]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        found: dict[str, set[str | None]] = {}
+        for match in _LIFT_ORIGIN_RE.finditer(prose):
+            found.setdefault(match["object"], set()).add(_LIFT_ORIGINS.get(match["origin"]))
+        return found
+
+    before, after = map(origins, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_BEFORE_LIFT_ACTION_RE = re.compile(
+    r"\bbefore (?P<verb>lifting|raising|removing) the (?P<object>[a-z'-]+(?: [a-z'-]+){0,4}?) "
+    rf"from (?P<origin>{'|'.join(_LIFT_ORIGINS)})\b",
+    re.IGNORECASE,
+)
+
+
+def _matched_before_lift_action(source: str, candidate: str) -> tuple[re.Match[str], re.Match[str]] | None:
+    before = list(_BEFORE_LIFT_ACTION_RE.finditer(source))
+    after = list(_BEFORE_LIFT_ACTION_RE.finditer(candidate))
+    if len(before) != 1 or len(after) != 1:
+        return None
+    original, proposed = before[0], after[0]
+    if original["object"].casefold() != proposed["object"].casefold():
+        return None
+    return original, proposed
+
+
+def _changes_before_lift_action(source: str, candidate: str) -> bool:
+    """Distinguish lifting from removal in a matching explicit before clause."""
+    matched = _matched_before_lift_action(source, candidate)
+    if matched is None:
+        return False
+    original, proposed = matched
+    return (original["verb"].casefold() == "removing") != (proposed["verb"].casefold() == "removing")
+
+
+_LIFT_ROUTE_DEVICE = r"(?:an?|the) (?:(?:old|antique) )?(?:lift|elevator)\b"
+_PIANO_LIFT_ROUTE_RE = re.compile(rf"\bloading route for {_LIFT_ROUTE_DEVICE}")
+_PIANO_LIFT_USE_RE = re.compile(
+    r"\b(?:mov(?:e|ing) the piano|(?:lift|elevator) can (?:accommodate|carry|hold|support) (?:both )?(?:a|the) piano)\b"
+)
+_LIFT_TRANSPORT_ROUTE_RE = re.compile(
+    rf"\b(?:route|path) (?:to (?:move|transport)|for (?:moving|transporting)) {_LIFT_ROUTE_DEVICE}"
+)
+_PIANO_MOVER_RE = re.compile(r"\bpiano (?:mover|shifter)\b")
+
+
+def _changes_piano_lift_route_role(source: str, candidate: str) -> bool:
+    """Distinguish a piano loading route using a lift from a route to transport the lift."""
+
+    def role(value: str) -> tuple[bool, bool]:
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        if not _PIANO_MOVER_RE.search(prose):
+            return False, False
+        loading = bool(_PIANO_LIFT_ROUTE_RE.search(prose) and _PIANO_LIFT_USE_RE.search(prose))
+        transport = bool(_LIFT_TRANSPORT_ROUTE_RE.search(prose))
+        return loading, transport
+
+    return {role(source), role(candidate)} == {(True, False), (False, True)}
+
+
+_TRANSPORT_NOUN = r"(?:an?|the) [a-z-]+(?: [a-z-]+){0,2}?"
+_TRANSPORT_ACTOR = rf"(?P<actor>{_EVENT_ACTOR})"
+_TRANSPORT_TOOL = rf"(?P<tool>{_TRANSPORT_NOUN})"
+_TRANSPORT_CARGO = rf"(?P<cargo>{_TRANSPORT_NOUN})"
+_TRANSPORT_VERB = r"(?P<verb>moves?|moved|transports?|transported|carr(?:y|ies|ied)|lifts?|lifted|raises?|raised)"
+_TRANSPORT_FRAMES = (
+    re.compile(
+        _SENTENCE_START + rf"{_TRANSPORT_ACTOR} use[ds]? {_TRANSPORT_TOOL} to "
+        rf"(?P<verb>move|transport|carry|lift|raise) {_TRANSPORT_CARGO}" + _EVENT_END
+    ),
+    re.compile(
+        _SENTENCE_START
+        + rf"{_TRANSPORT_ACTOR} {_TRANSPORT_VERB} {_TRANSPORT_CARGO} using {_TRANSPORT_TOOL}"
+        + _EVENT_END
+    ),
+    re.compile(
+        _SENTENCE_START
+        + rf"using {_TRANSPORT_TOOL}, {_TRANSPORT_ACTOR} {_TRANSPORT_VERB} {_TRANSPORT_CARGO}"
+        + _EVENT_END
+    ),
+)
+
+
+def _swaps_transport_tool_and_cargo(source: str, candidate: str) -> bool:
+    """Reject a reversal of explicit transport roles for the same actor and nouns."""
+
+    def frames(value: str) -> dict[tuple[str, bool, str, str], set[tuple[str, str]]]:
+        claims: dict[tuple[str, bool, str, str], set[tuple[str, str]]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for pattern in _TRANSPORT_FRAMES:
+            for match in pattern.finditer(prose):
+                tool = match["tool"].split(" ", 1)[1]
+                cargo = match["cargo"].split(" ", 1)[1]
+                first, second = sorted((tool, cargo))
+                lifting = match["verb"].startswith(("lift", "raise"))
+                key = match["actor"], lifting, first, second
+                claims.setdefault(key, set()).add((tool, cargo))
+        return claims
+
+    before, after = map(frames, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_REPLACEMENT_START = _SENTENCE_START + r"(?:(?P<condition>(?:once|after|when) [^,.!?;:\r\n]{1,95}), )?"
+_REPLACEMENT_ACTOR = rf"(?P<actor>{_EVENT_NOUN})"
+_REPLACEMENT_OLD = rf"(?P<old>{_EVENT_NOUN})"
+_REPLACEMENT_NEW = rf"(?P<new>{_EVENT_NOUN})"
+_REPLACEMENT_END = r"(?= *(?:[.!?]|\r?\n|$))"
+_REPLACEMENT_FRAMES = (
+    re.compile(
+        _REPLACEMENT_START
+        + rf"{_REPLACEMENT_ACTOR} (?:replaces|replaced) {_REPLACEMENT_OLD} with {_REPLACEMENT_NEW}"
+        + _REPLACEMENT_END
+    ),
+    re.compile(
+        _REPLACEMENT_START
+        + rf"{_REPLACEMENT_OLD} (?:is|are|was|were) replaced by {_REPLACEMENT_ACTOR} with {_REPLACEMENT_NEW}"
+        + _REPLACEMENT_END
+    ),
+    re.compile(
+        _REPLACEMENT_START
+        + rf"{_REPLACEMENT_OLD} (?:is|are|was|were) replaced with {_REPLACEMENT_NEW} by {_REPLACEMENT_ACTOR}"
+        + _REPLACEMENT_END
+    ),
+)
+
+
+def _reverses_explicit_replacement(source: str, candidate: str) -> bool:
+    """Preserve the direction of a replacement for matched literal roles and conditions."""
+    if not all("replace" in value.casefold() for value in (source, candidate)):
+        return False
+
+    def frames(value: str) -> dict[tuple[str, str, str, str], set[tuple[str, str]]]:
+        bindings: dict[tuple[str, str, str, str], set[tuple[str, str]]] = {}
+        for span in split_protected_text_spans(value):
+            if span.locked:
+                continue
+            prose = re.sub(r"[ \t]+", " ", _PAIRED_QUOTE_RE.sub(" ", span.text)).casefold()
+            for pattern in _REPLACEMENT_FRAMES:
+                for match in pattern.finditer(prose):
+                    old = match["old"].partition(" ")[2]
+                    new = match["new"].partition(" ")[2]
+                    first, second = sorted((old, new))
+                    key = match["actor"], match["condition"] or "", first, second
+                    bindings.setdefault(key, set()).add((old, new))
+        return bindings
+
+    before, after = frames(source), frames(candidate)
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_OVERSIZE_EQUIPMENT_HARM_RE = re.compile(
+    r"\b(?:equipment|hardware) (?P<harm>damage|destruction) if the (?P<item>[a-z-]+) "
+    r"(?:(?:is|are) larger than|exceeds?|surpass(?:es)?) the "
+    r"(?:designated |specified |stipulated |allowed )?(?:size|dimensions)\b",
+    re.IGNORECASE,
+)
+
+
+def _changes_oversize_equipment_harm(source: str, candidate: str) -> bool:
+    """Check damage versus destruction under the same explicit oversize condition."""
+    before, after = (
+        {(item.casefold(), harm.casefold()) for harm, item in _OVERSIZE_EQUIPMENT_HARM_RE.findall(value)}
+        for value in (source, candidate)
+    )
+    return len(before) == len(after) == 1 and before != after and next(iter(before))[0] == next(iter(after))[0]
+
+
+_COMPATIBLE_PART_AVAILABILITY_RE = re.compile(
+    r"\b(?:if|should) an? compatible (?P<part>[a-z-]+(?: [a-z-]+){0,2}) "
+    r"(?:is|be) (?P<state>misplaced|absent|unavailable)\b",
+    re.IGNORECASE,
+)
+
+
+def _changes_compatible_part_availability(source: str, candidate: str) -> bool:
+    """Keep a misplaced compatible part distinct from unspecified unavailability."""
+    before, after = (
+        {
+            (part.casefold(), state.casefold() == "misplaced")
+            for part, state in _COMPATIBLE_PART_AVAILABILITY_RE.findall(value)
+        }
+        for value in (source, candidate)
+    )
+    return len(before) == len(after) == 1 and before != after and next(iter(before))[0] == next(iter(after))[0]
+
+
+_INSPECTION_DEFECT = r"(?:leaks?|seepage|cracks?|damages?|scratches?|corrosion)"
+_DEFECT_REQUIREMENT_RE = re.compile(
+    r"(?:\A|(?<=[.!?;:\n]))[ \t]*(?:the )?"
+    + r"(?P<subject>[a-z][a-z'-]*(?: [a-z][a-z'-]*){0,4}?) "
+    + r"(?:must|needs? to) (?:also )?be (?:[a-z]+(?: [a-z]+){0,2}, ){0,3}(?:and )?"
+    + r"(?:(?P<inspection>checked|inspected|examined) for|free (?:of|from)) (?:any )?"
+    + rf"(?P<first>{_INSPECTION_DEFECT})(?: (?:and|or) (?P<second>{_INSPECTION_DEFECT}))?"
+    + r"(?= and (?:must|needs? to) be\b|[,.!?;:\r\n]|\Z)"
+)
+
+
+def _changes_inspection_requirement(source: str, candidate: str) -> bool:
+    """Compare mandatory inspection with required absence of the same defect."""
+
+    def extract(value: str) -> dict[tuple[str, str], set[bool]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        requirements: dict[tuple[str, str], set[bool]] = {}
+        for match in _DEFECT_REQUIREMENT_RE.finditer(prose):
+            for defect in (match["first"], match["second"]):
+                if defect is not None:
+                    issue = "leak" if defect == "seepage" else defect.removesuffix("s")
+                    requirements.setdefault((match["subject"], issue), set()).add(match["inspection"] is not None)
+        return requirements
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_UNIVERSAL_WORKER_DUTY_RE = re.compile(
+    _SENTENCE_START
+    + r"(?:(?:every|each) (?P<singular>worker|employee)|all (?P<plural>workers|employees)) must "
+    + r"(?P<duty>[^,.;:!?\r\n]{2,180})(?=[,.;:!?\r\n]|\Z)"
+)
+
+
+def _changes_worker_duty_scope(source: str, candidate: str) -> bool:
+    """Keep the explicit group in a matched universal obligation."""
+
+    def extract(value: str) -> dict[str, set[str]]:
+        obligations: dict[str, set[str]] = {}
+        if not re.search(r"\bmust\b", value, re.IGNORECASE):
+            return obligations
+        for span in split_protected_text_spans(value):
+            if span.locked:
+                continue
+            prose = re.sub(r"[ \t]+", " ", _PAIRED_QUOTE_RE.sub(" ", span.text)).casefold()
+            for match in _UNIVERSAL_WORKER_DUTY_RE.finditer(prose):
+                group = (match["singular"] or match["plural"]).removesuffix("s")
+                obligations.setdefault(match["duty"].strip(), set()).add(group)
+        return obligations
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[duty]) == len(after[duty]) == 1 and before[duty] != after[duty]
+        for duty in before.keys() & after.keys()
+    )
+
+
+_REPORT_SUBJECT = r"(?P<subject>(?:any |all )?(?:defects|faults|findings|issues|problems))"
+_REPORT_RECIPIENT = rf"(?P<recipient>{_EVENT_NOUN})"
+_REPORT_CONTEXT = r"(?P<context>(?: (?:for|before|after) [^,.;:!?\r\n]{1,150})?)(?=[,.;:!?\r\n]|\Z)"
+_RECORD_AND_REPORT_RE = re.compile(
+    rf"{_SENTENCE_START}{_REPORT_SUBJECT} (?:are|were) "
+    r"(?:(?P<documented>(?:both )?(?:documented|recorded) (?:and(?: also)?|as well as)) )?"
+    rf"reported to {_REPORT_RECIPIENT}{_REPORT_CONTEXT}"
+)
+_REPORT_RECEIPT_RE = re.compile(
+    rf"{_SENTENCE_START}{_REPORT_RECIPIENT} (?:receives|received) reports of {_REPORT_SUBJECT}{_REPORT_CONTEXT}"
+)
+
+
+def _changes_documentation_reporting_scope(source: str, candidate: str) -> bool:
+    """Keep record creation distinct from reporting the same issues."""
+
+    def extract(value: str) -> dict[tuple[str, str, str], set[bool]]:
+        actions: dict[tuple[str, str, str], set[bool]] = {}
+        if "report" not in value.casefold():
+            return actions
+        for span in split_protected_text_spans(value):
+            if span.locked:
+                continue
+            prose = re.sub(r"[ \t]+", " ", _PAIRED_QUOTE_RE.sub(" ", span.text)).casefold()
+            for pattern in (_RECORD_AND_REPORT_RE, _REPORT_RECEIPT_RE):
+                for match in pattern.finditer(prose):
+                    key = match["subject"], match["recipient"], match["context"].strip()
+                    actions.setdefault(key, set()).add(match.groupdict().get("documented") is not None)
+        return actions
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_INSPECTION_ITEM = rf"(?P<item>{_EVENT_NOUN})"
+_INSPECTION_ACTION = r"(?:carefully )?(?:checked|inspected|examined)(?: carefully)?"
+_INSPECTION_CRITERIA = (
+    rf"(?P<criteria>(?:any )?(?:signs of|{_INSPECTION_DEFECT}|dents?|deformities|discolorations?)\b"
+    r"[^.!?;:\r\n]{0,160}?)"
+)
+_INSPECTION_FOR_RE = re.compile(
+    rf"{_SENTENCE_START}{_INSPECTION_ITEM} (?:is|are|was|were) {_INSPECTION_ACTION} for {_INSPECTION_CRITERIA}"
+    rf"{_ROLE_ACTION_END}"
+)
+_INSPECTION_ON_RE = re.compile(
+    rf"{_SENTENCE_START}{_INSPECTION_CRITERIA} (?:is|are|was|were) {_INSPECTION_ACTION} on {_INSPECTION_ITEM}"
+    rf"{_ROLE_ACTION_END}"
+)
+
+
+def _changes_inspection_target(source: str, candidate: str) -> bool:
+    """Distinguish looking for defects from inspecting defects themselves."""
+
+    def extract(value: str) -> dict[tuple[str, str], set[bool]]:
+        findings: dict[tuple[str, str], set[bool]] = {}
+        for span in split_protected_text_spans(value):
+            if span.locked:
+                continue
+            prose = re.sub(r"[ \t]+", " ", _PAIRED_QUOTE_RE.sub(" ", span.text)).casefold()
+            for pattern, searches_for_defects in ((_INSPECTION_FOR_RE, True), (_INSPECTION_ON_RE, False)):
+                for match in pattern.finditer(prose):
+                    key = match["item"], match["criteria"].removeprefix("any ")
+                    findings.setdefault(key, set()).add(searches_for_defects)
+        return findings
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_STORAGE_INSPECTION_START = _SENTENCE_START + r"(?:(?:finally|lastly|in the final step|to conclude), )?"
+_STORAGE_RETURN = (
+    r"(?P<item>the [a-z'-]+(?: [a-z'-]+){0,4}?) is (?:returned|put back|placed back) "
+    r"(?:to|in|into) its storage (?:location|spot|area)"
+)
+_STORAGE_INSPECTION = (
+    r"after being (?:thoroughly )?(?:cleaned|washed|wiped down) and "
+    r"(?:checked|inspected|examined) for (?:any )?(?P<defect>damage|wear)"
+)
+_STORAGE_INSPECTION_PATTERNS = (
+    re.compile(rf"{_STORAGE_INSPECTION_START}{_STORAGE_RETURN} {_STORAGE_INSPECTION}(?=[.!?\r\n]|\Z)"),
+    re.compile(
+        rf"{_STORAGE_INSPECTION_START}{_STORAGE_INSPECTION}, {_STORAGE_RETURN}"
+        r"(?: in the final step)?(?=[.!?\r\n]|\Z)"
+    ),
+)
+
+
+def _changes_storage_inspection_scope(source: str, candidate: str) -> bool:
+    """Compare what the same item is inspected for before return to storage."""
+
+    def extract(value: str) -> dict[str, set[str]]:
+        prose = re.sub(r"[ \t]+", " ", _PLACEHOLDER_TOKEN_RE.sub(" ", value)).casefold()
+        observations: dict[str, set[str]] = {}
+        for pattern in _STORAGE_INSPECTION_PATTERNS:
+            for match in pattern.finditer(prose):
+                observations.setdefault(match["item"], set()).add(match["defect"])
+        return observations
+
+    before, after = map(extract, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_PAIRED_QUOTE_RE = re.compile(
+    r'(?<![\w\\])"((?:[^"\\]|\\.)+?)"(?!\w)|'
+    r"\u201c([^\u201c\u201d]+)\u201d|\u00ab([^\u00ab\u00bb]+)\u00bb"
+)
+
+
+_COMPASS_BEARING_RE = re.compile(
+    r"\b(?:(?P<reference>true|magnetic|grid) )?(?P<direction>(?:north|south)(?:[- ]?(?:east|west))?|east|west)"
+    r"(?: direction)? "
+    r"at (?P<angle>[0-9]+(?:\.[0-9]+)?)\s*(?:degrees?\b|°)"
+)
+
+
+def _changes_compass_bearing(source: str, candidate: str) -> bool:
+    """Compare directions and explicit north references at the same numeric angle."""
+
+    def bearings(value: str) -> dict[str, set[tuple[str, str | None]]]:
+        by_angle: dict[str, set[tuple[str, str | None]]] = {}
+        for match in _COMPASS_BEARING_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            angle = _normalize_numeral_token(match["angle"])
+            direction = match["direction"].replace("-", "").replace(" ", "")
+            by_angle.setdefault(angle, set()).add((direction, match["reference"]))
+        return by_angle
+
+    before, after = map(bearings, (source, candidate))
+    return any(
+        len(before[angle]) == len(after[angle]) == 1
+        and before[angle] != after[angle]
+        and any(reference for _, reference in before[angle] | after[angle])
+        for angle in before.keys() & after.keys()
+    )
+
+
+_CARDINAL_AXIS = "(?:north|south|east|west)"
+_FRONTED_GATHERING_LOCATION_RE = re.compile(
+    rf"(?:\A|(?<=[.!?\n]))[ \t]*(?:(?:to the )?(?P<outside>{_CARDINAL_AXIS}) of"
+    rf"|in the (?P<inside>{_CARDINAL_AXIS})ern (?:part|section|half|end) of) the "
+    r"(?P<landmark>[\w-]+(?: [\w-]+){0,5}?)(?: at [^,;.!?\n]+)?, "
+    r"(?P<description>(?:[\w'-]+ ){0,8})(?P<actor>[\w'-]+) (?:gathered|assembled|congregated|met)\b"
+)
+_EFFECT_STRENGTH_RE = re.compile(
+    r"\b(?:the |(?:to|from|under) (?:the )?)(?P<cause>[a-z-]+(?: [a-z-]+){0,2}?) "
+    r"(?P<agent>conditions|elements|factors|agents?|devices?|compounds?|"
+    r"procedures?|process(?:es)?|measures?|treatments?) "
+    r"(?:(?:that|which) )?(?:(?:would|will|can|could|may|might) )?"
+    r"(?:(?P<total>negat(?:e[sd]?|ing)|eliminat(?:e[sd]?|ing)|eradicat(?:e[sd]?|ing))|"
+    r"diminish(?:es|ed|ing)?|reduc(?:e[sd]?|ing)|lessen(?:s|ed|ing)?|weaken(?:s|ed|ing)?) "
+    r"(?P<determiner>the|its|their) (?P<effect>[a-z-]+(?: [a-z-]+){0,3}?)(?=[.;!?\n]|\Z)"
+)
+_REFLECTIVITY_NOUN_PHRASES = frozenset(("reflective qualities", "reflective capabilities", "reflective properties"))
+_WEATHER_AGENT_NOUNS = frozenset(("conditions", "elements", "factors"))
+
+
+def _changes_gathering_location(source: str, candidate: str) -> bool:
+    """Compare explicit fronted locatives for the same group and literal landmark."""
+
+    def locations(value: str) -> dict[tuple[str, str], set[tuple[str, str]]]:
+        found: dict[tuple[str, str], set[tuple[str, str]]] = {}
+        for match in _FRONTED_GATHERING_LOCATION_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            if match["actor"] in {"he", "she", "we", "they", "you", "it"}:
+                continue
+            if {"and", "or", "nor", "who", "that"}.intersection(match["description"].split()):
+                continue
+            position = ("outside", match["outside"]) if match["outside"] else ("inside", match["inside"])
+            found.setdefault((match["actor"], match["landmark"]), set()).add(position)
+        return found
+
+    before, after = map(locations, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+def _changes_explicit_effect_strength(source: str, candidate: str) -> bool:
+    """Distinguish elimination from reduction when the cause and effect match."""
+
+    def strengths(value: str) -> dict[tuple[str, str, str, str], set[bool]]:
+        found: dict[tuple[str, str, str, str], set[bool]] = {}
+        for match in _EFFECT_STRENGTH_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            cause, agent = match["cause"], match["agent"]
+            if cause in {"weather", "atmospheric"} and agent in _WEATHER_AGENT_NOUNS:
+                agent = "factor"
+            effect = "reflectivity" if match["effect"] in _REFLECTIVITY_NOUN_PHRASES else match["effect"]
+            found.setdefault((cause, agent, match["determiner"], effect), set()).add(match["total"] is not None)
+        return found
+
+    before, after = map(strengths, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_VENTILATION_ENERGY_FLOW_RE = re.compile(
+    r"\b(?:how much|the amount of) energy the (?P<building>[a-z-]+) "
+    r"(?:(?:is|was) )?(?P<action>los(?:es?|ing|t)|us(?:es?|ed|ing)|consum(?:es?|ed|ing)|expend(?:s|ed|ing)?) "
+    r"(?:due to|because of) (?:poor|inadequate) ventilation\b"
+)
+
+
+def _changes_ventilation_energy_flow(source: str, candidate: str) -> bool:
+    """Keep measured energy loss distinct from consumption for the same building."""
+
+    def flows(value: str) -> dict[str, set[bool]]:
+        observed: dict[str, set[bool]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for match in _VENTILATION_ENERGY_FLOW_RE.finditer(prose):
+            building = match["building"]
+            if building in {"house", "home", "residence", "dwelling"}:
+                building = "house"
+            observed.setdefault(building, set()).add(match["action"].startswith("los"))
+        return observed
+
+    before, after = map(flows, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_REQUIRED_PLANNING_FACTORS_RE = re.compile(
+    r"\b(?:must|should|needs? to|ha(?:s|ve) to) (?:consider|evaluate|account for|factor in|weigh) "
+    r"(?P<factors>[^.!?;\r\n]+)"
+)
+_WEATHER_PLANNING_FACTOR_RE = re.compile(
+    r"\b(?P<factor>weather|climate)(?: conditions)?(?=\Z|,| (?:and|or|when|before|during)\b)"
+)
+
+
+def _changes_weather_planning_factor(source: str, candidate: str) -> bool:
+    """Keep short-term weather and climate distinct in explicit planning factors."""
+
+    def factors(value: str) -> set[str]:
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        return {
+            item["factor"]
+            for clause in _REQUIRED_PLANNING_FACTORS_RE.finditer(prose)
+            for item in _WEATHER_PLANNING_FACTOR_RE.finditer(clause["factors"].strip())
+        }
+
+    before, after = map(factors, (source, candidate))
+    return len(before) == len(after) == 1 and before != after
+
+
+_SHUTDOWN_STEP_SCOPE_RE = re.compile(
+    _SENTENCE_START + r"(?:the|this) (?P<step>count|counting|tally|inspection|measurement|review|survey|test) "
+    r"(?:(?P<part>(?:is|was|forms?) (?:one |a )?part of|(?:is|was) included in)|"
+    r"is|was|constitut(?:es|ed)|amounts to) "
+    r"(?:a|an|the) (?:(?:comprehensive|full-scale|complete|full|overall) )?"
+    r"pre[- ](?:closure|shutdown|closing) (?:checklist|inventory)\b"
+)
+
+
+def _changes_shutdown_step_scope(source: str, candidate: str) -> bool:
+    """Distinguish a step in shutdown preparation from the entire checklist."""
+
+    def scopes(value: str) -> dict[str, set[bool]]:
+        found: dict[str, set[bool]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for match in _SHUTDOWN_STEP_SCOPE_RE.finditer(prose):
+            step = match["step"]
+            if step in {"count", "counting", "tally"}:
+                step = "count"
+            found.setdefault(step, set()).add(bool(match["part"]))
+        return found
+
+    before, after = map(scopes, (source, candidate))
+    return any(
+        len(before[step]) == len(after[step]) == 1 and before[step] != after[step]
+        for step in before.keys() & after.keys()
+    )
+
+
+_DATA_QUALITY_PAIRED = (
+    r"(?:(?:reliability|dependability|trustworthiness) and (?P<second>validity|accuracy|legitimacy)|"
+    r"(?P<first>validity|accuracy|legitimacy) and (?:reliability|dependability|trustworthiness))"
+)
+_DATA_QUALITY_PATTERNS = (
+    re.compile(rf"\b{_DATA_QUALITY_PAIRED} of the (?P<data>[a-z-]+ data)\b"),
+    re.compile(rf"\bthe (?P<data>[a-z-]+ data)['\u2019]s {_DATA_QUALITY_PAIRED}\b"),
+)
+
+
+def _changes_data_quality_criterion(source: str, candidate: str) -> bool:
+    """Keep validity distinct from other properties paired with reliability."""
+
+    def criteria(value: str) -> dict[str, set[str]]:
+        by_data: dict[str, set[str]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for pattern in _DATA_QUALITY_PATTERNS:
+            for match in pattern.finditer(prose):
+                by_data.setdefault(match["data"], set()).add(match["first"] or match["second"])
+        return by_data
+
+    before, after = map(criteria, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_CABLE_INSTABILITY_RE = re.compile(
+    r"\b(?P<action>flags|identifies|spots) (?P<uncertain>potentially )?(?:unstable|unreliable) "
+    r"(?P<cables>(?:microphone|audio|signal|power) cables)\b"
+)
+_CABLE_DAMAGE_ALTERNATIVE_RE = re.compile(
+    r"\bfor (?:any )?(?:(?:signs|indications) of |visible )?damage or (?P<condition>fraying|wear)\b"
+)
+_CABLE_INSPECTION_CLAUSE_RE = re.compile(r"[^.!?;\r\n]+")
+
+
+def _changes_cable_inspection(source: str, candidate: str) -> bool:
+    """Preserve an explicit instability flag and the named type of cable wear."""
+
+    def inspection(value: str) -> dict[str, set[tuple[bool, str]]]:
+        by_cable: dict[str, set[tuple[bool, str]]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for clause in _CABLE_INSPECTION_CLAUSE_RE.finditer(prose):
+            instability = _CABLE_INSTABILITY_RE.search(clause[0])
+            damage = _CABLE_DAMAGE_ALTERNATIVE_RE.search(clause[0])
+            if instability and damage:
+                flag = instability["action"] == "flags" and not instability["uncertain"]
+                by_cable.setdefault(instability["cables"], set()).add((flag, damage["condition"]))
+        return by_cable
+
+    before, after = map(inspection, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_CALIBRATION_OPTION_RE = re.compile(
+    r"\b(?:repeat|retake) the (?:reading|measurement), (?P<action>calibrate|adjust|tune) the "
+    r"(?P<instrument>sensor|gauge|meter|instrument),? or (?:replace|swap out) (?:the (?P=instrument)|it)\b"
+)
+
+
+_PHYSICAL_CHANGE_FORMS = {
+    "shrink": ("shrinks", "shrank", "shrunk"),
+    "swell": ("swells", "swelled", "swollen"),
+    "crack": ("cracks", "cracked"),
+    "leak": ("leaks", "leaked"),
+    "warp": ("warps", "warped"),
+}
+_PHYSICAL_CHANGE_BASE = {form: base for base, variants in _PHYSICAL_CHANGE_FORMS.items() for form in (base, *variants)}
+_PHYSICAL_CHANGE_CERTAINTY_RE = re.compile(
+    _EVENT_START
+    + rf"(?:{_EVENT_ACTOR} (?:noticed|observed|saw|found|confirmed) that (?:while )?)?"
+    + rf"(?P<item>{_EVENT_NOUN}) "
+    + r"(?:(?P<apparent>(?:appear(?:s|ed)?|seem(?:s|ed)?) to)(?: have)? |(?:has|had|have) )?"
+    + rf"(?P<change>{'|'.join(_PHYSICAL_CHANGE_BASE)})\b"
+    + r"(?=(?: (?:slightly|noticeably|visibly|significantly))?(?:[.!?,;\r\n]| (?:but|and)\b|\Z))"
+)
+
+
+def _changes_physical_change_certainty(source: str, candidate: str) -> bool:
+    """Keep an apparent physical change distinct from a direct assertion."""
+
+    def claims(value: str) -> dict[tuple[str, str], set[bool]]:
+        result: dict[tuple[str, str], set[bool]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for match in _PHYSICAL_CHANGE_CERTAINTY_RE.finditer(prose):
+            item = match["item"].split(" ", 1)[1]
+            key = item, _PHYSICAL_CHANGE_BASE[match["change"]]
+            result.setdefault(key, set()).add(bool(match["apparent"]))
+        return result
+
+    before, after = map(claims, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+def _changes_calibration_option(source: str, candidate: str) -> bool:
+    """Keep calibration distinct from general adjustment in a matched set of options."""
+
+    def options(value: str) -> dict[str, set[bool]]:
+        found: dict[str, set[bool]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for match in _CALIBRATION_OPTION_RE.finditer(prose):
+            found.setdefault(match["instrument"], set()).add(match["action"] == "calibrate")
+        return found
+
+    before, after = map(options, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_HANDLED_ISSUE = r"(?P<issue>(?:[a-z-]+ ){0,4}?(?:drift|error|defect|interference|issue|warning|problem))"
+_ISSUE_HANDLING_PATTERNS = (
+    re.compile(
+        rf"\b(?:ensur(?:es|ing)|guarantees) (?:that )?(?:the )?{_HANDLED_ISSUE} is "
+        r"(?:identified|detected|recognized) and (?P<outcome>addressed|handled|resolved|fixed|eliminated)\b"
+    ),
+    re.compile(
+        r"\b(?:ensures|guarantees) (?:effective )?(?:identification|detection|recognition) and "
+        rf"(?P<outcome>handling|resolution|elimination) of (?:the )?{_HANDLED_ISSUE}\b"
+    ),
+)
+
+
+def _changes_issue_handling(source: str, candidate: str) -> bool:
+    """Distinguish addressing an identified issue from guaranteeing its resolution."""
+
+    def outcomes(value: str) -> dict[str, set[bool]]:
+        found: dict[str, set[bool]] = {}
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        for pattern in _ISSUE_HANDLING_PATTERNS:
+            for match in pattern.finditer(prose):
+                handled = match["outcome"] in {"addressed", "handled", "handling"}
+                found.setdefault(match["issue"], set()).add(handled)
+        return found
+
+    before, after = map(outcomes, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_PURCHASE_REMEDY_RE = re.compile(
+    r"\ba replacement product, (?:(?:issuing|offering|providing) )?a refund, or "
+    r"(?:(?:issuing|offering|providing) )?a (?P<remedy>coupon|discount) for future purchases\b",
+    re.IGNORECASE,
+)
+
+
+def _changes_purchase_remedy(source: str, candidate: str) -> bool:
+    """Distinguish coupons from discounts in lists of three purchase remedies."""
+    before, after = (set(_PURCHASE_REMEDY_RE.findall(value.casefold())) for value in (source, candidate))
+    return len(before) == len(after) == 1 and before != after
+
+
+_RETURN_SEAL_DISCREPANCY_RE = re.compile(
+    r"\breturn seal (?:"
+    r"(?P<crate>(?:that )?(?:identifies|indicates|points to) (?:a different|another) crate "
+    r"for (?:an?|the) (?:[a-z-]+ ){0,2}order)"
+    r"|on (?:a|the) crate (?:that )?(?:corresponds to|belongs to|is linked to) (?:a different|another) order"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _changes_return_seal_discrepancy(source: str, candidate: str) -> bool:
+    """Keep the discrepancy on the crate or the order in matched return-seal clauses."""
+    before, after = (
+        {match["crate"] is not None for match in _RETURN_SEAL_DISCREPANCY_RE.finditer(value)}
+        for value in (source, candidate)
+    )
+    return len(before) == len(after) == 1 and before != after
+
+
+_MAINTENANCE_REQUEST_RE = re.compile(
+    r"\b(?:(?:they|the [a-z-]+(?: [a-z-]+){0,2}) (?:submit|send)s? (?:a|the) "
+    r"(?:(?:detailed|comprehensive) )?(?P<active>request|report)|"
+    r"(?:a|the) (?:(?:detailed|comprehensive) )?(?P<passive>request|report) is (?:submitted|sent)) "
+    r"to the maintenance supervisor\b"
+)
+
+
+def _changes_maintenance_request(source: str, candidate: str) -> bool:
+    """Preserve the document type and the presence of a submitter."""
+
+    def submissions(value: str) -> set[tuple[bool, str]]:
+        prose = _PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()
+        return {(bool(m["active"]), m["active"] or m["passive"]) for m in _MAINTENANCE_REQUEST_RE.finditer(prose)}
+
+    before, after = map(submissions, (source, candidate))
+    return len(before) == len(after) == 1 and before != after
+
+
+_APPROVAL_TIMING_FACTORS_RE = re.compile(
+    r"\b(?:the )?approval (?:process|timeline) (?:can|may) (?:involve|take|span) several weeks,? "
+    r"(?:depending on|contingent on) the "
+    r"(?:(?P<original>nature and severity) of the (?P<issue>[a-z-]+ issue)|"
+    r"(?P<shortcut>[a-z-]+ issue)['\u2019]s complexity and urgency)\b"
+)
+
+
+def _changes_approval_timing_factors(source: str, candidate: str) -> bool:
+    """Keep nature and severity distinct from complexity and urgency."""
+
+    def factors(value: str) -> dict[str, set[bool]]:
+        found: dict[str, set[bool]] = {}
+        for match in _APPROVAL_TIMING_FACTORS_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            found.setdefault(match["issue"] or match["shortcut"], set()).add(bool(match["original"]))
+        return found
+
+    before, after = map(factors, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_DATA_PRIORITY_RE = re.compile(
+    r"\b(?P<actor>the [a-z-]+(?: [a-z-]+){0,3}?) (?:then )?"
+    r"(?P<claim>(?:(?P<priority>prioritizes|gives priority to)|focuses on|concentrates on) "
+    r"the most (?:critical|vital|essential|important) data)\b",
+    re.IGNORECASE,
+)
+
+
+def _changes_data_priority(source: str, candidate: str) -> bool:
+    """Distinguish ranking data by priority from focusing on it."""
+
+    def priorities(value: str) -> dict[str, set[bool]]:
+        found: dict[str, set[bool]] = {}
+        for match in _DATA_PRIORITY_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            found.setdefault(match["actor"], set()).add(bool(match["priority"]))
+        return found
+
+    before, after = map(priorities, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_CONTAINER_DIMENSIONS = r"(?:diameter|width|length|height) and wall (?:thickness|depth)"
+_CONTAINER_SIZING_LINK = r" of the (?P<item>[a-z-]+(?: [a-z-]+){0,2}?) (?:will )?(?:dictate|determine)s? the size and "
+_CONTAINER_SIZING_END = r" (?:within|inside|in) the (?P<container>[a-z-]+(?: [a-z-]+){0,2}?)(?=[ \t]*[.,;!?]|\Z)"
+
+
+_COLOCATION_ITEM = r"the [a-z-]+(?: [a-z-]+){0,4}"
+_COLOCATION_LINK = r"(?:located|situated|positioned) in the same "
+_COLOCATION_SCOPE = rf"(?P<scope>(?:area|location|zone)(?: as {_COLOCATION_ITEM})?)"
+_COLOCATION_PATTERNS = (
+    re.compile(
+        rf"\b(?P<item>{_COLOCATION_ITEM})(?:, | is ){_COLOCATION_LINK}{_COLOCATION_SCOPE}"
+        r"(?=[ \t]*(?:[,.!?;]|\Z))",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        rf"\b{_COLOCATION_LINK}{_COLOCATION_SCOPE}, (?P<item>{_COLOCATION_ITEM})"
+        r"(?= (?:serves|functions|remains|acts|waits|is)\b)",
+        re.IGNORECASE,
+    ),
+)
+
+
+def _changed_colocation_reference(source: str, draft: str) -> tuple[re.Match[str], str] | None:
+    """Match one shared subject and retain its explicit co-location reference."""
+    before, after = (
+        [match for pattern in _COLOCATION_PATTERNS for match in pattern.finditer(value)] for value in (source, draft)
+    )
+    if len(before) != 1 or len(after) != 1:
+        return None
+    original, candidate = before[0], after[0]
+    source_scope, draft_scope = original["scope"], candidate["scope"]
+    if (
+        " as the " in source_scope.casefold()
+        and original["item"].casefold() == candidate["item"].casefold()
+        and source_scope.casefold() != draft_scope.casefold()
+    ):
+        return candidate, source_scope
+    return None
+
+
+_LITERAL_SCOPE_PATTERNS = (
+    re.compile(
+        r"\b(?:conditions|prerequisites) for (?:safe|secure) storage (?:are met|are satisfied), "
+        r"(?:such as|including) an? (?P<temperature>cool|cold|warm|hot), "
+        r"(?P<kind>dry|arid|damp|humid) (?:environment|setting|conditions)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:upon|on) (?:receipt of|receiving|obtaining) (?P<items>(?:[a-z-]+ ){0,2}[a-z-]+), "
+        r"(?P<actor>the (?:[a-z-]+ ){0,2}[a-z-]+) (?:must first|is initially required to) "
+        r"(?P<kind>open|unseal) them, (?:visually|conducting a visual)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?P<operation>the (?:[a-z-]+ ){0,3}[a-z-]+) (?:functions|operates|runs) "
+        r"(?:smoothly|seamlessly) and (?P<kind>efficiently|productively)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?P<kind>clear and verifiable|clear|verifiable) record of the "
+        r"(?P<event>[a-z-]+(?: [a-z-]+){0,3})(?=[ \t]*(?:[,.!?;]|\Z))",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?P<kind>can be useful|may be useful|is useful|is valuable) for "
+        r"(?P<purpose>documentation and review)(?= purposes\b|[ \t]*(?:[,.!?;]|\Z))",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?P<initiator>who initiated it), and (?P<kind>any (?:actions taken|subsequent actions|prior actions))\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?P<actor>the [a-z-]+(?: [a-z-]+){0,3}?)['\u2019]s visual and (?P<kind>tactile|physical) "
+        r"(?:checks|assessments|evaluations|inspections)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:spectrum|range) of (?P<color>colou?r) and (?P<kind>variegation|variation)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?P<actor>the (?:[a-z-]+ ){0,2}photographer) (?P<modal>must|should|may|can) "
+        r"(?P<kind>capture|photograph|seize|grab) (?P<item>the (?:[a-z-]+ ){0,2}specimen) "
+        r"(?:as|when) (?:the )?light conditions\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bscientific (?P<kind>accuracy|precision|reliability) of (?P<discipline>[a-z-]+) "
+        r"(?:studies|investigations|research)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bsafety and historical (?P<kind>accuracy|precision)\b", re.IGNORECASE),
+    re.compile(
+        rf"\bthe (?P<kind>{_CONTAINER_DIMENSIONS}){_CONTAINER_SIZING_LINK}(?:fit|alignment){_CONTAINER_SIZING_END}",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        rf"\bthe {_CONTAINER_DIMENSIONS}{_CONTAINER_SIZING_LINK}(?P<kind>fit|alignment){_CONTAINER_SIZING_END}",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bthe (?P<actor>[a-z-]+) (?P<kind>measures|determines|records) the "
+        r"(?=(?:diameter of the |base diameter of the )?(?P<item>[a-z-]+)(?: base| and)\b)"
+        r"(?:diameter of the (?P=item) base|(?P=item) base['\u2019]s diameter|base diameter of the (?P=item)) "
+        r"and the (?:minimum (?:required )?support height|necessary minimum support height|"
+        r"lowest acceptable height for support)(?=[ \t]*(?:[,.!?;:]|\Z)| to\b)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:preserv(?:e|es|ing)|maintain(?:s|ing)?) the (?P<kind>accuracy|precision) of historical records\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:protecting|safeguarding) "
+        r"(?=the (?:community['\u2019]s interests and |interests and (?:history|historical record) of the community\b))"
+        r"the (?:community['\u2019]s )?interests and (?P<kind>history|historical record)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:professional and accurate labeling|labeling is professional and accurate) to "
+        r"(?P<kind>(?:prevent|avoid)(?: any)?|minimi[sz]e|reduce) confusion\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:ensuring|guaranteeing|confirming) (?=(?:that )?the (?P<collection>collection|catalog|inventory)\b)"
+        r"(?P<kind>(?:that )?the (?P=collection) remains (?:accurate|precise) and (?:accessible|available)"
+        r"|the (?P=collection)['\u2019]s (?:accuracy|precision) and (?:accessibility|availability))"
+        r"(?=[ \t]*(?:[.,;!?]|\Z)| for\b)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?P<kind>(?:importance|necessity) of (?:accuracy|precision)) in "
+        r"(?:(?:the )?operation of )?(?P<domain>[a-z-]+) (?:equipment|machinery)(?: operation)?\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:preserving|protecting|safeguarding) (?P<kind>(?:the (?:importance|significance) of )?)"
+        r"(?P<field>[a-z-]+ engineering) and safety (?:practices|protocols)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?P<actor>the [a-z-]+(?: [a-z-]+){0,2}?)(?: carefully| precisely)? (?:fits|places|positions) "
+        r"(?P<lens>(?:each|the|a) lens) on the (?P<recipient>customer|patient)['\u2019]s eye, "
+        r"(?P<kind>adjusting|(?:adjusting|modifying|changing) (?:the|its) (?:angle|position|orientation)) "
+        r"(?:for|to achieve) (?:perfect|flawless|optimal) vision\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:meets|satisfies|complies with|adheres to|adherence to) all safety (?P<kind>standards|regulations) "
+        r"and (?:is (?:ready|prepared)|readiness) for (?:immediate|instant) installation\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:match(?:es)?|compatib(?:le|ility) with) (?:the )?"
+        r"(?P<kind>(?:existing )?spare frames(?: in stock| on hand)?)\b(?=\s*(?:[.,;:!?]|$))",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:strict|rigorous) handling and safety (?P<kind>protocols|guidelines) "
+        r"to (?:prevent|avoid) (?:damage during transportation|transportation damage)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:via|through|by) e-?mail, social media,? or (?P<kind>physical|in-person) announcements\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bthis(?: method| process| procedure)? (?P<kind>allows|enables) (?P<observer>her|him|them|us) to "
+        r"(?:observe patterns|detect recurring behaviors) and "
+        r"(?:identify any discrepancies that might need addressing|"
+        r"pinpoint any variances that could require correction)"
+        r"(?=[,.!?;:]|$)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:agree|agreed|conclude|concluded) that (?P<subject>the [a-z-]+(?: [a-z-]+){0,2}?) "
+        r"(?P<kind>should|must) (?P<timing>now )?be (?:directed|oriented) (?:to|toward) "
+        r"(?P<destination>the [a-z-]+(?: [a-z-]+){0,4})(?=[,.!?;:]|$)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bthe department (?P<kind>that handled|responsible for) "
+        r"(?P<record>the original (?:files|records|documents))(?=[,.!?;:]| to\b|$)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bno (?P<kind>significant|substantial|noticeable) (?:gap|space) between "
+        r"the (?P<fixture>label|sign|frame|panel) and the (?P<surface>wall|door|panel)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:pull out|detach) or move from the (?P<surface>wall|door|panel) under "
+        r"(?:normal|typical) (?P<kind>gallery(?: viewing)? conditions)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:using|employing) (?P<kind>a tool such as a level|a level), (?P<actor>the [a-z-]+) "
+        r"(?:checks|assesses|verifies) "
+        r"(?:the vertical alignment of the label|the label['\u2019]s vertical alignment)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?P<actor>the attendant|the inspector) "
+        r"(?P<kind>(?:(?:can|may) (?:gently|lightly) shake|(?:gently|lightly) shakes)) "
+        r"(?P<item>the wall-mounted label|the mounted (?:label|sign|panel))\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:examine|inspect|review) (?P<kind>(?:(?:a|the) )?donated (?:atlas|atlases))\b",
+        re.IGNORECASE,
+    ),
+)
+
+
+# These contrasts can flag a broader misunderstanding of the equipment or
+# its purpose. Correcting that one phrase alone is not a first-draft repair.
+_LITERAL_VETO_PATTERNS = (
+    re.compile(
+        r"\b(?:(?:this|the) (?:[a-z-]+ )?event |(?=following ))(?P<kind>triggers|following) "
+        r"(?:the (?:[a-z-]+ )?event, )?a (?:sequence|series) of actions, (?:such as|including) "
+        r"(?P<effects>[^.!?;:\r\n]{10,130}?)(?:, (?:is|are) initiated)?[.]",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?P<kind>unload|remove|release) (?:a|an|the) (?P<chamber>kiln|oven|furnace|autoclave) after "
+        r"(?:(?:it (?:has|had) )?(?:fir(?:ed|ing)|heat(?:ed|ing)|steriliz(?:ed|ing))"
+        r"|(?:a|the) firing (?:achieved|reached))\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bthe (?P<equipment>[a-z-]+)['\u2019]s (?:operation|use) and (?:maintenance|upkeep) "
+        r"to (?:improve|enhance) its (?:functionality|performance) and (?P<kind>efficiency|precision)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bsome torn pages (?:may|might|can) (?:be salvageable|be repaired) by reattaching (?:the )?fragments, "
+        r"(?:while|whereas|but) others (?P<kind>(?:may |might )?)"
+        r"(?:require the page to be discarded|necessitate discarding the page)\b",
+        re.IGNORECASE,
+    ),
+)
+
+
+def _literal_scope_kind(value: str) -> str:
+    kind = value.casefold().removeprefix("existing ")
+    kind = kind.replace(" on hand", " in stock").replace("lightly shake", "gently shake")
+    if kind.endswith(("donated atlas", "donated atlases")):
+        return kind.removeprefix("the ").removeprefix("a ")
+    if kind in {"may ", "might "}:
+        return "possible"
+    if kind in {"the importance of ", "the significance of "}:
+        return "importance"
+    if kind == "capture":
+        return "photograph"
+    if kind.startswith(("adjusting ", "modifying ", "changing ")):
+        return kind.rsplit(" ", 1)[-1]
+    if kind.removesuffix(" any") in {"prevent", "avoid"}:
+        return "prevention"
+    if kind in {"minimize", "minimise", "reduce"}:
+        return "reduction"
+    subject, delimiter, qualifiers = kind.partition(" remains ")
+    if not delimiter:
+        subject, _, qualifiers = kind.replace("\u2019", "'").partition("'s ")
+    if qualifiers and subject.removeprefix("that ") in {"the collection", "the catalog", "the inventory"}:
+        quality, _, access = qualifiers.partition(" and ")
+        aliases = {
+            "accuracy": "accurate",
+            "precision": "precise",
+            "accessibility": "accessible",
+            "availability": "available",
+        }
+        return f"{aliases.get(quality, quality)} and {aliases.get(access, access)}"
+    return "significant" if kind == "substantial" else kind
+
+
+def _literal_scope_anchors(match: re.Match[str]) -> tuple[str, ...]:
+    return tuple((value or "").casefold() for name, value in match.groupdict().items() if name != "kind")
+
+
+def _changes_literal_scope(source: str, candidate: str) -> bool:
+    """Check for a change to the literal qualifier in a matched phrase."""
+    for pattern in (*_LITERAL_SCOPE_PATTERNS, *_LITERAL_VETO_PATTERNS):
+        before, after = (
+            {(_literal_scope_anchors(match), _literal_scope_kind(match["kind"])) for match in pattern.finditer(value)}
+            for value in (source, candidate)
+        )
+        if len(before) == len(after) == 1 and before != after and next(iter(before))[0] == next(iter(after))[0]:
+            return True
+    return False
+
+
+_INSTRUMENT_CHECK = r"\b(?P<actor>the [a-z-]+(?: [a-z-]+){0,3}?) (?:checks|ensures|verifies|confirms) (?:that )?the "
+_INSTRUMENT = r"(?P<instrument>scales?|gauges?|meters?)"
+_INSTRUMENT_QUALITY_PATTERNS = (
+    re.compile(
+        _INSTRUMENT_CHECK + _INSTRUMENT + r"(?: on the [a-z-]+)? (?:is|are) (?P<kind>accurate|precise)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(_INSTRUMENT_CHECK + r"(?P<kind>accuracy|precision) of the " + _INSTRUMENT + r"\b", re.IGNORECASE),
+)
+_INSTRUMENT_QUALITY_WORDS = (("accurate", "accuracy"), ("precise", "precision"))
+
+
+def _instrument_quality_checks(value: str) -> dict[tuple[str, str], list[re.Match[str]]]:
+    checks: dict[tuple[str, str], list[re.Match[str]]] = {}
+    for pattern in _INSTRUMENT_QUALITY_PATTERNS:
+        for match in pattern.finditer(value):
+            key = match["actor"].casefold(), match["instrument"].casefold()
+            checks.setdefault(key, []).append(match)
+    return checks
+
+
+def _changed_instrument_quality_checks(source: str, candidate: str) -> list[tuple[re.Match[str], str]]:
+    """Locate unambiguous property changes and preserve the draft's part of speech."""
+    before, after = map(_instrument_quality_checks, (source, candidate))
+    changes: list[tuple[re.Match[str], str]] = []
+    for key in before.keys() & after.keys():
+        before_kinds = {m["kind"].casefold() for m in before[key]}
+        after_kinds = {m["kind"].casefold() for m in after[key]}
+        for words in _INSTRUMENT_QUALITY_WORDS:
+            if not before_kinds.issubset(words) or not after_kinds.isdisjoint(words):
+                continue
+            for match in after[key]:
+                kind = match["kind"].casefold()
+                original = words[int(kind in {"accuracy", "precision"})]
+                changes.append((match, original))
+    return sorted(changes, key=lambda change: change[0].start("kind"), reverse=True)
+
+
+_MAINTENANCE_REVIEW_RE = re.compile(
+    r"\bthe supervisor (?:then |subsequently )?(?:reviews|examines|assesses) the (?P<document>request|report) "
+    r"and (?:schedules|plans|arranges(?: for)?) (?:the )?"
+    r"(?:replacement of the (?P<object>[a-z-]+)|(?P<alternative>[a-z-]+) replacement)\b"
+)
+
+
+def _changes_maintenance_review(source: str, candidate: str) -> bool:
+    """Check whether the supervisor reviews a request or a report for the same replacement."""
+
+    def reviews(value: str) -> dict[str, set[str]]:
+        found: dict[str, set[str]] = {}
+        for match in _MAINTENANCE_REVIEW_RE.finditer(_PLACEHOLDER_TOKEN_RE.sub(" ", value).casefold()):
+            part = match["object"] or match["alternative"]
+            found.setdefault(part, set()).add(match["document"])
+        return found
+
+    before, after = map(reviews, (source, candidate))
+    return any(
+        len(before[key]) == len(after[key]) == 1 and before[key] != after[key] for key in before.keys() & after.keys()
+    )
+
+
+_PAGE_SEARCH_RE = re.compile(
+    r"\b(?:locate|find) the (?:torn|fragmented) page or (?:a|the) "
+    r"(?P<requirement>(?:matching|suitable|appropriate)(?: replacement)?|replacement) sheet\b",
+    re.IGNORECASE,
+)
+
+
+def _changes_page_search_requirement(source: str, candidate: str) -> bool:
+    """Preserve the requirement for a matching sheet during a torn-page search."""
+    before, after = (
+        {match.lower().startswith("matching") for match in _PAGE_SEARCH_RE.findall(value)}
+        for value in (source, candidate)
+    )
+    return len(before) == len(after) == 1 and before != after
+
+
+def _quoted_literals(value: str) -> tuple[str, ...]:
+    return tuple(match[1] or match[2] or match[3] for match in _PAIRED_QUOTE_RE.finditer(value))
+
+
+_BULLET_ABBREVIATION_CODE = r"[A-Z][A-Z0-9]{1,9}"
+_BULLET_ABBREVIATION_RE = re.compile(
+    rf"(?m)^[ \t]*[-*+][ \t]+(?P<label>[^()\r\n]+?)[ \t]+"
+    rf"\((?P<code>{_BULLET_ABBREVIATION_CODE})\)[ \t]*(?=\r?$)"
+)
+
+
+def _bullet_abbreviation_bindings(value: str) -> dict[str, set[str]]:
+    bindings: dict[str, set[str]] = {}
+    for match in _BULLET_ABBREVIATION_RE.finditer(value):
+        words = unicodedata.normalize("NFC", match["label"]).split()
+        if 2 <= len(words) <= 8 and all(
+            word.replace("-", "").replace("'", "").replace("\u2019", "").isalpha() for word in words
+        ):
+            bindings.setdefault(match["code"], set()).add(" ".join(words).casefold())
+    return bindings
+
+
+def _changes_referenced_abbreviation(source: str, candidate: str) -> bool:
+    """Keep unambiguous standalone bullet definitions whose codes are used in prose."""
+    before = _bullet_abbreviation_bindings(source)
+    if not before:
+        return False
+    prose = _BULLET_ABBREVIATION_RE.sub(" ", source)
+    references = set(re.findall(rf"\b{_BULLET_ABBREVIATION_CODE}\b", prose))
+    expected = {code: labels for code, labels in before.items() if code in references and len(labels) == 1}
+    if not expected:
+        return False
+    after = _bullet_abbreviation_bindings(candidate)
+    return any(after.get(code) != labels for code, labels in expected.items())
+
+
 def verify_text_rewrite_facts(source_text: str, candidate_text: str) -> bool:
     """Check selected quantity, coverage, name, polarity and relation heuristics.
 
@@ -3941,15 +7675,185 @@ def verify_text_rewrite_facts(source_text: str, candidate_text: str) -> bool:
     This can miss category narrowing, changed participant roles and altered
     quantity-to-entity or season-to-event bindings. A true result is not a fidelity certificate.
     """
+    quotes = _quoted_literals(source_text)
+    if quotes and quotes != _quoted_literals(candidate_text):
+        return False
+    labels = tuple(label["label"] for label in _BOLD_STEP_LABEL_RE.finditer(source_text))
+    if labels and labels != tuple(label["label"] for label in _BOLD_STEP_LABEL_RE.finditer(candidate_text)):
+        return False
+    if _changes_referenced_abbreviation(source_text, candidate_text):
+        return False
     if _explicit_type_coverage_count(source_text) != _explicit_type_coverage_count(candidate_text):
         return False
-    if _changes_actor_apposition(source_text, candidate_text):
+    if _changes_compass_bearing(source_text, candidate_text) or _changes_ventilation_energy_flow(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_gathering_location(source_text, candidate_text) or _changes_explicit_effect_strength(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_weather_planning_factor(source_text, candidate_text):
+        return False
+    if _changes_shutdown_step_scope(source_text, candidate_text):
+        return False
+    if _changes_purchase_remedy(source_text, candidate_text) or _changes_return_seal_discrepancy(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_data_priority(source_text, candidate_text) or _changes_page_search_requirement(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_maintenance_request(source_text, candidate_text) or _changes_approval_timing_factors(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_maintenance_review(source_text, candidate_text) or _changes_literal_scope(source_text, candidate_text):
+        return False
+    if _changed_colocation_reference(source_text, candidate_text):
+        return False
+    if _changed_instrument_quality_checks(source_text, candidate_text):
+        return False
+    if _changes_calibration_option(source_text, candidate_text) or _changes_issue_handling(source_text, candidate_text):
+        return False
+    if _changes_data_quality_criterion(source_text, candidate_text) or _changes_cable_inspection(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_actor_apposition(source_text, candidate_text) or _swaps_explicit_action_roles(
+        source_text, candidate_text
+    ):
         return False
     if _changes_influence_qualification(source_text, candidate_text):
         return False
+    if _changes_recurring_event_qualification(source_text, candidate_text):
+        return False
     if _changes_coordinated_outcome_qualification(source_text, candidate_text):
         return False
-    if _changes_explicit_expected_action(source_text, candidate_text):
+    if _changes_verification_scope(source_text, candidate_text):
+        return False
+    if _changes_planned_contact_options(source_text, candidate_text):
+        return False
+    if _changes_test_setting_levels(source_text, candidate_text):
+        return False
+    if _changes_determined_duration(source_text, candidate_text):
+        return False
+    if _changes_conditional_continuation(source_text, candidate_text):
+        return False
+    if _changes_corrective_condition(source_text, candidate_text):
+        return False
+    if _swaps_timing_and_means(source_text, candidate_text):
+        return False
+    if _changes_fronted_check_timing(source_text, candidate_text):
+        return False
+    if _changes_action_stage(source_text, candidate_text):
+        return False
+    if _changes_transfer_destination(source_text, candidate_text):
+        return False
+    if _changes_instruction_collaboration(source_text, candidate_text):
+        return False
+    if _changes_oversight_scope(source_text, candidate_text):
+        return False
+    if _changes_step_handover_order(source_text, candidate_text):
+        return False
+    if _changes_record_signing(source_text, candidate_text):
+        return False
+    if _changes_expected_report(source_text, candidate_text):
+        return False
+    if _changes_report_timing(source_text, candidate_text):
+        return False
+    if _changes_valve_operation(source_text, candidate_text):
+        return False
+    if _changes_process_evaluation(source_text, candidate_text) or _changes_material_assessment(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_contribution_strength(source_text, candidate_text) or _changes_asserted_outcome(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_incident_causality(source_text, candidate_text) or _changes_evidence_target(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_observation_attribution(source_text, candidate_text) or _changes_item_processing_operation(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_explicit_expected_action(source_text, candidate_text) or _changes_expressed_reaction(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_measurement_completion(source_text, candidate_text):
+        return False
+    if _changes_dimension_action(source_text, candidate_text):
+        return False
+    if _changes_archive_medium(source_text, candidate_text):
+        return False
+    if _changes_repair_venue(source_text, candidate_text):
+        return False
+    if _changes_record_update_alternatives(source_text, candidate_text):
+        return False
+    if _splits_repeated_compound(source_text, candidate_text):
+        return False
+    if _changes_comparison_purpose(source_text, candidate_text):
+        return False
+    if _changes_pairwise_inspection(source_text, candidate_text):
+        return False
+    if _changes_repair_choice(source_text, candidate_text):
+        return False
+    if _changes_retirement_alternative(source_text, candidate_text):
+        return False
+    if _changes_safety_assessment(source_text, candidate_text):
+        return False
+    if _changes_condition_progress(source_text, candidate_text):
+        return False
+    if _changes_physical_condition_evidence(source_text, candidate_text):
+        return False
+    if _changes_physical_change_certainty(source_text, candidate_text):
+        return False
+    if _changes_signing_prerequisite(source_text, candidate_text):
+        return False
+    if _changes_prerequisite_accounting(source_text, candidate_text):
+        return False
+    if _changes_tear_extent(source_text, candidate_text):
+        return False
+    if _changes_temperature_role(source_text, candidate_text):
+        return False
+    if _changes_edge_alignment(source_text, candidate_text):
+        return False
+    if _changes_slot_alignment_check(source_text, candidate_text):
+        return False
+    if _changes_guide_fence_surface_check(source_text, candidate_text):
+        return False
+    if _changes_venue_opening_timing(source_text, candidate_text):
+        return False
+    if _changes_battery_charge_state(source_text, candidate_text):
+        return False
+    if _changes_lifting_origin(source_text, candidate_text) or _changes_before_lift_action(source_text, candidate_text):
+        return False
+    if _changes_piano_lift_route_role(source_text, candidate_text):
+        return False
+    if _swaps_transport_tool_and_cargo(source_text, candidate_text) or _reverses_explicit_replacement(
+        source_text, candidate_text
+    ):
+        return False
+    if _changes_oversize_equipment_harm(source_text, candidate_text):
+        return False
+    if _changes_compatible_part_availability(source_text, candidate_text):
+        return False
+    if _changes_inspection_requirement(source_text, candidate_text):
+        return False
+    if _changes_worker_duty_scope(source_text, candidate_text):
+        return False
+    if _changes_documentation_reporting_scope(source_text, candidate_text):
+        return False
+    if _changes_inspection_target(source_text, candidate_text):
+        return False
+    if _changes_storage_inspection_scope(source_text, candidate_text):
+        return False
+    if _changes_explicit_tide_condition(source_text, candidate_text):
         return False
     source_phases = _extract_event_phases(source_text)
     candidate_phases = _extract_event_phases(candidate_text)
@@ -3957,7 +7861,12 @@ def verify_text_rewrite_facts(source_text: str, candidate_text: str) -> bool:
         if len(source_phases[key]) == len(candidate_phases[key]) == 1 and source_phases[key] != candidate_phases[key]:
             return False
     constraint_source, constraint_candidate = _constraint_texts_for_capability_frames(source_text, candidate_text)
-    if _extract_rewrite_constraints(constraint_source) != _extract_rewrite_constraints(constraint_candidate):
+    source_sentences = [s.strip() for s in re.split(r"[.!?]+", source_text) if s.strip()]
+    candidate_sentences = [s.strip() for s in re.split(r"[.!?]+", candidate_text) if s.strip()]
+    one_sentence = len(source_sentences) == len(candidate_sentences) == 1
+    source_constraints = _extract_rewrite_constraints(constraint_source, aligned_sentence=one_sentence)
+    candidate_constraints = _extract_rewrite_constraints(constraint_candidate, aligned_sentence=one_sentence)
+    if source_constraints != candidate_constraints:
         return False
     source_records = _extract_explicit_record_distribution(source_text)
     candidate_records = _extract_explicit_record_distribution(candidate_text)
@@ -3971,6 +7880,8 @@ def verify_text_rewrite_facts(source_text: str, candidate_text: str) -> bool:
             and source_signals[key] != candidate_signals[key]
         ):
             return False
+    if _changes_named_roster_scope(source_text, candidate_text):
+        return False
     source_stances = _extract_explicit_membership_stances(source_text)
     candidate_stances = _extract_explicit_membership_stances(candidate_text)
     for key in source_stances.keys() & candidate_stances.keys():
@@ -3993,13 +7904,15 @@ def verify_text_rewrite_facts(source_text: str, candidate_text: str) -> bool:
         return False
     if _extract_weekend_timing(source_text) != _extract_weekend_timing(candidate_text):
         return False
-    if _extract_measurements(source_text) != _extract_measurements(candidate_text):
+    if not _preserves_rewrite_measurements(source_text, candidate_text):
         return False
     if _extract_numeric_bounds(source_text) != _extract_numeric_bounds(candidate_text):
         return False
     if not _preserves_explicit_percent_change_roles(source_text, candidate_text):
         return False
     if not _preserves_explicit_seasons(source_text, candidate_text):
+        return False
+    if _changes_approximate_scale(source_text, candidate_text):
         return False
     if not _preserves_rewrite_numerals(source_text, candidate_text):
         return False
@@ -4010,22 +7923,12 @@ def verify_text_rewrite_facts(source_text: str, candidate_text: str) -> bool:
         if re.search(pattern, candidate_prose, re.I) is None:
             return False
 
-    source_entities = _extract_mid_sentence_proper_nouns(source_text)
-    name_pattern = _proper_name_run_pattern(source_entities)
-    if name_pattern is not None:
-        source_prose = _PLACEHOLDER_TOKEN_RE.sub(" ", source_text)
-        candidate_prose = _PLACEHOLDER_TOKEN_RE.sub(" ", candidate_text)
-        for match in re.finditer(name_pattern, source_prose, re.IGNORECASE):
-            parts = re.split(r"[ \t]+", match.group(0))
-            candidate_pattern = r"\b" + r"\s+".join(re.escape(part) for part in parts) + r"\b"
-            if re.search(candidate_pattern, candidate_prose, re.IGNORECASE) is None:
-                return False
+    if next(_missing_contextual_name_patterns(source_text, candidate_text), None) is not None:
+        return False
 
-    source_sentences = [s.strip() for s in re.split(r"[.!?]+", source_text) if s.strip()]
-    candidate_sentences = [s.strip() for s in re.split(r"[.!?]+", candidate_text) if s.strip()]
-    if len(source_sentences) == 1 and len(candidate_sentences) == 1:
+    if one_sentence:
         src_s, cand_s = source_sentences[0], candidate_sentences[0]
-        if not _preserves_rewrite_negation(src_s, cand_s):
+        if not _preserves_rewrite_negation(src_s, cand_s) or _changes_same_day_timing(src_s, cand_s):
             return False
         return not _has_antonym_pole_inversion(_sentence_content_words(src_s), _sentence_content_words(cand_s))
 
@@ -4047,7 +7950,9 @@ def verify_text_rewrite_facts(source_text: str, candidate_text: str) -> bool:
         if best_idx >= 0 and best_sim >= 0.45:
             used_cand.add(best_idx)
             matched_cand = candidate_sentences[best_idx]
-            if not _preserves_rewrite_negation(src_s, matched_cand):
+            if not _preserves_rewrite_negation(src_s, matched_cand) or _changes_same_day_timing(src_s, matched_cand):
+                return False
+            if not _preserves_have_to_obligation(src_s, matched_cand):
                 return False
             if _has_antonym_pole_inversion(src_words, cand_word_sets[best_idx]):
                 return False
@@ -4497,8 +8402,6 @@ def _rewrite_document_spans(
                 rewritten += 1
                 rewritten_characters += len(span.text)
         chunks.append(chunk)
-    if prose and not rewritten:
-        raise RuntimeError("Document rewriter returned unchanged prose; no regeneration was performed.")
     cleaned = "".join(chunks)
     if [(span.kind, span.text) for span in split_protected_text_spans(cleaned) if span.locked] != locked:
         raise RuntimeError("Document rewriter changed the protected text structure.")
@@ -4560,9 +8463,10 @@ def remove_text_invisible(
     replacements for the ordered prose spans after a veto or return None to
     refuse. The assembled correction must differ from the draft and pass the
     same validator. Only one repair is attempted.
-    A ``document_refiner(original, accepted)`` can refine an accepted draft or
-    return None to keep it. The same structural and document checks run on
-    any refinement before output is written.
+    A ``document_refiner(original, accepted)`` can refine an accepted draft,
+    including an entirely unchanged one, or return None to keep it. The same
+    structural and document checks run on any refinement. If no prose has
+    changed after refinement, the operation fails before writing.
     """
     if rewriter_backend not in {"transformers", "mlx"}:
         raise ValueError(f"Unknown text rewriter backend: {rewriter_backend}")
@@ -4591,15 +8495,21 @@ def remove_text_invisible(
             repaired, proposed = _rewrite_document_spans(spans, prose, correction, source, resolved_output)
             if repaired.cleaned_text == result.cleaned_text:
                 raise RuntimeError("Document repairer returned the rejected draft unchanged.")
-            if not _passes_document_validator(text, repaired.cleaned_text, document_validator):
+            if repaired.rewritten_spans and not _passes_document_validator(
+                text, repaired.cleaned_text, document_validator
+            ):
                 raise RuntimeError(_DOCUMENT_VETO)
             result = repaired
-        if result.rewritten_spans and document_refiner is not None:
+        if prose and document_refiner is not None:
             refinement = document_refiner(prose, proposed)
             if refinement is not None:
                 result, _ = _rewrite_document_spans(spans, prose, refinement, source, resolved_output)
-                if not _passes_document_validator(text, result.cleaned_text, document_validator):
+                if result.rewritten_spans and not _passes_document_validator(
+                    text, result.cleaned_text, document_validator
+                ):
                     raise RuntimeError(_DOCUMENT_VETO)
+        if prose and not result.rewritten_spans:
+            raise RuntimeError("Document rewriter returned unchanged prose; no regeneration was performed.")
         _write_output_text(resolved_output, result.cleaned_text)
         return result
 

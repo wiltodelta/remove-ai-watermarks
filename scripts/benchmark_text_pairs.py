@@ -17,6 +17,10 @@ log = logging.getLogger(__name__)
 Side = Literal["marked", "clean"]
 SIDES: tuple[Side, ...] = ("marked", "clean")
 SYMMETRIC_PROTOCOL = "symmetric-v1"
+QUOTE_AWARE_PROTOCOL = "symmetric-v2"
+NORMALIZED_RETENTION_PROTOCOL = "symmetric-v3"
+LABEL_AWARE_PROTOCOL = "symmetric-v4"
+COMPARISON_PROTOCOLS = (SYMMETRIC_PROTOCOL, QUOTE_AWARE_PROTOCOL, NORMALIZED_RETENTION_PROTOCOL, LABEL_AWARE_PROTOCOL)
 
 
 @dataclass(frozen=True)
@@ -27,7 +31,11 @@ class Trial:
     source: str
     outputs: dict[str, str | None]
     retained_prose: dict[str, list[str]]
-    symmetric: bool = False
+    protocol: str | None = None
+
+    @property
+    def symmetric(self) -> bool:
+        return self.protocol is not None
 
 
 def text_digest(text: str) -> str:
@@ -75,25 +83,53 @@ def _nonempty_string(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _shared_retained_prose(source: str, outputs: dict[str, str | None]) -> dict[str, list[str]]:
+def _shared_retained_prose(
+    source: str,
+    outputs: dict[str, str | None],
+    *,
+    ignore_added_quotes: bool = False,
+    normalize_surface: bool = False,
+    ignore_response_labels: bool = False,
+) -> dict[str, list[str]]:
     from remove_ai_watermarks.text import split_protected_text_spans
-    from remove_ai_watermarks.text_api import _exact_sentence_slots
+    from remove_ai_watermarks.text_api import (
+        _DOUBLE_QUOTE_REMOVAL,
+        _candidate_sentence_keys,
+        _exact_sentence_slots,
+        _source_sentence_key,
+    )
 
-    def sentences(value: str) -> list[str]:
+    normalize_surface = normalize_surface or ignore_response_labels
+
+    def prose(value: str) -> list[str]:
+        return [span.text for span in split_protected_text_spans(value) if not span.locked]
+
+    def sentences(spans: list[str]) -> list[str]:
         return [
-            stripped
-            for span in split_protected_text_spans(value)
-            if not span.locked
-            for sentence in _exact_sentence_slots(span.text)[0]
-            if (stripped := sentence.strip())
+            trimmed for span in spans for sentence in _exact_sentence_slots(span)[0] if (trimmed := sentence.strip())
         ]
 
-    original = set(sentences(source))
+    def comparison_key(sentence: str) -> str:
+        return _source_sentence_key(sentence) if normalize_surface else sentence
+
+    original = {sentence: comparison_key(sentence) for sentence in sentences(prose(source))}
     retained = {}
     for arm, candidate in outputs.items():
         if candidate is None or candidate == source:
             continue
-        if shared := sorted(original.intersection(sentences(candidate))):
+        spans = prose(candidate)
+        candidate_sentences = sentences(spans)
+        if normalize_surface:
+            candidate_sentences.extend(
+                sentences([unquoted for span in spans if (unquoted := span.translate(_DOUBLE_QUOTE_REMOVAL)) != span])
+            )
+        elif ignore_added_quotes and (unquoted := candidate.translate(_DOUBLE_QUOTE_REMOVAL)) != candidate:
+            candidate_sentences.extend(sentences(prose(unquoted)))
+        if ignore_response_labels:
+            candidate_keys = {key for sentence in candidate_sentences for key in _candidate_sentence_keys(sentence)}
+        else:
+            candidate_keys = {comparison_key(sentence) for sentence in candidate_sentences}
+        if shared := sorted(sentence for sentence, key in original.items() if key in candidate_keys):
             retained[arm] = shared
     return retained
 
@@ -102,10 +138,10 @@ def _manifest(path: Path, *, minimum_arms: int = 2) -> tuple[list[str], dict[str
     data, digest = _read(path)
     if not isinstance(data, dict):
         raise ValueError("Expected a manifest object.")
-    symmetric = data.get("comparison_protocol") == SYMMETRIC_PROTOCOL
-    if "comparison_protocol" in data and not symmetric:
-        raise ValueError(f"Unsupported comparison protocol. Use {SYMMETRIC_PROTOCOL}.")
-    if symmetric:
+    protocol = data.get("comparison_protocol")
+    if "comparison_protocol" in data and protocol not in COMPARISON_PROTOCOLS:
+        raise ValueError(f"Unsupported comparison protocol. Use one of {', '.join(COMPARISON_PROTOCOLS)}.")
+    if protocol is not None:
         source_path = str(Path(__file__).resolve().parents[1] / "src")
         if source_path not in sys.path:
             sys.path.insert(0, source_path)
@@ -167,9 +203,15 @@ def _manifest(path: Path, *, minimum_arms: int = 2) -> tuple[list[str], dict[str
                     )
                 ):
                     raise ValueError(f"Pair {ident} {side} {arm} requires exact retained prose in both texts.")
-            if symmetric:
-                retained = _shared_retained_prose(source, outputs)
-            trials.append(Trial(ident, detector, side, source, outputs, retained, symmetric))
+            if protocol is not None:
+                retained = _shared_retained_prose(
+                    source,
+                    outputs,
+                    ignore_added_quotes=protocol == QUOTE_AWARE_PROTOCOL,
+                    normalize_surface=protocol == NORMALIZED_RETENTION_PROTOCOL,
+                    ignore_response_labels=protocol == LABEL_AWARE_PROTOCOL,
+                )
+            trials.append(Trial(ident, detector, side, source, outputs, retained, protocol))
     return arms, detectors, trials, digest
 
 
@@ -181,7 +223,7 @@ def _blind_pairs(trials: list[Trial]) -> list[dict[str, str]]:
     pairs = {
         _review_id(trial.source, candidate): {"source": trial.source, "candidate": candidate}
         for trial in trials
-        if trial.side == "marked" or trial.symmetric
+        if trial.side == "marked" or trial.protocol is not None
         for candidate in trial.outputs.values()
         if candidate is not None and candidate != trial.source
     }
@@ -208,11 +250,12 @@ def _check_reviews(run: Path, reviews: Path) -> tuple[dict[str, Any], str, str]:
         raise ValueError("Reviews must label each blind pair exactly once.")
     if any(
         not isinstance(label, dict)
-        or type(label.get("faithful")) is not bool
+        or "faithful" not in label
+        or (label["faithful"] is not None and not isinstance(label["faithful"], bool))
         or not _nonempty_string(label.get("reason"))
         for label in labels.values()
     ):
-        raise ValueError("Each review requires a boolean faithful verdict and a nonempty reason.")
+        raise ValueError("Each review requires a faithful verdict of true, false, or null and a nonempty reason.")
     return labels, review_digest, digest
 
 
@@ -234,7 +277,11 @@ def _review_bundle(run: Path, reviews: Path, second_reviews: Path | None) -> tup
     combined = {}
     for ident, label in labels.items():
         first, second = label["faithful"], second_labels[ident]["faithful"]
-        combined[ident] = {"faithful": first and second, "review_disagreement": first != second}
+        abstained = first is None or second is None
+        combined[ident] = {
+            "faithful": None if abstained else first and second,
+            "review_disagreement": not abstained and first != second,
+        }
     return combined, lock
 
 
@@ -282,34 +329,75 @@ def _observations(path: Path, trials: list[Trial]) -> tuple[dict[tuple[str, str]
 
 
 def _paired(
-    trials: list[Trial], arms: list[str], baseline: str, joint: dict[tuple[str, str], bool]
+    trials: list[Trial],
+    arms: list[str],
+    baseline: str,
+    joint: dict[tuple[str, str], bool | None],
+    *,
+    include_confirmed: bool,
+    net_bounds: bool,
 ) -> list[dict[str, Any]]:
-    by_detector: dict[str, list[str]] = defaultdict(list)
+    by_detector: dict[str, list[Trial]] = defaultdict(list)
     for trial in trials:
         if trial.side == "marked":
-            by_detector[trial.detector].append(trial.pair)
+            by_detector[trial.detector].append(trial)
     result = []
     for detector, pairs in sorted(by_detector.items()):
         for arm in arms:
             if arm == baseline:
                 continue
-            outcomes = [(joint[pair, arm], joint[pair, baseline]) for pair in pairs]
+            paired_status = [(joint[pair.pair, arm], joint[pair.pair, baseline]) for pair in pairs]
+            outcomes = [(bool(candidate), bool(control)) for candidate, control in paired_status]
             wins = outcomes.count((True, False))
             losses = outcomes.count((False, True))
             discordant = wins + losses
             lower_tail = sum(math.comb(discordant, i) for i in range(min(wins, losses) + 1))
-            result.append(
-                {
-                    "detector": detector,
-                    "arm": arm,
-                    "baseline": baseline,
-                    "n": len(pairs),
-                    "wins": wins,
-                    "losses": losses,
-                    "p_value": min(1.0, 2 * lower_tail / 2**discordant),
-                }
-            )
+            row = {
+                "detector": detector,
+                "arm": arm,
+                "baseline": baseline,
+                "n": len(pairs),
+                "wins": wins,
+                "losses": losses,
+                "p_value": min(1.0, 2 * lower_tail / 2**discordant),
+                **(
+                    {
+                        "confirmed_wins": paired_status.count((True, False)),
+                        "confirmed_losses": paired_status.count((False, True)),
+                        "unresolved_pairs": sum(None in pair for pair in paired_status),
+                    }
+                    if include_confirmed
+                    else {}
+                ),
+            }
+            if net_bounds:
+                minimum = maximum = 0
+                for trial, (candidate, control) in zip(pairs, paired_status, strict=True):
+                    # The same exact output shares a blind verdict across arms.
+                    if candidate is control is None and trial.outputs[arm] == trial.outputs[baseline]:
+                        continue
+                    minimum += int(candidate is True) - int(control is not False)
+                    maximum += int(candidate is not False) - int(control is True)
+                row.update(net_wins_min=minimum, net_wins_max=maximum)
+            result.append(row)
     return result
+
+
+def _combined_net_bounds(paired: list[dict[str, Any]], arms: list[str], baseline: str) -> list[dict[str, Any]]:
+    """Sum conservative per-detector bounds across the sampled pairs."""
+    combined = []
+    for arm in arms:
+        if arm == baseline:
+            continue
+        rows = [row for row in paired if row["arm"] == arm]
+        combined.append(
+            {
+                "arm": arm,
+                "baseline": baseline,
+                **{key: sum(row[key] for row in rows) for key in ("n", "net_wins_min", "net_wins_max")},
+            }
+        )
+    return combined
 
 
 def _sealed_reviews(
@@ -329,7 +417,14 @@ def _sealed_reviews(
 
 
 def score(
-    manifest: Path, run: Path, reviews: Path, detections: Path, *, baseline: str, second_reviews: Path | None = None
+    manifest: Path,
+    run: Path,
+    reviews: Path,
+    detections: Path,
+    *,
+    baseline: str,
+    second_reviews: Path | None = None,
+    net_bounds: bool = False,
 ) -> dict[str, Any]:
     """Count all attempts, including unchanged results and evaluator refusals."""
     arms, minimum, trials, manifest_digest = _manifest(manifest)
@@ -347,7 +442,7 @@ def score(
 
     group_fields = ("n", "refused", "unchanged", "returned", "insufficient_positions", "detector_positive", "clear")
     groups: dict[tuple[str, str, str], Counter[str]] = defaultdict(Counter)
-    joint: dict[tuple[str, str], bool] = {}
+    joint: dict[tuple[str, str], bool | None] = {}
     results = []
     for trial in trials:
         for arm, candidate in trial.outputs.items():
@@ -360,6 +455,7 @@ def score(
                 "arm": arm,
                 "source_sha256": text_digest(trial.source),
             }
+            joint_unresolved = False
             if candidate is None:
                 status = "refused"
             elif candidate == trial.source:
@@ -382,27 +478,39 @@ def score(
                     group["partial"] += 1
                     group["partial_unverified"] += partial_unverified
                     result.update(retained_prose=retained, partial_unverified=partial_unverified)
-                if trial.side == "marked" or trial.symmetric:
+                if trial.side == "marked" or trial.protocol is not None:
                     ident = _review_id(trial.source, candidate)
                     faithful = labels[ident]["faithful"]
                     group["reviewed"] += 1
-                    group["faithful"] += faithful
+                    group["faithful"] += faithful is True
+                    group["review_abstentions"] += faithful is None
                     result.update(review_id=ident, faithful=faithful)
                     if second_reviews is not None:
                         disagreement = labels[ident]["review_disagreement"]
                         group["review_disagreements"] += disagreement
                         result["review_disagreement"] = disagreement
                     if trial.side == "marked":
-                        result["joint"] = faithful and clear and not partial_unverified
+                        result["joint"] = faithful is True and clear and not partial_unverified
+                        review_unresolved = faithful is None or result.get("review_disagreement", False)
+                        joint_unresolved = review_unresolved and clear and not partial_unverified
             group[status] += 1
             result["status"] = status
             if trial.side == "marked":
-                joint[trial.pair, arm] = result.setdefault("joint", False)
-                group["joint"] += joint[trial.pair, arm]
+                succeeded = result.setdefault("joint", False)
+                joint[trial.pair, arm] = None if joint_unresolved else succeeded
+                group["joint"] += succeeded
             results.append(result)
-    symmetric = trials[0].symmetric
+    protocol = trials[0].protocol
+    paired = _paired(
+        trials,
+        arms,
+        baseline,
+        joint,
+        include_confirmed=second_reviews is not None or any(row["review_abstentions"] for row in groups.values()),
+        net_bounds=net_bounds,
+    )
     return {
-        **({"comparison_protocol": SYMMETRIC_PROTOCOL} if symmetric else {}),
+        **({"comparison_protocol": protocol} if protocol is not None else {}),
         **({"reviewers": 2} if second_reviews is not None else {}),
         "input_sha256": manifest_digest,
         "packet_sha256": packet_digest,
@@ -417,19 +525,24 @@ def score(
                 **({name: values[name] for name in ("partial", "partial_unverified")} if values["partial"] else {}),
                 **({"faithful": values["faithful"], "joint": values["joint"]} if side == "marked" else {}),
                 **({"review_disagreements": values["review_disagreements"]} if second_reviews is not None else {}),
+                **({"review_abstentions": values["review_abstentions"]} if values["review_abstentions"] else {}),
                 **(
                     {
                         "reviewed": values["reviewed"],
                         "faithful": values["faithful"],
-                        "unfaithful": values["reviewed"] - values["faithful"] - values["review_disagreements"],
+                        "unfaithful": values["reviewed"]
+                        - values["faithful"]
+                        - values["review_disagreements"]
+                        - values["review_abstentions"],
                     }
-                    if symmetric and side == "clean"
+                    if protocol is not None and side == "clean"
                     else {}
                 ),
             }
             for (detector, side, arm), values in sorted(groups.items())
         ],
-        "paired": _paired(trials, arms, baseline, joint),
+        "paired": paired,
+        **({"combined_net_bounds": _combined_net_bounds(paired, arms, baseline)} if net_bounds else {}),
         "results": results,
     }
 
@@ -449,6 +562,7 @@ def main() -> None:
             command.add_argument("--detections", type=Path, required=True)
             command.add_argument("--baseline", required=True)
             command.add_argument("--output", type=Path, required=True)
+            command.add_argument("--net-bounds", action="store_true", help="Report conservative net joint-win bounds.")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     try:
@@ -466,6 +580,7 @@ def main() -> None:
                     args.detections,
                     baseline=args.baseline,
                     second_reviews=args.second_reviews,
+                    net_bounds=args.net_bounds,
                 ),
             )
     except (OSError, ValueError) as error:

@@ -515,7 +515,8 @@ decimal digits, and `U+034F` combining grapheme joiners that block canonical
 mark reordering. The complete Windows AI watermark sequence is removed before
 classifying its neighbors. Recognized binary and StegCloak streams take
 precedence over the contextual rules for `U+200B`, `U+00AD` and `U+2060`.
-File I/O retains LF, CRLF and CR line endings.
+File I/O retains LF, CRLF and CR line endings. `text invisible` also preserves a
+leading UTF-8 byte order mark.
 The cleaner preserves ordinary non-breaking spaces (`U+00A0`), leading em,
 en and ideographic indentation, and ideographic spaces next to East Asian text.
 Single selectors in registered standardized and ideographic variation pairs
@@ -560,13 +561,82 @@ array and checks the assembled document's facts before writing. It uses one
 request and accepts only an HTTP loopback address. Set `--ollama-url` for a
 different loopback port. The server must support structured array output and
 serve the named model. The same options work with `text all --invisible`.
+Set `--ollama-timeout` to a positive number of seconds for each request
+on slower local models or longer documents. The default is 185 seconds.
 `--allow-partial` permits unchanged prose slots from a valid Ollama response.
 A malformed response or failed document fact check aborts before writing.
 
+To use an explicit OpenAI-compatible Chat Completions API endpoint (such as
+OpenRouter) with LLM-backed semantic verification and one targeted repair pass,
+install `remove-ai-watermarks[text-api]` and select `--rewriter-backend api`:
+
+```bash
+remove-ai-watermarks text invisible article.md -o article_clean.md \
+  --rewriter-backend api \
+  --api-url https://openrouter.ai/api/v1 \
+  --api-key-env OPENROUTER_API_KEY \
+  --rewriter-model deepseek/deepseek-v4.1-flash-1017 \
+  --verifier-model qwen/qwen4-max
+```
+
+Both `--api-url` and `--rewriter-model` are required when `--rewriter-backend api`
+is selected. `--api-key-env` names the environment variable holding the bearer
+token (never passed on the command line or logged). `--verifier-model` selects
+the model used for strict JSON-schema factual-fidelity verification (defaulting
+to `--rewriter-model`; pass a different model for cross-model verification).
+`--api-timeout` sets the per-request timeout in seconds (default: 90). The same
+options work with `text all --invisible`. If the verifier rejects the first
+draft, its critique is sent to the rewriter for one targeted repair pass; a
+second rejection aborts before writing.
+
+With Ollama, `--rewrite-spans` sends each unlocked prose span as a single
+slot. The model can split or combine sentences within the span. The
+document fact check and exact protection of locked spans still apply.
+The Ollama adapter preserves leading bold Markdown step labels and their
+spacing when it rewrites the text that follows them.
+Use the flag with `text invisible` or `text all --invisible`. It is
+compatible with `--strict-residual` for the initial request. With both flags,
+the response must keep the sentence count in each source span. The CLI restores
+the source separators and applies strict sentence repair and review.
+Use `--rewrite-spans` alone for drafts that split or combine sentences.
+
 With the Ollama backend, `--strict-residual` enables an optional second
-request for sentences that remain verbatim after the first draft or a
-local restoration. The edits must pass sentence and whole-document fact checks.
-A failed second pass leaves the destination intact. Use this option without
+request for sentences that reuse any unlocked source sentence or fail an
+individual fact check.
+This includes an entirely unchanged draft and errors that the whole-document
+check misses, such as quantities exchanged between sentences. The retry can
+also include sentences containing names recognized only in document context.
+A copy prefixed with a model response label such as `Original:` still triggers
+the retry.
+The edits must pass sentence and whole-document fact checks.
+The CLI can restore supported data-priority and accuracy wording or a matched
+qualifier about availability, safety rules, or an announcement channel in the
+first draft and skip the retry. Matched mounting conditions, monitoring cues,
+direction recommendations, and record-handling claims can also be repaired on
+that path.
+The same repair path preserves explicit tactile checks and distinguishes
+accuracy from precision for matched instrument checks.
+It also preserves matched claims about color variegation, scientific accuracy,
+photographing a specimen under stated lighting conditions, and the stated
+method of adjusting a lens during fitting.
+Matched engineering and safety clauses can retain an explicit focus on
+the practice's significance and on historical accuracy.
+The strict mode can restore an omitted leading bold step label and retain a
+matched example qualifier about using a level.
+Adding only double quotation marks or introducing a terminal ellipsis
+triggers refinement.
+The same literal repairs apply to the second response before considering
+a local recast. A copied or still vetoed sentence can be recast locally
+when it matches a supported tracking assurance, required two-setting test,
+negative conditional, unquoted English contraction, unquoted incident
+description with an explicit frequency, unquoted comparison or lifting phrase with explicit timing,
+unquoted assurance that a battery is charged, or an unquoted description of
+a role in a relationship. Selected unquoted statements about crucial timing
+and a required action, or two benefits with different verbs, can also be recast.
+Other bounded forms cover preparation conditions, unobstructed terrain, and
+help offered to reduce costs. A supported statement about an imminent action
+and a required comparison can move the connective while retaining both clauses.
+An unresolved second pass leaves the destination intact. Use this option without
 `--allow-partial` with either `text invisible` or `text all --invisible`.
 
 ```bash

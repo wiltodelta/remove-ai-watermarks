@@ -644,11 +644,18 @@ unchanged output. Supply detector receipts as a JSON list with one
 per distinct detector and text. Run the reference detector separately with
 the same configuration and threshold for every source and output.
 
-For new comparisons, set `"comparison_protocol": "symmetric-v1"` at the
+For new comparisons, set `"comparison_protocol": "symmetric-v4"` at the
 top level before binding. The benchmark derives retained prose for every arm
-from identical sentence slots in the unlocked prose of the source and candidate.
-It deduplicates slots, ignores their order, and excludes locked code and other
-protected spans. It compares exact slot text after trimming its outer whitespace.
+from matching sentence slots in the unlocked prose of the source and candidate.
+It deduplicates original slots, ignores their order, and excludes locked code
+and other protected spans. It normalizes case and whitespace and removes straight
+and curly double quotation marks for the slot comparison. It also compares
+candidate sentences with an initial model response label, such as `Original:`
+or `Version 2:`, omitted. A matched slot is
+scored using the exact original source fragment. Whole outputs use their exact
+emitted bytes. The existing `symmetric-v1` protocol uses exact trimmed slots.
+The existing `symmetric-v2` also checks slots in the candidate with double
+quotation marks removed. `symmetric-v3` adds case and whitespace normalization.
 Arm-provided `retained_prose` has no effect on scoring in this protocol. Changes
 inside a slot and shorter shared phrases require a separate overlap diagnostic.
 
@@ -669,11 +676,14 @@ uv run python scripts/benchmark_text_pairs.py score \
   --detections detections.json --baseline strict --output results.json
 ```
 
-Give reviewers only `paired-run/blind-pairs.json`. With `symmetric-v1`,
+Give reviewers only `paired-run/blind-pairs.json`. With any symmetric protocol,
 the same packet includes changed clean and marked outputs without their arm,
 side, or detector labels. Unchanged and refused outputs do not need a review.
-Record a boolean
-`faithful` verdict and a nonempty `reason` for each packet ID in
+Populate the manifest with text read from each arm's actual output file.
+The library reattaches source whitespace at prose boundaries, including spaces
+before a blank line. Bind the written bytes to their own detector receipt and
+fidelity review.
+Record a `faithful` verdict of `true`, `false`, or `null` and a nonempty `reason` for each packet ID in
 `reviews.json` and seal it before inspecting detector results. The script
 checks that every marked source tests positive, every clean source tests
 negative, and both meet the declared position minimum. Every attempted source
@@ -681,7 +691,7 @@ stays in the denominator. Only changed marked outputs with enough scored
 positions, a negative detector result, and a faithful review count as joint
 successes. The report also gives detector outcomes for changed clean controls
 and exact paired tests against the declared baseline for each detector.
-In `symmetric-v1` it separately counts the reviewed, faithful, and
+In the symmetric protocols it separately counts the reviewed, faithful, and
 unfaithful changed clean outputs for every arm.
 
 For two independent reviews, give each reviewer the same blind packet and
@@ -691,6 +701,25 @@ and `score`. The lock records both file hashes and an ordered aggregate hash.
 Both reviewers must mark an output faithful before it can earn a joint
 success. The clean `unfaithful` count requires agreement that meaning changed.
 The report counts split verdicts under `review_disagreements` on both sides.
+Use `null` when a reviewer abstains. The report counts each output with at least
+one abstention under `review_abstentions`. Abstentions on changed clean outputs
+leave fidelity unresolved and do not count toward either clean fidelity total.
+For two reviewers or a run with abstentions, each paired row also reports
+`confirmed_wins`, `confirmed_losses`, and `unresolved_pairs`. A split verdict
+or abstention leaves that arm's joint outcome unresolved when the output
+otherwise meets the detector and retained-prose checks. Use the confirmed
+counts to compare verified outcomes.
+The standard wins, losses and exact test continue to use only outputs awarded
+a joint success by both reviewers.
+
+Add `--net-bounds` to `score` to report a conservative range of net joint
+wins over the baseline. The report adds `net_wins_min` and `net_wins_max` for
+each detector and sums them by arm in `combined_net_bounds`. The lower bound
+assigns each unresolved comparison its least favorable outcome. The upper
+bound assigns its most favorable outcome. When both arms return the same
+exact text and share an unresolved verdict, the pair contributes zero to
+both bounds. For a required net gain, compare the threshold with the lower
+bound and check clean-control fidelity separately.
 
 #### Generating matched KGW sources locally
 
@@ -843,6 +872,81 @@ The strict arm is available through `build_text_api_strict_residual_rewriter`
 and the Ollama CLI flag `--strict-residual`. Replaying saved model replies
 through both surfaces checks the actual request sequence, exact file output,
 and untouched destinations on refusal.
+
+#### Freezing detector-blind candidate selection
+
+`scripts/benchmark_text_rank.py` selects from a prepared local sentence bank.
+The input object has a `cases` array. Each case supplies a unique string `id`,
+the exact `source` text, and `options`, an array of string arrays in unprotected
+sentence order. Use a singleton containing the original sentence to hold that
+slot fixed. To give a clean control an identity-only bank, supply the original
+sentence in every slot. Use small prepared banks since the runner evaluates
+all combinations.
+An optional `drafts` array records the aligned sentences of the drafts that
+supplied options. Each draft has one string per unprotected source sentence.
+Drafts supply ranking evidence without adding candidates to the option bank.
+With `--complete-draft-only`, a draft receives priority only if it rewrites
+each slot using an admitted option, preserves the document layout, and
+passes the whole-document check. If no draft qualifies, ranking uses token
+windows without draft preference. The receipt records this policy.
+
+```bash
+uv run --extra text python scripts/benchmark_text_rank.py \
+  --input option-bank.json --tokenizer /path/to/tokenizer.json \
+  --output selection.json
+```
+
+The runner checks each sentence and assembled document with the native fact
+guard, preserving protected spans and byte layout. An exact original sentence
+can be retained in its own slot and counts as retained prose. Changed options
+that match any original sentence after case, double-quote, and whitespace
+normalization are excluded before ranking. The runner prefers fewer retained
+sentences. When drafts are supplied, it next prefers the largest number of
+exact sentence matches to any one draft. It then compares the mean and minimum
+fraction of displaced original token windows of lengths two through five.
+Length distance and the output hash break remaining ties. The receipt binds
+the bank, tokenizer, runner, validation code, and exact selected bytes.
+A `null` selection records an exhausted bank.
+The runner consumes neither scores nor keys. Bind the receipt to the paired
+manifest before judging factual fidelity and measuring the matched detectors.
+For larger banks, `--first-admitted` checks complete documents in rank order
+and stops at the first admissible one. It scores the group with the fewest
+retained slots and most draft matches first. Lower-ranked groups are scored only
+if that group yields no admissible document. It produces the same selected text.
+Its receipt records the number of candidates checked in place of the exhaustive
+eligible count.
+
+To test a second detector-blind ranking policy, pass
+`--retained-run-width N` with the minimum token context width for the experiment.
+After retained-slot count and draft agreement, the runner favors the shortest
+maximum contiguous token run shared with the source. It then favors the
+smallest sum of squared run lengths, using the longest match at each candidate
+token position, followed by matched-width token-window displacement. The
+original multi-width ordering breaks remaining ties. The receipt records the
+width. Run each configuration on the same bank and bind its exact outputs
+before reference scoring. A smaller shared run is a ranking signal.
+
+For a model-based experiment, pass `--context-weight-model /path/to/checkpoint`
+and use its `tokenizer.json` with `--tokenizer`. Use the text extra and a
+local Transformers causal language model with safetensors weights. Both
+context modes bind the effective tokenization rules to the receipt. The
+uniform control can also use a standalone tokenizer file. The model scores
+each source once on CPU after every required sentence slot has at least one
+admitted option. An empty slot yields a refusal with zero model forward passes. For each token after the first, the weight is
+`1 - sum(p ** 2)` over the model's next-token distribution given the
+preceding source tokens. Each matching two- or four-token window contributes
+the weight of its last source token. If a window repeats, the candidate can
+match at most the number of occurrences in the source. The highest source
+weights count first.
+
+Among candidates tied on retained sentences and draft matches, the runner
+prefers less total retained weight. Use `--uniform-contexts` on the same
+bank and tokenizer to give every occurrence unit weight. The existing
+tie-breakers apply in both modes. The receipt records the chosen policy and,
+for a model run, hashes of the checkpoint files and the runtime versions.
+Report the identity of the source generator separately so a reader can tell
+whether it also supplied the ranking weights. Independent detector and
+fidelity checks still determine the outcome.
 
 #### Adding the local ReFlip baseline
 
@@ -1008,6 +1112,10 @@ previous judge measurements do not cover the revised corpus hash.
   plural scales remain literal facts, rather than being guessed as exact values.
   This is not complete Russian morphology, fractional-word, ordinal or
   arithmetic parsing; quantity-to-entity/unit binding remains unverified.
+- Approximate English quantities phrased as `several dozen`, `a few dozen`
+  or `dozens of` preserve the number of dozen-scale mentions. The check still
+  applies when a rewrite changes the words that name the counted items. It
+  does not infer an exact count or bind each quantity to an entity.
 - Selected English integer grammar handles hundreds and descending
   thousand/million/billion scales, whitespace/hyphen compounds and internal
   `and`. Conjunction lists remain separate values; malformed recognized sequences

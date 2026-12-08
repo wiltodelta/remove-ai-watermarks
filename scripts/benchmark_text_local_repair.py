@@ -157,7 +157,7 @@ def generate(manifest: Path, output: Path, *, url: str, model: str) -> None:
     paired._write(
         output / "trials.json",
         {
-            **({"comparison_protocol": paired.SYMMETRIC_PROTOCOL} if trials[0].symmetric else {}),
+            **({"comparison_protocol": trials[0].protocol} if trials[0].protocol is not None else {}),
             "arms": list(ARMS),
             "detectors": detectors,
             "pairs": list(pairs.values()),

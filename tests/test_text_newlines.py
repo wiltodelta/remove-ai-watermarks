@@ -31,3 +31,26 @@ def test_file_operations_preserve_line_endings_and_locked_code(tmp_path, newline
     assert result.cleaned_text == expected
     assert output.read_bytes() == expected.encode()
     assert source.read_bytes() == text.encode()
+
+
+@pytest.mark.parametrize("document", [False, True])
+def test_statistical_rewrite_preserves_utf8_bom(tmp_path, document):
+    source = tmp_path / "source.md"
+    output = tmp_path / "output.md"
+    original = "\ufeff# Heading\r\n\r\nOriginal prose.\r\n"
+    source.write_bytes(original.encode())
+
+    def rewrite(passage):
+        assert passage == "Original prose."
+        return "Rephrased prose."
+
+    if document:
+        result = remove_text_invisible(
+            source, output, document_rewriter=lambda passages: [rewrite(passage) for passage in passages]
+        )
+    else:
+        result = remove_text_invisible(source, output, rewriter=rewrite)
+    expected = original.replace("Original", "Rephrased")
+    assert result.cleaned_text == expected
+    assert output.read_bytes() == expected.encode()
+    assert source.read_bytes() == original.encode()
