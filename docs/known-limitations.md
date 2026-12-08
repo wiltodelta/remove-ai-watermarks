@@ -91,8 +91,8 @@ Known examples:
 - Samsung detection is calibrated for the Italian
   `Contenuti generati dall'AI`, Korean `AI로 생성한 콘텐츠`, Russian
   `Содержимое, сгенерированное ИИ`, English `AI-generated content`, Spanish
-  `Contenido generado por IA`, and French `Contenu généré par l'IA` text
-  variants.
+  `Contenido generado por IA`, French `Contenu généré par l'IA`, and
+  Japanese `AIで生成されたコンテンツ` text variants.
 - The Jimeng top-left pill has a weak visual detector and is intentionally
   subject to additional product and background checks.
 - The compact LiblibAI top-left pill is generic on its own. Automatic removal

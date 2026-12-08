@@ -108,9 +108,11 @@ class DreaminaEngine(FrameMarkEngine):
         boxes = super()._boxes(image, det)
         score, box = find_wordmark(image)
         if box is not None and score >= WORDMARK_GATE:
-            # The bird logo left of the text is about two text heights wide and rises
-            # half a text height above it; the template covers only the text.
+            # The bird logo left of the text is up to 2.4 text heights wide and rises
+            # half a text height above it; the template covers only the text. Only the
+            # logo's own box rises, so text set just above the wordmark is left alone.
             x, y, w, h = box
-            pad, logo, rise = round(h * 0.25), round(h * 2.0), round(h * 0.5)
-            boxes.append((x - pad - logo, y - pad - rise, w + 2 * pad + logo, h + 2 * pad + rise))
+            pad, logo, rise = round(h * 0.25), round(h * 2.4), round(h * 0.5)
+            boxes.append((x - pad, y - pad, w + 2 * pad, h + 2 * pad))
+            boxes.append((x - pad - logo, y - pad - rise, logo + pad, h + 2 * pad + rise))
         return boxes

@@ -16,6 +16,12 @@ carrier scores 0.836 NCC on the continuous white top-hat front-end while 98
 non-Genspark evaluation and gallery images peak at 0.550; ``DETECT_NCC_THRESHOLD``
 is set conservatively at 0.65 because a center-frame locate box sits over varied
 subject content where false fills are destructive.
+
+Some exports instead carry a small copy of the same badge and wordmark in the
+bottom-right corner. A corner-anchored variant matches it at 0.095 of the short side
+with a 2D glyph-detail check: its corpus carrier scores 0.87, while on 3,000 corpus
+controls the two corners that pass the anchor and detail checks reach 0.68, so its
+gate is 0.75.
 """
 
 # pyright: reportUnusedFunction=false
@@ -27,7 +33,8 @@ from typing import TYPE_CHECKING, Any
 import cv2
 
 from remove_ai_watermarks import _text_mark_engine
-from remove_ai_watermarks._text_mark_engine import TextMarkConfig, TextMarkEngine, TextMarkScan
+from remove_ai_watermarks._text_mark_engine import TextMarkConfig, TextMarkScan
+from remove_ai_watermarks._text_mark_variants import CornerAnchoredBoxTextMarkEngine, TextMarkVariantsMixin
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -92,11 +99,47 @@ def _template_match_score(box_mask: NDArray[Any], scale_base: int) -> float:
     return _text_mark_engine.template_match_score(box_mask, scale_base, _CONFIG)
 
 
-class GensparkEngine(TextMarkEngine):
-    """Detect/localize the center-frame Genspark watermark (locate -> mask -> fill)."""
+_CORNER_WIDTH_FRAC = 0.095
+_CORNER_CONFIG = TextMarkConfig(
+    name="Genspark (corner)",
+    asset_name=_CONFIG.asset_name,
+    corner="br",
+    margin_floor=2,
+    width_frac=0.20,
+    height_frac=0.08,
+    margin_x_frac=0.0,
+    margin_bottom_frac=0.0,
+    max_saturation=255,
+    logo_min_luma=0,
+    tophat_delta=4,
+    morph_open_size=3,
+    detect_min_coverage=0.0,
+    detect_ncc_threshold=0.75,
+    provenance_ncc_factor=PROVENANCE_NCC_FACTOR,
+    detect_frontend="tophat",
+    scale_basis="short",
+    ladder=(0.96, 1.0, 1.04),
+    alpha_width_frac=_CORNER_WIDTH_FRAC,
+    alpha_height_frac=(82 / 360) * _CORNER_WIDTH_FRAC,
+    min_gw=16,
+)
+
+
+class _CornerGensparkEngine(CornerAnchoredBoxTextMarkEngine):
+    """Corner badge and wordmark sit on a dark translucent rounded plate; the box
+    footprint grows past the glyphs to cover the plate as well."""
+
+    _BOX_PAD_LEFT_HEIGHT = 0.45
+    _BOX_PAD_RIGHT_HEIGHT = 0.45
+    _BOX_PAD_Y_HEIGHT = 0.30
+
+
+class GensparkEngine(TextMarkVariantsMixin):
+    """Detect/localize the Genspark watermark, center-frame or in the bottom-right corner."""
 
     def __init__(self) -> None:
         super().__init__(_CONFIG)
+        self._variants = (_CornerGensparkEngine(_CORNER_CONFIG),)
 
     def _scan(self, image: NDArray[Any] | None) -> TextMarkScan:
         if image is None or image.size == 0:

@@ -131,10 +131,12 @@ def test_samsung_russian_variant_detects_outlined_mark_on_bright_background_and_
 
 def test_low_confidence_cjk_layouts_require_matching_provenance() -> None:
     doubao = DoubaoEngine()._variants[0].config
-    yuanbao_contrast, yuanbao_gray = (variant.config for variant in YuanbaoEngine()._variants)
+    yuanbao_contrast, yuanbao_gray, yuanbao_line = (variant.config for variant in YuanbaoEngine()._variants)
     assert (doubao.detect_ncc_threshold, doubao.provenance_ncc_factor) == (0.50, 0.25)
     assert (yuanbao_contrast.detect_ncc_threshold, yuanbao_contrast.provenance_ncc_factor) == (0.50, 0.62)
     assert (yuanbao_gray.detect_ncc_threshold, yuanbao_gray.provenance_ncc_factor) == (0.50, 0.50)
+    # The bare one-line ``AI生成`` never fires on pixels alone.
+    assert (yuanbao_line.detect_ncc_threshold, yuanbao_line.provenance_ncc_factor) == (1.0, 0.55)
 
 
 def test_doubao_provenance_does_not_confirm_a_colored_template_shape(

@@ -4,7 +4,8 @@ Samsung's on-device Generative AI photo edits burn a visible localized wordmark
 into the bottom-LEFT corner (calibrated here for Italian ``✦ Contenuti generati
 dall'AI``, Korean ``✦ AI로 생성한 콘텐츠``, Russian ``✦ Содержимое,
 сгенерированное ИИ``, English ``✦ AI-generated content``, Spanish ``✦ Contenido
-generado por IA``, and French ``✦ Contenu généré par l'IA``; other locales are
+generado por IA``, French ``✦ Contenu généré par l'IA``, and Japanese
+``✦ AIで生成されたコンテンツ``; other locales are
 not yet detected, though the fill mask itself is locale-agnostic).
 It is a faint, near-white semi-transparent overlay, the same overlay class as the
 Doubao/Jimeng marks but bottom-left.
@@ -269,6 +270,23 @@ _LATIN_SHORT_CONFIG = replace(
 )
 
 
+# Shared shape of the short-side top-hat passes (see SamsungEngine). They reuse the
+# Korean variant's box footprint, whose left pad covers the sparkle icon.
+_TOPHAT_SHORT: dict[str, Any] = {
+    "width_frac": 0.50,
+    "height_frac": 0.08,
+    "ladder": (0.92, 0.96, 1.0, 1.04, 1.08),
+    "max_saturation": 255,
+    "detect_frontend": "tophat",
+    "provenance_ncc_factor": 1.0,
+}
+# Japanese ``AIで生成されたコンテンツ``, font-rendered (Hiragino Kaku Gothic W4) because
+# no flat capture exists. Its one corpus carrier scores 0.58 at 0.30 of the short side
+# and 3,000 corpus controls stay at or below 0.38.
+_JA_WIDTH_FRAC = 0.30
+_JA_GATE = 0.48
+
+
 class SamsungEngine(TextMarkVariantsMixin):
     """Detect/localize the visible Samsung Galaxy AI text mark (locate -> mask; mask feeds the fill)."""
 
@@ -338,6 +356,46 @@ class SamsungEngine(TextMarkVariantsMixin):
                     alpha_height_frac=0.2687 * 55 / 593,
                     detect_ncc_threshold=0.38,
                     provenance_ncc_factor=1.0,
+                )
+            ),
+            # Short-side top-hat passes. On a wide 4788x2502 night street the Russian
+            # label scales with the short side, which the width-sized variant above
+            # cannot reach (0.23); here it scores 0.81. The English label on dark paving
+            # scores 0.56 here against 0.34 above. On 3,000 corpus controls the
+            # strongest non-label corner reached 0.454 (Russian) and 0.457 (English,
+            # a court line), so the gates sit at 0.55 and 0.52, and metadata does not
+            # relax them.
+            _KoreanSamsungEngine(
+                replace(
+                    _LATIN_SHORT_CONFIG,
+                    name="Samsung Galaxy AI (ru, short-side top-hat)",
+                    asset_name="samsung_ru_alpha.png",
+                    alpha_width_frac=0.412,
+                    alpha_height_frac=0.024,
+                    **_TOPHAT_SHORT,
+                    detect_ncc_threshold=0.55,
+                )
+            ),
+            _KoreanSamsungEngine(
+                replace(
+                    _LATIN_SHORT_CONFIG,
+                    name="Samsung Galaxy AI (en, short-side top-hat)",
+                    asset_name="samsung_en_alpha.png",
+                    alpha_width_frac=0.2345,
+                    alpha_height_frac=0.2345 * 58 / 598,
+                    **_TOPHAT_SHORT,
+                    detect_ncc_threshold=0.52,
+                )
+            ),
+            _KoreanSamsungEngine(
+                replace(
+                    _LATIN_SHORT_CONFIG,
+                    name="Samsung Galaxy AI (ja, short-side top-hat)",
+                    asset_name="samsung_ja_alpha.png",
+                    alpha_width_frac=_JA_WIDTH_FRAC,
+                    alpha_height_frac=_JA_WIDTH_FRAC * 34 / 342,
+                    **_TOPHAT_SHORT,
+                    detect_ncc_threshold=_JA_GATE,
                 )
             ),
         )

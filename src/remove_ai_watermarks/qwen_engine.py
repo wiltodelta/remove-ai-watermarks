@@ -57,7 +57,8 @@ import cv2
 import numpy as np
 
 from remove_ai_watermarks import _text_mark_engine, image_io
-from remove_ai_watermarks._text_mark_engine import TextMarkConfig, TextMarkDetection, TextMarkEngine
+from remove_ai_watermarks._text_mark_engine import TextMarkConfig, TextMarkDetection
+from remove_ai_watermarks._text_mark_variants import BoxTextMarkEngine, TextMarkVariantsMixin
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -158,15 +159,46 @@ def _glyph_silhouette() -> NDArray[Any] | None:
     return _text_mark_engine.glyph_silhouette(_CONFIG.asset_name)
 
 
+# The Qwen app's longer ``千问AI平台生成`` label, font-rendered (Hiragino Sans GB W6),
+# seen dark-on-light at 0.40 of the short side, so it needs the polarity-independent
+# front-end. Its corpus carrier scores 0.68; 3,000 corpus controls stay at or below 0.33.
+_PLATFORM_ASSET = "qwen_platform_alpha.png"
+_PLATFORM_WIDTH_FRAC = 0.40
+_PLATFORM_CONFIG = TextMarkConfig(
+    name="Qwen (平台 label)",
+    asset_name=_PLATFORM_ASSET,
+    corner="br",
+    margin_floor=2,
+    width_frac=0.46,
+    height_frac=0.10,
+    margin_x_frac=0.0,
+    margin_bottom_frac=0.0,
+    max_saturation=255,
+    logo_min_luma=0,
+    tophat_delta=4,
+    morph_open_size=3,
+    detect_min_coverage=0.0,
+    detect_ncc_threshold=0.50,
+    detect_frontend="contrast",
+    scale_basis="short",
+    ladder=(0.96, 1.0, 1.04),
+    alpha_width_frac=_PLATFORM_WIDTH_FRAC,
+    alpha_height_frac=_PLATFORM_WIDTH_FRAC * 55 / 344,
+    min_gw=8,
+    provenance_ncc_factor=1.0,
+)
+
+
 class QwenSymbolDetection(TextMarkDetection):
     """Explicit marker for the symbol variant's distinct footprint policy."""
 
 
-class QwenEngine(TextMarkEngine):
+class QwenEngine(TextMarkVariantsMixin):
     """Detect and localize Qwen text and symbol visible marks."""
 
     def __init__(self) -> None:
         super().__init__(_CONFIG)
+        self._variants = (BoxTextMarkEngine(_PLATFORM_CONFIG),)
         template = _text_mark_engine.load_alpha_template(_SYMBOL_ASSET)
         if template is None:
             raise RuntimeError(f"failed to decode embedded asset: {_SYMBOL_ASSET}")

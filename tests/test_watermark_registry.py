@@ -40,6 +40,7 @@ class TestCatalog:
             "meta_ai",
             "dreamina",
             "tiktok_ai",
+            "vivo_ai",
             "jimeng_pill",
         ]
 
@@ -150,6 +151,7 @@ class TestScan:
             "meta_ai",
             "dreamina",
             "tiktok_ai",
+            "vivo_ai",
             "jimeng_pill",
         }
 
@@ -748,10 +750,19 @@ class TestMarkKnowledgeIsOnTheRow:
     def test_platform_token_marks_are_the_c2pa_attributed_ones(self):
         # Gemini (Google C2PA), Kling (Kuaishou C2PA), Microsoft (issuer "Microsoft") and
         # Dola (ByteDance Dola C2PA) are the marks whose vendor a C2PA platform string can
-        # confirm; every other mark reaches its provenance through TC260 codes or product
+        # confirm, plus vivo, whose platform also comes from its C2PA vendor row; every
+        # other mark reaches its provenance through TC260 codes or product
         # signals instead.
         by_token = {m.key for m in reg.known_marks() if m.provenance_platform_tokens}
-        assert by_token == {"gemini", "kling", "microsoft", "dola", "dreamina", "tiktok_ai"}
+        assert by_token == {
+            "gemini",
+            "kling",
+            "microsoft",
+            "dola",
+            "dreamina",
+            "tiktok_ai",
+            "vivo_ai",
+        }
 
     def test_dola_c2pa_relaxes_only_the_dola_gate(self):
         # Two Dola exports with Dola C2PA carry the wordmark at NCC 0.494 on a bright
@@ -895,4 +906,6 @@ class TestFrameMarkEngines:
         det = eng._verdict(eng._scan(np.zeros((8, 8, 3), np.uint8)), provenance=False)
         det = type(det)(detected=True, confidence=0.6, region=(10, 10, 40, 30))
         boxes = eng._boxes(np.zeros((600, 900, 3), np.uint8), det)
-        assert boxes[1] == (600 - 10 - 80, 500 - 10 - 20, 200 + 20 + 80, 40 + 20 + 20)
+        # The wordmark's own box, and the logo's box left of it that alone rises.
+        assert boxes[1] == (600 - 10, 500 - 10, 200 + 20, 40 + 20)
+        assert boxes[2] == (600 - 10 - 96, 500 - 10 - 20, 96 + 10, 40 + 20 + 20)

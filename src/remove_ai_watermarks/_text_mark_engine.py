@@ -200,6 +200,10 @@ class TextMarkDetection:
     # level its own re-detect would have used -- see TextMarkEngine._strict_detection.
     provenance: bool = False
     template_asset: str | None = None
+    # The producing config's ``name``. Two variants of one mark may share an asset but
+    # locate different boxes, and ``match_box`` is relative to the producer's box, so
+    # the mask must come from that same variant (``TextMarkVariantsMixin.variant_engine``).
+    template_name: str | None = None
 
 
 def best_detection(*detections: TextMarkDetection) -> TextMarkDetection:
@@ -224,6 +228,9 @@ class TextMarkScan:
     score: float | None = None
     match_box: tuple[int, int, int, int] | None = None
     match_patch: NDArray[Any] | None = None
+    # Name of the pass that produced this scan when an engine ran an internal alternate
+    # pass under its own config (copied to ``TextMarkDetection.template_name``).
+    producer: str | None = None
 
 
 # Alpha / silhouette templates, cached per asset name. This shared cache lets every
@@ -759,7 +766,9 @@ class TextMarkEngine:
     def _verdict(self, scan: TextMarkScan, *, provenance: bool) -> TextMarkDetection:
         """Apply the trust-level-dependent tail to a scan, as a fresh result object."""
         c = self.config
-        det = TextMarkDetection(provenance=provenance, template_asset=c.asset_name)
+        det = TextMarkDetection(
+            provenance=provenance, template_asset=c.asset_name, template_name=scan.producer or c.name
+        )
         if scan.loc is None or scan.box is None:
             return det
         det.region = scan.loc.bbox

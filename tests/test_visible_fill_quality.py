@@ -41,6 +41,7 @@ _ALTERNATE_SIZE = {
     "jianying": (960, 1280),
     "jimeng_pill": (960, 1280),
     "meta_ai": (960, 1280),
+    "vivo_ai": (960, 1280),
     "dreamina": (1280, 960),
     "tiktok_ai": (960, 1280),
 }

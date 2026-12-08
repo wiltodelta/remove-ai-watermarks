@@ -41,5 +41,11 @@ _CONFIG = TextMarkConfig(
 class MetaAiEngine(BoxTextMarkEngine):
     """Detect and localize the Meta AI image wordmark."""
 
+    # The real ring's outer dots reach past the drawn template's box, so the box grows
+    # by these fractions of the matched height (a dot was left behind at zero pad).
+    _BOX_PAD_LEFT_HEIGHT = 0.30
+    _BOX_PAD_RIGHT_HEIGHT = 0.15
+    _BOX_PAD_Y_HEIGHT = 0.25
+
     def __init__(self) -> None:
         super().__init__(_CONFIG)
