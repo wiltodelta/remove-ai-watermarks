@@ -1381,7 +1381,8 @@ def _identify_from_evidence(
     generator_platform = claim_generator_platform(generator)
     ai_tool_platform = claim_generator_platform(ai_tool) if ai_tool else None
     generator_vendor_platform = c2pa_vendor_platform(generator) if generator else None
-    issuer_platform = _attribute_platform(issuers, is_ai=c2pa_is_ai)
+    ai_issuer = info.get("ai_issuer")
+    issuer_platform = _attribute_platform([ai_issuer] if ai_issuer else issuers, is_ai=c2pa_is_ai)
     # Platform: a distinctive device/camera token in the manifest wins (it is the
     # signer/producer), then an exact product generator, then an editing-app or
     # AI-device signer (Samsung Galaxy, ASUS Gallery), with the issuer byte-scan

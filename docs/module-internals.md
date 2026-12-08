@@ -1320,7 +1320,15 @@ chain can still carry the Google or OpenAI signature. Their name in a claim
 generator therefore does not name the platform. They are listed last among the
 named platforms, so the issuer fallback keeps a model vendor in the chain,
 together with the SynthID evidence that vendor carries. The service is named only
-when no model vendor signed the file.
+when no model vendor signed the file. ScaleUp's Nova app is registered the same
+way, because its claim generator "Nova" would also name Amazon Nova.
+
+The issuer fallback reads only the signers of manifests that declare the AI step
+themselves, through a trained-model digital source type, an AI disclosure, or an
+identity-AI signer. `_structured_manifest_fields` records them as `ai_issuer` when
+they are a strict subset of the chain's signers. Without it, a Magnific Seedream
+edit of an Adobe Lightroom Classic export read as Adobe Firefly, because Adobe
+precedes Magnific in the registry and its Lightroom manifest declares no AI.
 
 ### Metadata scanning and stripping
 
