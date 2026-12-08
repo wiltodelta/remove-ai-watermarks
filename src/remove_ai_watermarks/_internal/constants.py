@@ -163,6 +163,8 @@ class C2paAiVendor:
     synthid_requires_watermark_action: bool = False
     signer_platform: str | None = None
     raw_signer_platforms: tuple[tuple[bytes, str], ...] = ()
+    # False for a re-signing service: its claim-generator name never names the platform.
+    generator_names_platform: bool = True
 
 
 def _vendor(
@@ -176,6 +178,7 @@ def _vendor(
     synthid_requires_watermark_action: bool = False,
     signer_platform: str | None = None,
     raw_signer_platforms: tuple[tuple[bytes, str], ...] = (),
+    generator_names_platform: bool = True,
 ) -> C2paAiVendor:
     token = issuer.encode() if isinstance(issuer, str) else issuer
     return C2paAiVendor(
@@ -188,6 +191,7 @@ def _vendor(
         synthid_requires_watermark_action=synthid_requires_watermark_action,
         signer_platform=signer_platform,
         raw_signer_platforms=raw_signer_platforms,
+        generator_names_platform=generator_names_platform,
     )
 
 
@@ -337,6 +341,14 @@ C2PA_AI_VENDORS: tuple[C2paAiVendor, ...] = (
     _vendor(b"Pixelcut", "Pixelcut", "Pixelcut", "Pixelcut"),
     _vendor(b"Meta Platforms", "Meta Platforms", "Meta AI", "Meta Platforms"),
     _vendor(b"Meta Media Foundation", "Meta Media Foundation", "Meta AI", "Meta Media Foundation"),
+    # Services that re-sign other vendors' model output (signer organizations as
+    # spelled; Lumo's certificate reads "Lumo Image Service"). Each declares its AI
+    # step through the digital source type, so the identity asserts nothing. Kept
+    # last among the named platforms; docs/module-internals.md explains why.
+    _vendor(b"Picsart", "Picsart", "Picsart", "Picsart", generator_names_platform=False),
+    _vendor(b"Magnific", "Magnific", "Magnific", "Magnific", generator_names_platform=False),
+    _vendor(b"Perfect Corp", "Perfect Corp.", "Perfect Corp.", "Perfect Corp.", generator_names_platform=False),
+    _vendor(b"Lumo", "Lumo", "Lumo", "Lumo", generator_names_platform=False),
     _vendor(b"Truepic", "Truepic", None, None),
 )
 

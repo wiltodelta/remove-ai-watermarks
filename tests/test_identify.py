@@ -2741,6 +2741,67 @@ class TestSignalDiscovery20261027Gaps:
             (
                 {
                     "has_c2pa": True,
+                    "issuer": "Picsart",
+                    "claim_generator": "Picsart",
+                    "source_type": "compositeWithTrainedAlgorithmicMedia (AI-enhanced)",
+                    "ai_source_kind": "enhanced",
+                },
+                "Picsart",
+            ),
+            (
+                {
+                    "has_c2pa": True,
+                    "issuer": "Magnific",
+                    "claim_generator": "Magnific AI Suite",
+                    "source_type": "compositeWithTrainedAlgorithmicMedia (AI-enhanced)",
+                    "ai_source_kind": "enhanced",
+                },
+                "Magnific",
+            ),
+            (
+                {
+                    "has_c2pa": True,
+                    "issuer": "Perfect Corp.",
+                    "claim_generator": "Perfect Corp.",
+                    "source_type": "trainedAlgorithmicMedia (AI-generated)",
+                    "ai_source_kind": "generated",
+                },
+                "Perfect Corp.",
+            ),
+            (
+                {
+                    "has_c2pa": True,
+                    "issuer": "Lumo",
+                    "claim_generator": "Lumo",
+                    "source_type": "compositeWithTrainedAlgorithmicMedia (AI-enhanced)",
+                    "ai_source_kind": "enhanced",
+                },
+                "Lumo",
+            ),
+            (
+                {
+                    "has_c2pa": True,
+                    "issuer": "Magnific, Google LLC",
+                    "claim_generator": "Magnific AI Suite",
+                    "ai_tool": "Imagen",
+                    "source_type": "trainedAlgorithmicMedia (AI-generated)",
+                    "ai_source_kind": "generated",
+                },
+                "Google (Gemini / Imagen)",
+            ),
+            (
+                {
+                    "has_c2pa": True,
+                    "issuer": "Magnific, OpenAI",
+                    "claim_generator": "Magnific AI Suite",
+                    "source_type": "compositeWithTrainedAlgorithmicMedia (AI-enhanced)",
+                    "ai_source_kind": "enhanced",
+                },
+                "OpenAI (ChatGPT / GPT Image / DALL·E / Sora)",
+            ),
+            (
+                {
+                    "has_c2pa": True,
                     "issuer": "TikTok",
                     "claim_generator": "c2patool",
                     "ai_tool": "TikTok Ad Creative Toolbox",

@@ -1313,6 +1313,15 @@ issuer org reads as unknown-signer C2PA with no platform; that is how Ideogram w
 surfaced (4 private-corpus files signed "Ideogram, Inc", 2026-08-08) before its
 vendor row was added on 2026-08-27.
 
+Services that re-sign other vendors' model output (Picsart, Magnific, Perfect
+Corp., Lumo) are registered with `generator_names_platform=False`. Magnific, for
+example, signs edits made with Imagen, GPT Image or Seedream, and its manifest
+chain can still carry the Google or OpenAI signature. Their name in a claim
+generator therefore does not name the platform. They are listed last among the
+named platforms, so the issuer fallback keeps a model vendor in the chain,
+together with the SynthID evidence that vendor carries. The service is named only
+when no model vendor signed the file.
+
 ### Metadata scanning and stripping
 
 [`metadata.py`](../src/remove_ai_watermarks/metadata.py) contains the shared
