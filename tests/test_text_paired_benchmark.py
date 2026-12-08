@@ -723,6 +723,7 @@ def test_context_overlap_caps_duplicates_and_includes_four_token_contexts():
 
 @pytest.mark.parametrize("first_admitted", [False, True])
 def test_context_model_skips_documents_with_an_empty_required_slot(tmp_path, monkeypatch, first_admitted):
+    pytest.importorskip("tokenizers")
     from tokenizers import Tokenizer
     from tokenizers.models import WordLevel
 
