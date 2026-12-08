@@ -10,6 +10,7 @@ import re
 import struct
 from collections import deque
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -534,6 +535,30 @@ def _apply_ai_disclosures(disclosures: list[dict[object, object]], info: dict[st
     return _disclosure_kind(oversight)
 
 
+def _ai_declaring_issuers(
+    spans: list[tuple[int, int, int]],
+    issuers: list[str],
+    source_types: list[str],
+    ai_disclosures: list[dict[object, object]],
+) -> list[str]:
+    """Return the issuers of manifests that declare an AI step themselves.
+
+    A manifest declares one through a trained-model digital source type, an AI
+    disclosure, or an identity-AI signer (a pure generator brand)."""
+    bounds = [*spans, (len(issuers), len(source_types), len(ai_disclosures))]
+    declaring: list[str] = []
+    for (i0, s0, d0), (i1, s1, d1) in pairwise(bounds):
+        own = issuers[i0:i1]
+        declares = (
+            any("trainedalgorithmicmedia" in value.casefold() for value in source_types[s0:s1])
+            or d1 > d0
+            or not C2PA_IDENTITY_AI_ORGS.isdisjoint(own)
+        )
+        if declares:
+            declaring.extend(own)
+    return list(dict.fromkeys(declaring))
+
+
 def _structured_manifest_fields(store: dict[str, Any]) -> dict[str, Any]:
     """Extract provenance only from the active manifest and its ingredient graph."""
     chain = _manifest_chain(store)
@@ -564,7 +589,12 @@ def _structured_manifest_fields(store: dict[str, Any]) -> dict[str, Any]:
         if asserts_ai and matches:
             claim_generator_asserts_ai = True
 
+    # Where each manifest's issuers, source types and AI disclosures start in the
+    # flat lists below, so the AI step can be traced to the manifest that declared it.
+    spans: list[tuple[int, int, int]] = []
+
     for manifest in chain:
+        spans.append((len(issuers), len(source_types), len(ai_disclosures)))
         signature_value = manifest.get("signature_info")
         if isinstance(signature_value, dict):
             signature = cast("dict[object, object]", signature_value)
@@ -666,7 +696,12 @@ def _structured_manifest_fields(store: dict[str, Any]) -> dict[str, Any]:
                     if isinstance(name, str):
                         add_tool_matches(name)
 
+    ai_issuers = _ai_declaring_issuers(spans, issuers, source_types, ai_disclosures)
     issuers = list(dict.fromkeys(issuers))
+    if ai_issuers and set(ai_issuers) != set(issuers):
+        # Names the platform from the manifests that declared the AI step, so an
+        # Adobe Lightroom photo edit in the chain does not read as Adobe Firefly.
+        info["ai_issuer"] = ", ".join(ai_issuers)
     tools = list(dict.fromkeys(tools))
     actions = list(dict.fromkeys(actions))
     if issuers:

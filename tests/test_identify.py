@@ -2781,6 +2781,29 @@ class TestSignalDiscovery20261027Gaps:
             (
                 {
                     "has_c2pa": True,
+                    "issuer": "ScaleUp",
+                    "claim_generator": "Nova",
+                    "source_type": "trainedAlgorithmicMedia (AI-generated)",
+                    "ai_source_kind": "generated",
+                },
+                "Nova (ScaleUp)",
+            ),
+            (
+                # A Lightroom photo edit under a Magnific Seedream edit: only
+                # Magnific's manifest declares the AI step.
+                {
+                    "has_c2pa": True,
+                    "issuer": "Magnific, Adobe",
+                    "ai_issuer": "Magnific",
+                    "claim_generator": "Magnific AI Suite",
+                    "source_type": "compositeWithTrainedAlgorithmicMedia (AI-enhanced)",
+                    "ai_source_kind": "enhanced",
+                },
+                "Magnific",
+            ),
+            (
+                {
+                    "has_c2pa": True,
                     "issuer": "Magnific, Google LLC",
                     "claim_generator": "Magnific AI Suite",
                     "ai_tool": "Imagen",

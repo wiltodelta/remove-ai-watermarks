@@ -349,6 +349,10 @@ C2PA_AI_VENDORS: tuple[C2paAiVendor, ...] = (
     _vendor(b"Magnific", "Magnific", "Magnific", "Magnific", generator_names_platform=False),
     _vendor(b"Perfect Corp", "Perfect Corp.", "Perfect Corp.", "Perfect Corp.", generator_names_platform=False),
     _vendor(b"Lumo", "Lumo", "Lumo", "Lumo", generator_names_platform=False),
+    # ScaleUp's Nova app (ScaleUp Yazilim Hizmetleri certificate), an app over an
+    # unnamed model. Its claim generator "Nova" would also name Amazon Nova, so only
+    # the signer names the platform.
+    _vendor(b"ScaleUp", "ScaleUp", "Nova (ScaleUp)", "ScaleUp", generator_names_platform=False),
     _vendor(b"Truepic", "Truepic", None, None),
 )
 
