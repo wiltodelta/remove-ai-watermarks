@@ -114,6 +114,10 @@ Known examples:
   metadata does not lower the gate either, so a faint or moved sparkle under
   the strict gate (0.5) stays in the image; on the 2026-12-08 corpus replay that
   gate band held a real sparkle in 1 of 11 Google-metadata images.
+- The Dola detector's glyph-detail check rejects most bold Latin text in the
+  bottom-right corner, but text whose strokes resemble `Dola AI` closely enough
+  still passes it. On the 2026-12-09 corpus replay one such caption remained
+  among 151 Dola detections.
 
 Use `erase --region` when you can see and select an unsupported or missed mark.
 

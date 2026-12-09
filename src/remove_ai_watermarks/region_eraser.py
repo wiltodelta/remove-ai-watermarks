@@ -294,6 +294,31 @@ def backend_prefers_batching(backend: Backend) -> bool:
     return False
 
 
+def _squared_box(box: tuple[int, int, int, int], h: int, w: int) -> tuple[int, int, int, int]:
+    """Grow ``box``'s short side toward a square, shifting it inward at the image edge.
+
+    LaMa resizes its crop to a fixed square, so a wide strip around a one-line text
+    mark was squashed several-fold on one axis before inference. On synthetic stamps
+    of the text marks a square crop raised the fill's PSNR by 1-6 dB."""
+    x0, y0, x1, y1 = box
+    side = min(max(x1 - x0, y1 - y0), h, w)
+
+    def grow(a0: int, a1: int, limit: int) -> tuple[int, int]:
+        need = side - (a1 - a0)
+        if need <= 0:
+            return a0, a1
+        a0, a1 = a0 - need // 2, a1 + need - need // 2
+        if a0 < 0:
+            a0, a1 = 0, a1 - a0
+        if a1 > limit:
+            a0, a1 = a0 - (a1 - limit), limit
+        return a0, a1
+
+    x0, x1 = grow(x0, x1, w)
+    y0, y1 = grow(y0, y1, h)
+    return x0, y0, x1, y1
+
+
 def _prepare_lama_crop(
     image_bgr: NDArray[Any],
     mask: NDArray[Any],
@@ -304,6 +329,7 @@ def _prepare_lama_crop(
     box = _padded_crop_box(mask, h, w, pad_frac=0.4, pad_min=16)
     if box is None:
         return None
+    box = _squared_box(box, h, w)
     cx0, cy0, cx1, cy1 = box
     crop = image_bgr[cy0:cy1, cx0:cx1]
     crop_mask = mask[cy0:cy1, cx0:cx1]
@@ -412,9 +438,14 @@ def _prepare_migan_crop(
     crop_bgr = to_bgr(image_bgr[cy0:cy1, cx0:cx1])
     scale = _full_scale(image_bgr)
     work_bgr = crop_bgr if image_bgr.dtype == np.uint8 else cv2.convertScaleAbs(crop_bgr, alpha=255.0 / scale)
+    hole = (crop_mask > 127).astype(np.uint8) * 255
+    # MI-GAN still sees the pixels under the hole and copies them: a bright label it was
+    # asked to erase came back as a white streak. A classical pre-fill hands it the
+    # surrounding colours instead; on synthetic stamps of every mark it was neutral.
+    work_bgr = cv2.inpaint(work_bgr, hole, 6, cv2.INPAINT_TELEA)
     rgb = cv2.cvtColor(work_bgr, cv2.COLOR_BGR2RGB)
     # Invert to MI-GAN polarity: 255 where KNOWN (keep), 0 where hole (erase)
-    known = ((crop_mask <= 127).astype(np.uint8) * 255)[None]
+    known = (255 - hole)[None]
     return box, scale, np.transpose(rgb, (2, 0, 1)), known
 
 

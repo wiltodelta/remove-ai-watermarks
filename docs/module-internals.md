@@ -2455,6 +2455,13 @@ be represented by the shared base:
 - [`meta_ai_engine.py`](../src/remove_ai_watermarks/meta_ai_engine.py)
 - [`vivo_ai_engine.py`](../src/remove_ai_watermarks/vivo_ai_engine.py)
 
+`TextMarkConfig.min_glyph_detail_ncc` is an optional second check, applied once
+the NCC gate accepts. It compares the winning match's 2D strokes with the glyph
+silhouette through `glyph_detail_ncc`, at either trust level. Ordinary text and
+stripes can match a wordmark's coarse envelope (word lengths, line height) and
+still fail it. Dola sets it to 0.47 and Samsung to 0.15. Samsung's stroke-gradient
+pass does not match the silhouette, so it is exempt.
+
 [`_frame_mark_engine.py`](../src/remove_ai_watermarks/_frame_mark_engine.py)
 adapts a video per-frame detector to the same interface for a still image: it
 gates the single-frame score with a stricter cut than the video weak floor and
@@ -2974,6 +2981,14 @@ or OpenCV instead of relying on `auto`.
 MI-GAN and LaMa crop around the mask before model inference and paste back only
 masked pixels; `erase_cv2` likewise crops to `_padded_crop_box` (`pad_min=max(16, radius * 3)`) whenever the padded box covers less than 75% of the frame so corner-logo Telea inpainting on 1080p/4K frames runs in sub-millisecond ROI time. Their model sessions are loaded lazily. MI-GAN uses the inverse
 mask polarity expected by its ONNX model.
+
+LaMa resizes its crop to a fixed square, so `_squared_box` first grows the crop's
+short side toward a square, shifting it inward at an image edge. Before that, the
+wide strip around a one-line text mark was squashed on one axis; on synthetic
+stamps of nine text marks the square crop raised the masked-region PSNR by 1-6 dB.
+MI-GAN sees the pixels under the hole and copies them, so a bright label came back
+as a white streak. `_prepare_migan_crop` therefore pre-fills the hole with Telea
+inpainting before inference; on synthetic stamps of every mark that was neutral.
 
 Depth is the source's, and only the filled pixels can lose it. `cv2.inpaint`
 accepts 16-bit as a single channel only (its colour path is 8-bit) and the shipped

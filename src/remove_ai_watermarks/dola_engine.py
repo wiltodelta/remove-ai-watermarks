@@ -27,6 +27,10 @@ _CONFIG = TextMarkConfig(
     # with Dola C2PA scored 0.494 on a bright background, while 3,000 corpus
     # controls peaked at 0.431 and the 49 corpus positives at p50 0.747.
     provenance_ncc_factor=0.96,
+    # Bold Latin text in the corner ("@cyberonix", "toda Colombia") reached 0.52-0.59
+    # on the NCC gate but 0.30 and 0.46 on glyph detail, while 150 real corpus marks
+    # scored 0.485 and up; no 3,000-control corner reached the NCC gate at all.
+    min_glyph_detail_ncc=0.47,
     min_gw=24,
 )
 
