@@ -498,6 +498,10 @@ def test_staged_github_repo_runs_standalone_without_remove_ai_watermarks(tmp_pat
     assert docker_wf["permissions"]["packages"] == "write"
     assert "raiw-source-classify-server" in (gh_stage / "Dockerfile").read_text(encoding="utf-8")
 
+    pypi_wf = yaml.safe_load((gh_stage / ".github/workflows/pypi.yml").read_text(encoding="utf-8"))
+    assert pypi_wf["permissions"]["id-token"] == "write"
+    assert any("uv publish" in str(step.get("run", "")) for step in pypi_wf["jobs"]["publish"]["steps"])
+
     # Every staged Python file inside raiw_source_classify must be free of remove_ai_watermarks imports.
     for py_file in (gh_stage / "raiw_source_classify").rglob("*.py"):
         text = py_file.read_text(encoding="utf-8")

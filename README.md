@@ -28,6 +28,14 @@ regeneration for video SynthID and Seedance removal.
 > output up to 12 MP are free there; original resolution above 12 MP and invisible
 > watermark removal are paid. [Project page](https://wiltodelta.com/projects/raiw/) · by [Victor Kuznetsov](https://wiltodelta.com/).
 
+> **Looking only for AI image detection & generator attribution?** The companion
+> standalone model [`wiltodelta/raiw-source-classify`](https://github.com/wiltodelta/raiw-source-classify)
+> ([Hugging Face](https://huggingface.co/wiltodelta/raiw-source-classify) ·
+> [20-detector leaderboard](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard))
+> runs on CPU (`67 MB`, `Apache-2.0`, no PyTorch, Docker HTTP API included) with
+> `0.0%` FPR on 200 real photos, UI screenshots, science diagrams, and scanned
+> documents.
+
 [![PyPI](https://img.shields.io/pypi/v/remove-ai-watermarks?logo=pypi&logoColor=white)](https://pypi.org/project/remove-ai-watermarks/)
 [![Python](https://img.shields.io/pypi/pyversions/remove-ai-watermarks?logo=python&logoColor=white)](https://pypi.org/project/remove-ai-watermarks/)
 [![Downloads](https://static.pepy.tech/badge/remove-ai-watermarks/month)](https://pepy.tech/project/remove-ai-watermarks)
