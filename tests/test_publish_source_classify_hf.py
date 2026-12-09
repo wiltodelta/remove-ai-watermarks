@@ -476,3 +476,129 @@ def test_single_purpose_modes_cannot_be_combined(tmp_path: Path) -> None:
     with pytest.raises(SystemExit) as exit_info:
         publish.main(["--ensure-github-release", "--sync-github-checkout", str(tmp_path), "--dry-run"])
     assert exit_info.value.code == 2
+
+
+def test_staged_github_repo_runs_standalone_without_remove_ai_watermarks(tmp_path: Path) -> None:
+    import subprocess
+    import tomllib
+
+    import yaml
+
+    gh_stage = tmp_path / "gh_stage"
+    publish.stage_github_repo(gh_stage, github_release_tag="v10")
+
+    pyproject = tomllib.loads((gh_stage / "pyproject.toml").read_text(encoding="utf-8"))
+    assert pyproject["project"]["name"] == "raiw-source-classify"
+    assert pyproject["project"]["license"] == "Apache-2.0"
+    assert all("remove-ai-watermarks" not in dep for dep in pyproject["project"]["dependencies"])
+    assert "raiw-source-classify" in pyproject["project"]["scripts"]
+    assert "raiw-source-classify-server" in pyproject["project"]["scripts"]
+
+    docker_wf = yaml.safe_load((gh_stage / ".github/workflows/docker.yml").read_text(encoding="utf-8"))
+    assert docker_wf["permissions"]["packages"] == "write"
+    assert "raiw-source-classify-server" in (gh_stage / "Dockerfile").read_text(encoding="utf-8")
+
+    # Every staged Python file inside raiw_source_classify must be free of remove_ai_watermarks imports.
+    for py_file in (gh_stage / "raiw_source_classify").rglob("*.py"):
+        text = py_file.read_text(encoding="utf-8")
+        assert not re.search(r"^\s*(?:from|import)\s+remove_ai_watermarks\b", text, re.MULTILINE), str(py_file)
+
+    # Verify standalone import, ModelHubMixin API, and HTTP server in a fresh interpreter with
+    # remove_ai_watermarks explicitly blocked from import.
+    probe = """
+import io, json, sys, threading, urllib.request
+from pathlib import Path
+from PIL import Image
+
+class _BlockRAIW:
+    def find_spec(self, fullname, path, target=None):
+        if fullname == "remove_ai_watermarks" or fullname.startswith("remove_ai_watermarks."):
+            raise ImportError("remove_ai_watermarks is intentionally blocked in standalone mode")
+        return None
+
+sys.meta_path.insert(0, _BlockRAIW())
+sys.path.insert(0, sys.argv[1])
+
+import raiw_source_classify as rsc
+from raiw_source_classify import SourceClassifier, server
+
+assert hasattr(SourceClassifier, "from_pretrained")
+assert rsc.MODEL_FILE.endswith(".npz")
+assert len(rsc.ALL_PROVIDER_CLASSES) == 10
+
+# Exercise the 512-d physics feature stack with remove_ai_watermarks blocked.
+import numpy as np
+from raiw_source_classify._internal.source_features_v4 import extract_v4_features
+sample_img = Image.fromarray(np.random.default_rng(0).integers(0, 256, (256, 256, 3), dtype=np.uint8), mode="RGB")
+feats = extract_v4_features(sample_img)
+assert feats is not None and feats.shape == (rsc.FEATURE_DIM_V4,)
+
+# Stub classify_source on the server to test both raw and multipart HTTP paths without downloading weights.
+fake = rsc.SourceClassification(
+    label="unknown",
+    confidence=0.99,
+    margins={},
+    thresholds={},
+    reason="abstained",
+    version_subfamily=None,
+    fine_subfamily=None,
+    pooled_scores={},
+    synthetic_detected=False,
+    synthetic_probability=0.01,
+)
+rsc.source_classify.classify_source = lambda img, weights_path=None: fake
+rsc.classify_source = rsc.source_classify.classify_source
+SourceClassifier.classify = lambda self, img: fake
+
+srv = server.create_server("127.0.0.1", 0)
+port = srv.server_address[1]
+thread = threading.Thread(target=srv.serve_forever, daemon=True)
+thread.start()
+try:
+    with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=5) as resp:
+        health = json.loads(resp.read().decode("utf-8"))
+        assert health["status"] == "ok"
+        assert health["watermark_truth"] == "unknown"
+
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (120, 130, 140)).save(buf, format="PNG")
+    png_bytes = buf.getvalue()
+
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/classify",
+        data=png_bytes,
+        headers={"Content-Type": "image/png"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        raw_out = json.loads(resp.read().decode("utf-8"))
+        assert raw_out["label"] == "unknown"
+        assert raw_out["synthetic_detected"] is False
+
+    boundary = "----raiwtestboundary"
+    mp_body = (
+        f"--{boundary}\\r\\n"
+        'Content-Disposition: form-data; name="file"; filename="test.png"\\r\\n'
+        "Content-Type: image/png\\r\\n\\r\\n"
+    ).encode("utf-8") + png_bytes + f"\\r\\n--{boundary}--\\r\\n".encode("utf-8")
+    mp_req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/classify",
+        data=mp_body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        method="POST",
+    )
+    with urllib.request.urlopen(mp_req, timeout=5) as resp:
+        mp_out = json.loads(resp.read().decode("utf-8"))
+        assert mp_out["label"] == "unknown"
+        assert mp_out["watermark_truth"] == "unknown"
+finally:
+    srv.shutdown()
+    srv.server_close()
+"""
+    proc = subprocess.run(  # noqa: S603 - runs current python with constant test probe
+        [sys.executable, "-B", "-c", probe, str(gh_stage)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, f"standalone probe failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"

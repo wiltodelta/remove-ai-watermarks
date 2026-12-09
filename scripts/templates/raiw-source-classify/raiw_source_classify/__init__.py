@@ -1,0 +1,131 @@
+"""Standalone CPU-only 10-provider AI image source-pipeline and synthetic-image classifier.
+
+Requires only NumPy, Pillow, OpenCV, ONNX Runtime, and Hugging Face Hub (no PyTorch).
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+from raiw_source_classify import source_classify
+from raiw_source_classify.source_classify import (
+    ALL_PROVIDER_CLASSES,
+    CONFIG_FILE,
+    FEATURE_DIM_V4,
+    GITHUB_WEIGHTS_REPO,
+    GITHUB_WEIGHTS_TAG,
+    MODEL_FILE,
+    MODEL_SCHEMA,
+    MODEL_SHA256,
+    WEIGHTS_ENV,
+    WEIGHTS_REPO,
+    WEIGHTS_REVISION,
+    SourceClassification,
+    classify_source,
+    is_available,
+    resolve_weights_path,
+)
+
+if TYPE_CHECKING:
+    from PIL import Image
+
+try:
+    from huggingface_hub import ModelHubMixin as _BaseHubMixin
+except ImportError:  # pragma: no cover - huggingface-hub is a runtime dependency
+
+    class _BaseHubMixin:  # type: ignore[no-redef]
+        pass
+
+
+class SourceClassifier(_BaseHubMixin):
+    """Stateful wrapper around ``classify_source`` with ``huggingface_hub.ModelHubMixin`` support.
+
+    Example::
+
+        from raiw_source_classify import SourceClassifier
+
+        clf = SourceClassifier.from_pretrained("wiltodelta/raiw-source-classify")
+        res = clf.classify("image.jpg")
+        print(res.label, res.version_subfamily, res.synthetic_detected, res.synthetic_probability)
+    """
+
+    def __init__(self, weights_path: str | Path | None = None) -> None:
+        super().__init__()
+        self.weights_path: Path | None = Path(weights_path) if weights_path is not None else None
+
+    @classmethod
+    def _from_pretrained(
+        cls,
+        *,
+        model_id: str,
+        revision: str | None,
+        cache_dir: str | Path | None,
+        force_download: bool,
+        local_files_only: bool,
+        token: str | bool | None,
+        **model_kwargs: Any,
+    ) -> SourceClassifier:
+        explicit = model_kwargs.pop("weights_path", None)
+        if explicit is not None:
+            return cls(weights_path=explicit)
+
+        local_candidate = Path(model_id)
+        if local_candidate.is_file():
+            return cls(weights_path=local_candidate)
+        if local_candidate.is_dir() and (local_candidate / MODEL_FILE).is_file():
+            return cls(weights_path=local_candidate / MODEL_FILE)
+
+        if model_id == WEIGHTS_REPO and revision is None and cache_dir is None and not force_download and token is None:
+            return cls(weights_path=resolve_weights_path())
+
+        from huggingface_hub import hf_hub_download
+
+        downloaded = Path(
+            hf_hub_download(
+                repo_id=model_id,
+                filename=MODEL_FILE,
+                revision=revision or (WEIGHTS_REVISION if model_id == WEIGHTS_REPO else None),
+                cache_dir=cache_dir,
+                force_download=force_download,
+                local_files_only=local_files_only,
+                token=token,
+            )
+        )
+        return cls(weights_path=downloaded)
+
+    def _save_pretrained(self, save_directory: Path) -> None:
+        import shutil
+
+        save_directory.mkdir(parents=True, exist_ok=True)
+        src = resolve_weights_path(self.weights_path)
+        shutil.copy2(src, save_directory / MODEL_FILE)
+
+    def classify(self, image: str | Path | bytes | Image.Image) -> SourceClassification:
+        """Classify a single image path, raw bytes, or PIL image."""
+        return classify_source(image, weights_path=self.weights_path)
+
+    def __call__(self, image: str | Path | bytes | Image.Image) -> SourceClassification:
+        return self.classify(image)
+
+
+__all__ = [
+    "ALL_PROVIDER_CLASSES",
+    "CONFIG_FILE",
+    "FEATURE_DIM_V4",
+    "GITHUB_WEIGHTS_REPO",
+    "GITHUB_WEIGHTS_TAG",
+    "MODEL_FILE",
+    "MODEL_SCHEMA",
+    "MODEL_SHA256",
+    "WEIGHTS_ENV",
+    "WEIGHTS_REPO",
+    "WEIGHTS_REVISION",
+    "SourceClassification",
+    "SourceClassifier",
+    "classify_source",
+    "is_available",
+    "resolve_weights_path",
+    "source_classify",
+]
+__version__ = "0.10.0"
