@@ -333,9 +333,8 @@ class KnownMark:
 
         The arbiter's perception stage needs a mark's verdict at BOTH trust levels so it
         can pick per mark without re-detecting. ``provenance`` never changes what a
-        detector computes -- only the threshold it compares against, or (Gemini) whether
-        a false-positive gate demotes the result afterwards -- so the expensive scan is
-        shared. A mark without a ``_detect_both`` adapter falls back to two calls."""
+        detector computes -- only the threshold it compares against -- so the expensive
+        scan is shared. A mark without a ``_detect_both`` adapter falls back to two calls."""
         if self._detect_both is not None:
             return self._detect_both(image)
         return self.detect(image, provenance=False), self.detect(image, provenance=True)
@@ -404,8 +403,8 @@ class KnownMark:
 # so neither confidence nor the brightness gate separates them in the [0.35, 0.5)
 # band. Lowering this gate to recover faint sparkles was evaluated against that
 # band (2026-06-20) and REJECTED for the no-provenance case: it cannot be done
-# without re-admitting the Doubao-text / content false positives. The band below
-# the gate is therefore left to the metadata-confirmed path below.
+# without re-admitting the Doubao-text / content false positives, and metadata does
+# not open that band either (see the note below).
 GEMINI_SPARKLE_TRUST_CONF = 0.5
 _GEMINI_AUTO_MIN_CONF = GEMINI_SPARKLE_TRUST_CONF
 
@@ -563,6 +562,7 @@ def _gemini_detect(image: NDArray[Any], *, provenance: bool = False) -> MarkDete
 
 
 def _gemini_detect_both(image: NDArray[Any]) -> tuple[MarkDetection, MarkDetection]:
+    # One scan: metadata never relaxes the sparkle gate, so both verdicts are the same.
     strict = _gemini_wrap(_engine("gemini").detect_watermark(image))
     return strict, strict
 

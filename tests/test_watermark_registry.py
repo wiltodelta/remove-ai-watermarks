@@ -347,7 +347,7 @@ class TestProvenanceGate:
 
         # `detected` mirrors the engine's own internal floor (0.35), which is
         # independent of the registry gate under test here.
-        def fake_detect(image, force_size=None, *, trust_provenance=False):
+        def fake_detect(image, force_size=None):
             return DetectionResult(detected=conf >= 0.35, confidence=conf, region=(10, 10, 48, 48))
 
         monkeypatch.setattr(reg._engine("gemini"), "detect_watermark", fake_detect)
@@ -805,18 +805,17 @@ class TestPillSuppressors:
 
 class TestProvenanceMaskThreading:
     """Regression for the provenance-relaxed Gemini no-op (#1) and the false 'removed'
-    label (#2). Before the fix, footprint_mask re-detected WITHOUT trust_provenance, the
-    FP gate demoted the sparkle to detected=False, the mask came back None, yet
-    remove_auto_marks still reported the mark as removed."""
+    label (#2). Before the fix, footprint_mask re-detected at a different trust level than
+    the decision, the FP gate demoted the sparkle to detected=False, the mask came back
+    None, yet remove_auto_marks still reported the mark as removed. The engine now has
+    one trust level, so only the mask and label halves remain to guard."""
 
     def test_demoted_sparkle_yields_no_mask_with_provenance(self, monkeypatch: pytest.MonkeyPatch):
         # A sparkle the false-positive gate demotes stays unmasked on Google metadata too.
         from remove_ai_watermarks.gemini_engine import DetectionResult
 
-        def fake(image, force_size=None, *, trust_provenance=False):
-            return DetectionResult(
-                detected=trust_provenance, confidence=0.42 if trust_provenance else 0.30, region=(400, 400, 60)
-            )
+        def fake(image, force_size=None):
+            return DetectionResult(detected=False, confidence=0.30, region=(400, 400, 60))
 
         monkeypatch.setattr(reg._engine("gemini"), "detect_watermark", fake)
         img = np.full((512, 512, 3), 90, np.uint8)
@@ -831,7 +830,7 @@ class TestProvenanceMaskThreading:
         monkeypatch.setattr(
             eng,
             "detect_watermark",
-            lambda image, force_size=None, *, trust_provenance=False: DetectionResult(True, 0.9, (10, 10, 40)),
+            lambda image, force_size=None: DetectionResult(True, 0.9, (10, 10, 40)),
         )
         monkeypatch.setattr(eng, "footprint_mask", lambda image, *, force=False, region=None, dilate=None: None)
         _, removed = reg.remove_auto_marks(np.zeros((256, 256, 3), np.uint8), sensitivity="strict", backend="cv2")

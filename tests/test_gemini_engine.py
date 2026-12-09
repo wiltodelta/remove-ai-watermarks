@@ -353,10 +353,11 @@ class TestSparkleFalsePositiveGate:
         a = np.clip(alpha * 1.45, 0.0, 1.0)[:, :, None]
         img[y : y + scale, x : x + scale] = a * 255.0 + (1.0 - a) * img[y : y + scale, x : x + scale]
         img = cv2.GaussianBlur(np.clip(img, 0, 255).astype(np.uint8), (21, 21), 0)
-        strict, relaxed = self.engine.detect_watermark_both(img)
-        assert relaxed.gradient_score < self.engine._SPARKLE_FP_GRAD
-        assert self.engine._SPARKLE_KEEP_CONF <= relaxed.confidence < self.engine._SPARKLE_FP_CONF
-        assert relaxed.detected
+        scan = self.engine._sparkle_scan(img, None)
+        assert scan.best is not None
+        assert scan.best.gradient < self.engine._SPARKLE_FP_GRAD
+        assert self.engine._SPARKLE_KEEP_CONF <= scan.best.fused < self.engine._SPARKLE_FP_CONF
+        strict = self.engine.detect_watermark(img)
         assert strict.confidence <= 0.30
         assert not strict.detected
 
@@ -392,9 +393,11 @@ class TestSparkleFalsePositiveGate:
         alpha = self.engine.get_interpolated_alpha(scale)
         a = np.clip(alpha * alpha_scale, 0.0, 1.0)[:, :, None]
         img[y : y + scale, x : x + scale] = a * 255.0 + (1.0 - a) * img[y : y + scale, x : x + scale]
-        strict, relaxed = self.engine.detect_watermark_both(np.clip(img, 0, 255).astype(np.uint8))
-        assert 0.50 <= relaxed.confidence < self.engine._SPARKLE_FP_CONF
-        assert relaxed.detected
+        stamped = np.clip(img, 0, 255).astype(np.uint8)
+        scan = self.engine._sparkle_scan(stamped, None)
+        assert scan.best is not None
+        assert 0.50 <= scan.best.fused < self.engine._SPARKLE_FP_CONF
+        strict = self.engine.detect_watermark(stamped)
         assert strict.confidence <= 0.30
         assert not strict.detected
 

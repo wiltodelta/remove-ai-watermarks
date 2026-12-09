@@ -2390,7 +2390,7 @@ vetoes. File-backed visible removal (`visible`, `all`, `batch`) applies the same
 trusted non-Google AI vendor veto before removing a sparkle; bare array inputs
 have no container metadata and cannot apply it.
 
-When `trust_provenance=False` and fused confidence sits below `_SPARKLE_FP_CONF`
+When fused confidence sits below `_SPARKLE_FP_CONF`
 (`0.65`), `_apply_false_positive_gate` also checks corner placement against the
 frame's expected `WatermarkPosition` before consulting brightness or edge
 gradients: a candidate sitting further than `0.25 * min(width, height)` from the
