@@ -81,8 +81,8 @@ class TestConfig:
         assert LibLibEngine().config.provenance_ncc_factor == 1.0
 
     def test_gate_above_clean_arm_max(self):
-        # The Arial silhouette separates the wordmark from generic Latin UI text.
-        assert LibLibEngine().config.detect_ncc_threshold >= 0.42
+        # Bold Latin text at the bottom edge reached 0.43 in corpus uploads; the gate sits above it.
+        assert LibLibEngine().config.detect_ncc_threshold >= 0.50
 
     def test_small_image_size_floor(self):
         # Small generic icons can resemble the wordmark, so the engine rejects them.

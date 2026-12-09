@@ -2273,7 +2273,15 @@ Automatic removal has three distinct stages:
 
 `sensitivity="strict"` never relaxes a detector. `sensitivity="auto"` can relax
 one only when metadata or a sufficiently strong same-product sibling confirms
-that product. The removed blanket `assume_ai` mode is rejected explicitly.
+that product. The removed blanket `assume_ai` mode is rejected explicitly. The
+Gemini sparkle is the exception: Google metadata never relaxes it, because
+Imagen, API and NotebookLM exports carry that metadata without a sparkle and the
+relaxed arm filled plain pixels far more often than it found a mark.
+
+When two accepted marks overlap, the arbiter keeps one: the vendor that metadata
+confirms, then the stronger match. Two templates can accept the same label (Doubao
+matched the `AI生成` line of a WorkBuddy label), and filling both left the second
+mark unlocalizable on the half-erased label.
 
 The Jimeng pill has an additional decision gate because its visual detector is
 weaker than the other registered marks. Keep that policy in the registry, not
@@ -2568,10 +2576,30 @@ with large triangular wedges. The aligned sparse mask keeps both frame edges
 untouched and still clears the detector. `force` cannot align a missing detection,
 so it retains the shared geometry-box fallback.
 
+Real labels are often rendered a little heavier or wider than the bundled alpha,
+so a footprint placed exactly on the template leaves a few pixels of every stroke
+edge, and every fill backend keeps them as bright fragments of the label. On the
+2026-12-08 corpus replay that left pieces of `豆包AI生成` on about two thirds of
+107 Doubao carriers, and the top bar of Yuanbao's `元` above its rectangle.
+`grow_to_glyph_evidence` therefore extends a dilated footprint, aligned or
+rectangular, over pixels within `GLYPH_EVIDENCE_REACH_FRAC` of the glyph height
+whose tone is nearer the glyph median than the surrounding background median and
+which connect to the mask. A label under `GLYPH_EVIDENCE_MIN_CONTRAST` from its
+background is left alone, because nothing then separates a missed stroke from
+texture, and a footprint that already fits comes back unchanged. Doubao's stroke and
+glow probe aligns with `grow=False`: grown strokes moved its ring past the glow, so six
+glowing corpus carriers lost the wide glow footprint until the probe read the ring
+around the template's own footprint again.
+
+The center Genspark mark is masked by its aligned badge and glyph strokes rather
+than the rectangle around them: it spans a third of the frame over the subject,
+and the solid rectangle made every backend repaint a face as a smear.
+
 An aligned alpha footprint grows by at least `ALIGNED_ALPHA_HALO_FRAC` of the
 aligned glyph height (`aligned_halo_radius`) when `_aligned_alpha_mask` receives
-`dilate=None`, the default path of every engine; an explicit caller `dilate`
-stays exact. A fixed one- or two-pixel dilation left
+`dilate=None`, the default path of every engine; an explicit positive `dilate`
+fixes the halo and `dilate=0` returns the bare aligned glyphs. A fixed one- or
+two-pixel dilation left
 the anti-aliased edge of large renders outside the mask. On that 2048-pixel
 fixture (an 81-pixel glyph box) the 1-pixel Doubao footprint passed the detector
 check after LaMa (confidence 0.17), yet LaMa and MI-GAN redrew every glyph

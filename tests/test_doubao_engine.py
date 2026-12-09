@@ -311,6 +311,41 @@ class TestFootprintMaskAndRemoval:
         assert float(np.percentile(corner, 99)) < 40.0
 
 
+def test_fading_glow_still_widens_the_mask():
+    """A glow around glyphs rendered heavier than the alpha still widens the mask.
+
+    Evidence growth absorbs the heavier strokes. The glow probe must read the ring
+    around the template's own footprint: probing around the grown footprint moved
+    the ring past the glow, so the glow went undetected and stayed unmasked, as it
+    did on six corpus carriers.
+    """
+    w = h = _ALPHA_NATIVE_WIDTH
+    at = _alpha_template()
+    assert at is not None
+    gw, gh = int(_ALPHA_WIDTH_FRAC * w), int(_ALPHA_HEIGHT_FRAC * w)
+    margin = int(0.015 * w)
+    ax, ay = w - margin - gw, h - margin - gh
+    resized = cv2.resize(at, (gw, gh))
+    # The profile measured on corpus carriers: glyphs rendered heavier than the
+    # bundled alpha, gray over a dark corner, with a glow that decays over about
+    # eight pixels.
+    heavy = cv2.dilate(resized, np.ones((7, 7), np.uint8))
+    core = (heavy > 0.15).astype(np.uint8)
+    dist = cv2.distanceTransform((core == 0).astype(np.uint8), cv2.DIST_L2, 3)
+    glow = 25.0 + 40.0 * np.exp(-dist / 2.0)
+    roi = np.repeat(glow[:, :, None], 3, axis=2).astype(np.float32)
+    a3 = heavy[:, :, None]
+    image = np.full((h, w, 3), 25, np.uint8)
+    image[ay : ay + gh, ax : ax + gw] = (a3 * 120.0 + (1.0 - a3) * roi).clip(0, 255).astype(np.uint8)
+    faint = np.zeros((h, w), dtype=bool)
+    faint[ay : ay + gh, ax : ax + gw] = (core == 0) & (dist <= 6)
+
+    mask = DoubaoEngine().footprint_mask(image)
+
+    assert mask is not None
+    assert float(np.mean(mask[faint] > 0)) >= 0.97
+
+
 def _textured_halo_mark(w: int = _ALPHA_NATIVE_WIDTH, h: int = _ALPHA_NATIVE_WIDTH):
     """Render the wordmark with a soft anti-aliased edge and glow over smooth texture.
 

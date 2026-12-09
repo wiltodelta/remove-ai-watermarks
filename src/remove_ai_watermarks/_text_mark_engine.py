@@ -61,6 +61,54 @@ def aligned_halo_radius(glyph_h: int, base: int = 1) -> int:
     return max(base, round(ALIGNED_ALPHA_HALO_FRAC * glyph_h))
 
 
+# Reach of the evidence growth around an aligned glyph footprint, as a fraction of the
+# glyph height, and the least tone gap between glyph and background that lets it run.
+# A vendor re-renders its label in a slightly heavier weight or wider tracking than
+# the bundled alpha, so the aligned footprint misses a few pixels of every stroke edge.
+# Every fill backend then keeps those edges as bright fragments of the label.
+GLYPH_EVIDENCE_REACH_FRAC = 0.12
+GLYPH_EVIDENCE_MIN_CONTRAST = 24.0
+
+
+def grow_to_glyph_evidence(gray: NDArray[Any], glyphs: NDArray[Any], mask: NDArray[Any], reach: int) -> NDArray[Any]:
+    """Extend ``mask`` over nearby pixels whose tone matches the aligned ``glyphs``.
+
+    ``glyphs`` is the undilated aligned footprint and ``mask`` its dilated removal
+    mask, both uint8 over the same ``gray`` crop. A pixel within ``reach`` of the
+    glyphs joins when its tone sits nearer the glyph median than the surrounding
+    background median and it connects to the mask. A mark that barely differs from
+    its background (under :data:`GLYPH_EVIDENCE_MIN_CONTRAST`) returns ``mask``
+    unchanged, since nothing then separates a missed stroke from texture.
+    """
+    if reach <= 0 or not glyphs.any():
+        return mask
+    # One distance transform replaces two elliptical dilations, whose cost grows with
+    # the kernel area: seconds on a large centered mark, milliseconds this way.
+    dist = cv2.distanceTransform((glyphs == 0).astype(np.uint8), cv2.DIST_L2, 5)
+    near = dist <= reach
+    ring = (dist <= 2 * reach) & ~near
+    core = cv2.erode(glyphs, np.ones((3, 3), np.uint8))
+    core = core if core.any() else glyphs
+    if np.count_nonzero(ring) < 32:
+        return mask
+    glyph_tone = float(np.median(gray[core > 0]))
+    ground_tone = float(np.median(gray[ring]))
+    if abs(glyph_tone - ground_tone) < GLYPH_EVIDENCE_MIN_CONTRAST:
+        return mask
+    middle = (glyph_tone + ground_tone) / 2.0
+    tone = gray > middle if glyph_tone > ground_tone else gray < middle
+    candidate = ((tone & near) | (mask > 0)).astype(np.uint8)
+    _, labels = cv2.connectedComponents(candidate, connectivity=8)
+    keep = np.unique(labels[mask > 0])
+    grown = np.isin(labels, keep[keep > 0])
+    if not (grown & (mask == 0)).any():
+        return mask
+    # A template that missed strokes also misses their anti-aliased rims, which sit
+    # just under the tone midpoint: one more pixel around the whole footprint takes
+    # them in. A footprint that already fits is returned unchanged above.
+    return cv2.dilate(grown.astype(np.uint8) * 255, np.ones((3, 3), np.uint8))
+
+
 # Provenance-confirmed NCC relaxation. When external metadata already confirms the
 # vendor (so the mark is present with high prior), a faint or slightly re-rendered
 # glyph that scores just below the standard NCC gate is still trusted. The relaxed
@@ -936,6 +984,7 @@ class TextMarkEngine:
         alpha_floor: float,
         dilate: int | None,
         base_dilate: int = 1,
+        grow: bool = True,
     ) -> NDArray[Any] | None:
         """Place an alpha footprint on the detector's winning template box.
 
@@ -945,7 +994,10 @@ class TextMarkEngine:
         for their removal mask instead of running another search.
 
         ``dilate=None`` selects the default footprint: ``base_dilate`` raised to the
-        size-relative :func:`aligned_halo_radius`. An explicit ``dilate`` is exact.
+        size-relative :func:`aligned_halo_radius`. A positive ``dilate`` fixes the
+        halo; :func:`grow_to_glyph_evidence` then adds any adjacent stroke pixels the
+        bundled alpha did not cover, unless ``grow`` is off. ``dilate=0`` returns the
+        bare aligned glyphs.
         """
         if not detection.detected or detection.match_box is None:
             return None
@@ -961,10 +1013,19 @@ class TextMarkEngine:
         aligned = cv2.resize(alpha, (glyph_w, glyph_h), interpolation=cv2.INTER_LINEAR)
         local_mask = np.zeros((loc.h, loc.w), np.uint8)
         local_mask[y0 : y0 + glyph_h, x0 : x0 + glyph_w] = (aligned > alpha_floor).astype(np.uint8) * 255
+        glyphs = local_mask
         dilate = aligned_halo_radius(glyph_h, base_dilate) if dilate is None else max(0, dilate)
         if dilate > 0:
             kernel = np.ones((2 * dilate + 1, 2 * dilate + 1), np.uint8)
             local_mask = cv2.dilate(local_mask, kernel)
+        if dilate > 0 and grow:
+            roi = source[loc.y : loc.y + loc.h, loc.x : loc.x + loc.w]
+            local_mask = grow_to_glyph_evidence(
+                cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY),
+                glyphs,
+                local_mask,
+                round(GLYPH_EVIDENCE_REACH_FRAC * glyph_h),
+            )
 
         mask = np.zeros(source.shape[:2], np.uint8)
         mask[loc.y : loc.y + loc.h, loc.x : loc.x + loc.w] = local_mask
@@ -1018,7 +1079,21 @@ class TextMarkEngine:
         from remove_ai_watermarks import region_eraser
 
         d = dilate if dilate is not None else max(3, int(0.02 * loc.w))
-        return region_eraser.boxes_to_mask((h, w), [(rx1, ry1, rx2 - rx1, ry2 - ry1)], dilate=d)
+        mask = region_eraser.boxes_to_mask((h, w), [(rx1, ry1, rx2 - rx1, ry2 - ry1)], dilate=d)
+        # The rectangle comes from a thresholded blob or a template box, and either can
+        # stop short of a thin outer stroke: the top bar of Yuanbao's 元 sat just above
+        # it and survived every fill. Grow over strokes the blob itself sampled.
+        reach = round(GLYPH_EVIDENCE_REACH_FRAC * (ry2 - ry1))
+        if reach <= 0:
+            return mask
+        cx0, cy0 = max(0, rx1 - 2 * reach - d), max(0, ry1 - 2 * reach - d)
+        cx1, cy1 = min(w, rx2 + 2 * reach + d), min(h, ry2 + 2 * reach + d)
+        glyphs = np.zeros((h, w), np.uint8)
+        glyphs[loc.y : loc.y + loc.h, loc.x : loc.x + loc.w] = self.extract_mask(image, loc)
+        glyphs[:ry1], glyphs[ry2:], glyphs[:, :rx1], glyphs[:, rx2:] = 0, 0, 0, 0
+        gray = cv2.cvtColor(image[cy0:cy1, cx0:cx1], cv2.COLOR_BGR2GRAY)
+        mask[cy0:cy1, cx0:cx1] = grow_to_glyph_evidence(gray, glyphs[cy0:cy1, cx0:cx1], mask[cy0:cy1, cx0:cx1], reach)
+        return mask
 
 
 class BottomRightAnchoredEngine(TextMarkEngine):
