@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import functools
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -74,7 +74,7 @@ class _Candidate:
 
 @dataclass(frozen=True, slots=True)
 class _SparkleScan:
-    """The provenance-BLIND half of sparkle detection, reusable across trust levels.
+    """The candidate search and fused scoring that precede the false-positive gate.
 
     ``source`` is the BGR-normalized image the false-positive gate re-reads, ``best``
     the winning candidate, and ``base`` a template result carrying everything the scan
@@ -215,38 +215,26 @@ class GeminiEngine:
         gradient, variance = self._grad_var_scores(image, candidate.scale, candidate.x, candidate.y)
         return _Candidate(candidate.scale, candidate.x, candidate.y, candidate.spatial, gradient, variance)
 
-    def detect_watermark(
-        self,
-        image: NDArray[Any],
-        force_size: WatermarkSize | None = None,
-        *,
-        trust_provenance: bool = False,
-    ) -> DetectionResult:
-        """Return the strongest sparkle-shaped bottom-right candidate."""
-        scan = self._sparkle_scan(image, force_size)
-        return self._verdict(scan, trust_provenance=trust_provenance)
+    def detect_watermark(self, image: NDArray[Any], force_size: WatermarkSize | None = None) -> DetectionResult:
+        """Return the strongest sparkle-shaped bottom-right candidate.
 
-    def detect_watermark_both(
-        self, image: NDArray[Any], force_size: WatermarkSize | None = None
-    ) -> tuple[DetectionResult, DetectionResult]:
-        """``(strict, relaxed)`` from ONE scan of the image.
-
-        The scan -- global candidate search, corner promotion and fused scoring -- is
-        provenance-blind; ``trust_provenance`` only decides whether the false-positive
-        gate demotes the confidence afterwards. Two calls therefore repeated the whole
-        sweep to reach two verdicts.
-
-        The two results are DISTINCT objects with genuinely different confidences (the
-        gate rewrites one of them), and callers mutate them.
+        Metadata never relaxes this gate: Google provenance did not separate real
+        sparkles from look-alikes, so every caller gets the same false-positive check.
         """
         scan = self._sparkle_scan(image, force_size)
-        return (
-            self._verdict(scan, trust_provenance=False),
-            self._verdict(scan, trust_provenance=True),
-        )
+        result = scan.base
+        if scan.best is None or scan.source is None:
+            return result
+        best = scan.best
+        confidence = best.fused
+        if best.spatial >= 0.25 and confidence < self._SPARKLE_FP_CONF:
+            confidence = self._apply_false_positive_gate(scan.source, best, confidence)
+        result.confidence = float(np.clip(confidence, 0.0, 1.0))
+        result.detected = result.confidence >= 0.35
+        return result
 
     def _sparkle_scan(self, image: NDArray[Any], force_size: WatermarkSize | None) -> _SparkleScan:
-        """Everything in detection that does not depend on the trust level."""
+        """Candidate search and fused scoring, before the false-positive gate."""
         if image is None or image.size == 0:
             return _SparkleScan(None, None, DetectionResult())
 
@@ -269,19 +257,6 @@ class GeminiEngine:
         base.gradient_score = float(best.gradient)
         base.variance_score = float(best.variance)
         return _SparkleScan(source, best, base)
-
-    def _verdict(self, scan: _SparkleScan, *, trust_provenance: bool) -> DetectionResult:
-        """Apply the trust-level-dependent tail to a scan, as a fresh result object."""
-        result = replace(scan.base)
-        if scan.best is None or scan.source is None:
-            return result
-        best = scan.best
-        confidence = best.fused
-        if best.spatial >= 0.25 and confidence < self._SPARKLE_FP_CONF and not trust_provenance:
-            confidence = self._apply_false_positive_gate(scan.source, best, confidence)
-        result.confidence = float(np.clip(confidence, 0.0, 1.0))
-        result.detected = result.confidence >= 0.35
-        return result
 
     def _corner_geometry(self, width: int, height: int, candidate: _Candidate) -> tuple[bool, bool]:
         max_margin = max(width - candidate.x - candidate.scale, height - candidate.y - candidate.scale)
