@@ -55,10 +55,10 @@ _GPU_MARKERS = ("GPU ", "gpu:")
 # `inworld`, `bytedance`, `amazon`, `xai`, `alibaba`, and `minimax`, and > 30 s
 # chunked DAC/SNAC stem inference.
 # 0.83.10 adds the `meta_ai`, `dreamina`, and `tiktok_ai` visible image marks.
-# 0.83.11 adds the `vivo_ai` visible image mark.
+# 0.84.0 adds the `vivo_ai` visible image mark.
 # tests/test_agent_skill.py pins it against the package version and against every
 # "(since CLI X.Y.Z)" annotation.
-MIN_CLI_VERSION = (0, 83, 11)
+MIN_CLI_VERSION = (0, 84, 0)
 # Markers a build without the pixel stack prints. The first is the current CLI's own
 # install hint; the rest are what older builds emit before the guard existed, and the
 # legacy Homebrew installs can still contain such a build.
