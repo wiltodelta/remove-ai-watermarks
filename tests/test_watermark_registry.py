@@ -339,8 +339,7 @@ class TestPostRemovalValidation:
 
 
 class TestProvenanceGate:
-    """The Gemini trust gate relaxes from GEMINI_SPARKLE_TRUST_CONF to
-    _GEMINI_PROVENANCE_MIN_CONF when provenance confirms Google; tested
+    """Google metadata does not relax the Gemini sparkle gate; tested
     deterministically by stubbing the engine's raw detection confidence."""
 
     def _stub(self, monkeypatch: pytest.MonkeyPatch, conf: float) -> None:
@@ -353,36 +352,20 @@ class TestProvenanceGate:
 
         monkeypatch.setattr(reg._engine("gemini"), "detect_watermark", fake_detect)
 
-    def test_midband_conf_needs_provenance(self, monkeypatch: pytest.MonkeyPatch):
-        # Comfortably inside the relaxed band: demoted without provenance, trusted with it.
-        conf = (reg._GEMINI_PROVENANCE_MIN_CONF + reg.GEMINI_SPARKLE_TRUST_CONF) / 2
-        self._stub(monkeypatch, conf)
-        img = np.zeros((256, 256, 3), np.uint8)
-        assert reg.get_mark("gemini").detect(img).detected is False
-        assert reg.get_mark("gemini").detect(img, provenance=True).detected is True
+    def test_midband_conf_rejected_even_with_provenance(self, monkeypatch: pytest.MonkeyPatch):
+        """The retired provenance arm accepted [0.42, 0.5) on Google metadata.
 
-    def test_below_provenance_gate_rejected_even_with_provenance(self, monkeypatch: pytest.MonkeyPatch):
-        """Provenance relaxes the gate, it does not remove it.
-
-        Guards the 2026-07-18 raise of _GEMINI_PROVENANCE_MIN_CONF (0.35 -> 0.42).
-        The engine still reports `detected` down at its own 0.35 floor, so without
-        the registry gate this confidence would be accepted and inpainted. Measured
-        precision just below the gate was 13% (n=30, 95% CI 5-30%) on real
-        Google-metadata uploads -- i.e. ~7 of 8 accepts there destroy pixels on an
-        image that never carried a sparkle, and report a removal that did not happen.
+        Imagen, API and NotebookLM exports carry that metadata with no sparkle, so the
+        arm filled plain pixels far more often than it found a mark (~33% precision on
+        954 uploads, 1 in 11 on the 2026-12-08 replay). 0.46 sits inside that band.
         """
-        # 0.38 is inside the measured 13%-precision band and above the engine's own
-        # 0.35 floor, so the engine reports `detected` and only the registry gate can
-        # reject it. Hardcoded on purpose: if the gate is ever lowered back under this
-        # value, this test must fail on the behavior below, not on its own arithmetic.
-        self._stub(monkeypatch, 0.38)
+        self._stub(monkeypatch, 0.46)
         img = np.zeros((256, 256, 3), np.uint8)
         assert reg.get_mark("gemini").detect(img).detected is False
         assert reg.get_mark("gemini").detect(img, provenance=True).detected is False
-
-    def test_provenance_gate_stays_below_the_strict_gate(self):
-        """The relaxed gate must actually relax, and must not collapse onto the floor."""
-        assert 0.35 < reg._GEMINI_PROVENANCE_MIN_CONF < reg.GEMINI_SPARKLE_TRUST_CONF
+        strict, relaxed = reg.get_mark("gemini").detect_both(img)
+        assert strict.detected is False
+        assert relaxed.detected is False
 
     def test_high_conf_detected_either_way(self, monkeypatch: pytest.MonkeyPatch):
         self._stub(monkeypatch, 0.72)
@@ -826,9 +809,8 @@ class TestProvenanceMaskThreading:
     FP gate demoted the sparkle to detected=False, the mask came back None, yet
     remove_auto_marks still reported the mark as removed."""
 
-    def test_relaxed_sparkle_yields_mask(self, monkeypatch: pytest.MonkeyPatch):
-        # A sparkle a strict re-detect would demote (detected False) but a
-        # provenance-relaxed detect accepts must still produce a removal mask.
+    def test_demoted_sparkle_yields_no_mask_with_provenance(self, monkeypatch: pytest.MonkeyPatch):
+        # A sparkle the false-positive gate demotes stays unmasked on Google metadata too.
         from remove_ai_watermarks.gemini_engine import DetectionResult
 
         def fake(image, force_size=None, *, trust_provenance=False):
@@ -838,7 +820,7 @@ class TestProvenanceMaskThreading:
 
         monkeypatch.setattr(reg._engine("gemini"), "detect_watermark", fake)
         img = np.full((512, 512, 3), 90, np.uint8)
-        assert reg.get_mark("gemini").localize(img, provenance=True).mask is not None
+        assert reg.get_mark("gemini").localize(img, provenance=True).mask is None
         assert reg.get_mark("gemini").localize(img, provenance=False).mask is None
 
     def test_no_label_when_mask_none(self, monkeypatch: pytest.MonkeyPatch):

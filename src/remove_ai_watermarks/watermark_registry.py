@@ -92,9 +92,8 @@ Backend = Literal["auto", "cv2", "migan", "lama"]
 Sensitivity = Literal["auto", "strict"]
 
 # The trust level a mark's detection gate is resolved to (see ``resolve_trust``).
-# ``confirmed`` bypasses the engine's false-positive gate, and that bypass is documented
-# to require evidence naming THIS vendor (see GeminiEngine.detect_watermark's
-# ``trust_provenance`` contract) -- so it is only ever reached from same-product evidence.
+# ``confirmed`` relaxes the mark's detection gate, which requires evidence naming THIS
+# vendor -- so it is only ever reached from same-product evidence.
 # A third ``assumed`` level existed for ``assume_ai`` and went with it (2026-07-19).
 Trust = Literal["strict", "confirmed"]
 
@@ -361,7 +360,7 @@ class KnownMark:
         if not (det.detected or force):
             return Localization(det.detected, det.confidence, det.region, None)
         # Pass the (provenance-aware) detection to the mask builder so it does NOT
-        # re-detect at a different trust level -- a relaxed sparkle must not be
+        # re-detect at a different trust level -- a relaxed mark must not be
         # re-demoted into a None mask (reported-removed-but-unchanged).
         mask = self._mask(image, force=force, detection=det)
         return Localization(det.detected, det.confidence, det.region, mask)
@@ -410,42 +409,14 @@ class KnownMark:
 GEMINI_SPARKLE_TRUST_CONF = 0.5
 _GEMINI_AUTO_MIN_CONF = GEMINI_SPARKLE_TRUST_CONF
 
-# Provenance-confirmed Gemini trust gate. When external metadata already proves the
-# image is a Google generation (C2PA issuer "Google"/"Gemini"), the [gate, 0.5) band
-# that the no-provenance gate leaves out is no longer ambiguous with Doubao text: a
-# Doubao image carries ByteDance provenance, not Google, so it never reaches this
-# relaxed gate. The vendor moving/re-rendering the sparkle (bigger, lighter, shifted
-# north-west) drops a real sparkle into this band, and the fixed-slot detector demotes
-# it -- provenance is exactly the extra evidence that lets us trust it.
-#
-# The gate was originally the engine's own `detected` floor (0.35). Raised to 0.42
-# on 2026-07-18 after measuring what this arm actually admits, because the Doubao
-# argument above -- while correct -- is not the binding constraint. Google C2PA is
-# carried by Imagen, API generations and NotebookLM exports, none of which stamp a
-# visible sparkle at all, so the relaxed gate spends most of its budget on images
-# that never had a mark rather than on moved ones.
-#
-# Measured blind on 954 unique Google-metadata uploads (detector never saw the
-# metadata), hand-labeled against a two-sided control (labeler sensitivity ~88%,
-# specificity 100%). "Additions" = accepted with provenance but not without:
-#
-#   band         precision   95% CI    population
-#   0.35-0.42          13%    5-30%           120
-#   0.42-0.46          35%   19-54%            47
-#   0.46-0.50          27%   14-46%            44
-#   0.50-0.54          40%   20-64%            15
-#
-# Precision is flat above 0.42 and collapses below it, and that bottom band alone is
-# half the arm's volume -- so this is a step, not a gradient, and 0.42 is where it
-# sits. Raising the gate here drops ~16 genuine recoveries to prevent ~104 false
-# fills (6.5:1), cutting false fills from 18.7% to 7.8% of Google-metadata uploads.
-# A false fill is the worse error: it destroys pixels AND makes the caller report a
-# removal that did not happen, while a miss leaves the image untouched.
-#
-# NOTE: even at 0.42 this arm runs at ~33% precision (two false fills per genuine
-# recovery). Whether an arm that inaccurate should exist at all is a product call,
-# not a tuning one -- do not read this constant as "now correct".
-_GEMINI_PROVENANCE_MIN_CONF = 0.42
+# Google metadata does not relax the sparkle gate. A provenance arm used to accept
+# the [0.42, 0.5) band and skip the engine's false-positive gate whenever a Google
+# C2PA issuer was present. Imagen, API generations and NotebookLM exports carry that
+# metadata without ever stamping a sparkle, so the arm measured ~33% precision on 954
+# Google-metadata uploads (2026-07-18) and 1 in 11 on the 2026-12-08 corpus replay,
+# where it erased a play icon and a bokeh highlight and drew sparkle outlines on
+# plain backgrounds. A false fill destroys pixels and reports a removal that did not
+# happen; a missed faint sparkle leaves the image untouched.
 
 # ── Engine adapters (lazy singletons; engines are cv2-only, no model load) ──
 
@@ -574,9 +545,8 @@ def fill_batch(
 # detector on the memory-tight identify host), so detection never builds a mask.
 
 
-def _gemini_wrap(d: Any, *, provenance: bool) -> MarkDetection:
-    gate = _GEMINI_PROVENANCE_MIN_CONF if provenance else _GEMINI_AUTO_MIN_CONF
-    detected = bool(d.detected) and d.confidence >= gate
+def _gemini_wrap(d: Any) -> MarkDetection:
+    detected = bool(d.detected) and d.confidence >= _GEMINI_AUTO_MIN_CONF
     return MarkDetection(
         "gemini",
         "Google Gemini visible watermark (sparkle)",
@@ -588,20 +558,21 @@ def _gemini_wrap(d: Any, *, provenance: bool) -> MarkDetection:
 
 
 def _gemini_detect(image: NDArray[Any], *, provenance: bool = False) -> MarkDetection:
-    return _gemini_wrap(_engine("gemini").detect_watermark(image, trust_provenance=provenance), provenance=provenance)
+    del provenance  # metadata never relaxes the sparkle gate; see the note above
+    return _gemini_wrap(_engine("gemini").detect_watermark(image))
 
 
 def _gemini_detect_both(image: NDArray[Any]) -> tuple[MarkDetection, MarkDetection]:
-    strict, relaxed = _engine("gemini").detect_watermark_both(image)
-    return _gemini_wrap(strict, provenance=False), _gemini_wrap(relaxed, provenance=True)
+    strict = _gemini_wrap(_engine("gemini").detect_watermark(image))
+    return strict, strict
 
 
 def _gemini_mask(
     image: NDArray[Any], *, force: bool = False, detection: MarkDetection | None = None
 ) -> NDArray[Any] | None:
-    # Reuse the decision's provenance-aware region (skip the strict re-detect that would
-    # otherwise re-demote a relaxed sparkle to None); None region -> footprint_mask
-    # falls back to its own detect-then-force path (direct/--no-detect callers).
+    # Reuse the decision's region rather than detecting again; None region ->
+    # footprint_mask falls back to its own detect-then-force path (direct/--no-detect
+    # callers).
     region = detection.region if (detection is not None and detection.detected) else None
     return _engine("gemini").footprint_mask(image, force=force, region=region)
 
@@ -1219,7 +1190,46 @@ def decide(candidates: list[Candidate], context: Context) -> list[Decision]:
             verified_label=verified_label,
         ):
             fired = [d for d in fired if d.candidate.key != "jimeng_pill"]
-    return fired
+    return _one_mark_per_region(fired, context.provenance)
+
+
+def _decision_detection(decision: Decision) -> MarkDetection | None:
+    """The detection a decision acts on: relaxed when trust relaxed it, else strict."""
+    c = decision.candidate
+    return c.relaxed_detection if decision.relax else c.strict_detection
+
+
+def _decision_region(decision: Decision) -> Region | None:
+    det = _decision_detection(decision)
+    return det.region if det is not None else None
+
+
+def _one_mark_per_region(fired: list[Decision], provenance: frozenset[str]) -> list[Decision]:
+    """Keep one decision per physical label when accepted matches overlap.
+
+    Two vendors' templates can both accept the same pixels: Doubao's ``豆包AI生成``
+    matched the ``AI生成`` line of a WorkBuddy label. Removing both was not
+    redundant but harmful, because the first fill erased half the label and the
+    second mark then failed to re-localize, leaving ``WORKBUDDY`` behind. The
+    metadata-confirmed vendor wins, then the stronger match.
+    """
+    if len(fired) < 2:
+        return fired
+
+    def rank(d: Decision) -> tuple[bool, float]:
+        det = _decision_detection(d)
+        return d.candidate.key in provenance, det.confidence if det is not None else 0.0
+
+    kept: list[Decision] = []
+    for d in sorted(fired, key=rank, reverse=True):
+        region = _decision_region(d)
+        if region is not None and any(
+            (other := _decision_region(k)) is not None and _regions_overlap(region, other) for k in kept
+        ):
+            continue
+        kept.append(d)
+    kept_ids = {id(d) for d in kept}
+    return [d for d in fired if id(d) in kept_ids]
 
 
 def _mask_bbox(mask: NDArray[Any]) -> Region | None:
@@ -1280,7 +1290,7 @@ def remove_auto_marks_detailed(
         mark = get_mark(d.candidate.key)
         cached_detection = None
         if not removals:
-            cached_detection = d.candidate.relaxed_detection if d.relax else d.candidate.strict_detection
+            cached_detection = _decision_detection(d)
         localization = mark.localize(
             result,
             provenance=d.relax,

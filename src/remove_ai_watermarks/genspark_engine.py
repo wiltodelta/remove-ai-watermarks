@@ -34,7 +34,11 @@ import cv2
 
 from remove_ai_watermarks import _text_mark_engine
 from remove_ai_watermarks._text_mark_engine import TextMarkConfig, TextMarkScan
-from remove_ai_watermarks._text_mark_variants import CornerAnchoredBoxTextMarkEngine, TextMarkVariantsMixin
+from remove_ai_watermarks._text_mark_variants import (
+    CornerAnchoredBoxTextMarkEngine,
+    GlyphTextMarkEngine,
+    TextMarkVariantsMixin,
+)
 
 if TYPE_CHECKING:
     from numpy.typing import NDArray
@@ -134,8 +138,15 @@ class _CornerGensparkEngine(CornerAnchoredBoxTextMarkEngine):
     _BOX_PAD_Y_HEIGHT = 0.30
 
 
-class GensparkEngine(TextMarkVariantsMixin):
-    """Detect/localize the Genspark watermark, center-frame or in the bottom-right corner."""
+class GensparkEngine(TextMarkVariantsMixin, GlyphTextMarkEngine):
+    """Detect/localize the Genspark watermark, center-frame or in the bottom-right corner.
+
+    The center mark is masked by its aligned badge and glyph strokes, not by the
+    rectangle around them: the mark spans a third of the frame width over the
+    subject, and a solid rectangle there made every fill backend repaint a face
+    as a smear. The glyph footprint left the face, the dress and the page text
+    readable on all three corpus carriers.
+    """
 
     def __init__(self) -> None:
         super().__init__(_CONFIG)

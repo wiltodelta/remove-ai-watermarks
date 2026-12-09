@@ -293,30 +293,23 @@ class DoubaoEngine(TextMarkVariantsMixin):
                     _FOOTPRINT_DILATE + 1, round(_WIDE_EDGE_DILATE_HEIGHT * (det.match_box[3] - det.match_box[1] + 1))
                 ),
             )
+        if dilate is not None:
+            return engine._aligned_alpha_mask(image, det, alpha, alpha_floor=_FOOTPRINT_ALPHA_FLOOR, dilate=dilate)
+        # The stroke and glow test below reads the ring around the template's own
+        # 1-px footprint. Evidence growth would absorb that ring into the mask and
+        # hide the stroke or glow it looks for, so the probe footprint skips it.
         base_mask = engine._aligned_alpha_mask(
-            image,
-            det,
-            alpha,
-            alpha_floor=_FOOTPRINT_ALPHA_FLOOR,
-            dilate=_FOOTPRINT_DILATE if dilate is None else dilate,
+            image, det, alpha, alpha_floor=_FOOTPRINT_ALPHA_FLOOR, dilate=_FOOTPRINT_DILATE, grow=False
         )
-        if dilate is not None or base_mask is None:
-            return base_mask
+        if base_mask is None:
+            return None
         loc = engine.locate(image)
         mx0, my0, mx1, my1 = det.match_box
 
-        def with_halo(compact: NDArray[Any]) -> NDArray[Any]:
-            # Square dilations compose, so growing the compact footprint by the
-            # difference inside the same corner box equals aligning it at the
-            # default halo radius.
-            glyph_h = min(loc.h - 1, my1) - max(0, my0) + 1
-            extra = _text_mark_engine.aligned_halo_radius(glyph_h, _FOOTPRINT_DILATE) - _FOOTPRINT_DILATE
-            if extra <= 0:
-                return compact
-            grown = compact.copy()
-            corner = grown[loc.y : loc.y + loc.h, loc.x : loc.x + loc.w]
-            corner[:] = cv2.dilate(corner, np.ones((2 * extra + 1, 2 * extra + 1), np.uint8))
-            return grown
+        def with_halo() -> NDArray[Any] | None:
+            return engine._aligned_alpha_mask(
+                image, det, alpha, alpha_floor=_FOOTPRINT_ALPHA_FLOOR, dilate=None, base_dilate=_FOOTPRINT_DILATE
+            )
 
         # Some single-line Doubao exports render a dark border stroke around the
         # standard ``豆包AI生成`` glyphs over light backgrounds. A 1-px dilation masks
@@ -339,7 +332,7 @@ class DoubaoEngine(TextMarkVariantsMixin):
         rx1 = min(w, loc.x + mx1 + 1 + pad)
         m_roi = base_mask[ry0:ry1, rx0:rx1]
         if not m_roi.any():
-            return with_halo(base_mask)
+            return with_halo()
         d_stroke = cv2.dilate(m_roi, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
         d_outer = cv2.dilate(m_roi, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25)))
         ring_stroke = (d_stroke > 0) & (m_roi == 0)
@@ -360,4 +353,4 @@ class DoubaoEngine(TextMarkVariantsMixin):
                     alpha_floor=_FOOTPRINT_ALPHA_FLOOR,
                     dilate=grow_radius,
                 )
-        return with_halo(base_mask)
+        return with_halo()

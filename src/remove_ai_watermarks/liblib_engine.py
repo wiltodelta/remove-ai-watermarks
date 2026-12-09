@@ -54,9 +54,11 @@ LOGO_MIN_LUMA = 150
 TOPHAT_DELTA = 12
 
 DETECT_MIN_COVERAGE = 0.04  # unused by the tophat front-end (kept for config parity)
-# Calibrated against vendor and clean compatibility examples. The Arial-class
-# silhouette separates the wordmark from generic Latin UI text.
-DETECT_NCC_THRESHOLD = 0.42
+# The Arial-class silhouette does not fully separate the wordmark from bold Latin
+# text near the bottom edge: at 0.42 it filled "hiddenDeals" (0.428) and "DECEMBER"
+# (0.433) in two corpus uploads, destroying the text. 3,000 corpus controls peak at
+# 0.406; the corpus carrier scores 0.646 and the gallery example 0.976.
+DETECT_NCC_THRESHOLD = 0.50
 
 # Detection-silhouette geometry (fraction of the frame width): the wordmark,
 # measured 0.10 wide with aspect 0.26.

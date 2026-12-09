@@ -149,9 +149,11 @@ class TestPillGate:
 
         def fake_detect(self: KnownMark, image: object, *, provenance: bool = False) -> MarkDetection:
             calls.append(self.key)
-            return MarkDetection(
-                self.key, labels.get(self.key, self.key), "loc", self.key in keys, 0.6, (10, 10, 40, 40)
-            )
+            # Each mark sits in its own corner, as real pills and wordmarks do: the
+            # arbiter keeps only one mark per overlapping region.
+            x = 10 + 50 * sorted(labels).index(self.key) if self.key in labels else 200
+            label = labels.get(self.key, self.key)
+            return MarkDetection(self.key, label, "loc", self.key in keys, 0.6, (x, 10, 40, 40))
 
         def fake_detect_both(self: KnownMark, image: object) -> tuple[MarkDetection, MarkDetection]:
             d = fake_detect(self, image)

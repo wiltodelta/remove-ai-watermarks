@@ -97,6 +97,7 @@ A detector is split into a trust-level-blind scan and a verdict that applies the
 
 - Put a per-mark demotion in the `_post_gate` hook (or, for a whole-scan precondition like LibLibAI's size floor, in `_scan`), never in a `detect` override, which `detect_both` cannot see. `TestSinglePassPerception` asserts `detect_both` equals two `detect` calls field for field.
 - Detection and the removal mask read one sweep: the winning box travels on `TextMarkDetection.match_box` and the registry threads the detection into the mask builder. Never let a mask path re-run its own sweep.
+- `_aligned_alpha_mask` grows a dilated footprint over glyph evidence (`grow_to_glyph_evidence`). A probe that measures the ring around a footprint, such as Doubao's stroke and glow test, must align with `grow=False`, or the grown strokes move its ring past what it looks for. Replay any footprint change on real carriers and compare masks before and after: synthetic renders passed both ways in this case.
 - When the research lattice runtime in `scripts/synthid_runtime/` routes by image geometry, preserve the returned `SynthIDDetection.detector` in score manifests and downstream routers. Record an inactive expert as explicitly unsupported; never attribute a routed large-image score to the fixed expert. This expert is not part of the public package.
 
 The C2PA manifest-store JSON is not stable across reads (the reader regenerates manifest URNs and instance ids). Compare the derived `c2pa_info`, never the raw store.
