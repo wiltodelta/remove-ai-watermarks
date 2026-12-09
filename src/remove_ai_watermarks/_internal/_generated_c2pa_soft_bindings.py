@@ -1,7 +1,7 @@
 """Generated C2PA soft-binding registry; do not edit by hand.
 
 Source: https://raw.githubusercontent.com/c2pa-org/softbinding-algorithm-list/main/softbinding-algorithm-list.json
-Revision: 643cb2259b5988649c239b16fa573f87e58e6104
+Revision: d8040bfeba85e303095b40d432c7b7d20bd7b959
 Source license: CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)
 Changes: validated, ordered, and reduced to fields used at runtime; descriptions
 are shortened to their first sentence for display.
@@ -12,7 +12,7 @@ from __future__ import annotations
 C2PA_SOFT_BINDING_SOURCE_URL = (
     "https://raw.githubusercontent.com/c2pa-org/softbinding-algorithm-list/main/softbinding-algorithm-list.json"
 )
-C2PA_SOFT_BINDING_SOURCE_REVISION = "643cb2259b5988649c239b16fa573f87e58e6104"
+C2PA_SOFT_BINDING_SOURCE_REVISION = "d8040bfeba85e303095b40d432c7b7d20bd7b959"
 C2PA_SOFT_BINDING_SOURCE_LICENSE = "CC BY 4.0"
 
 C2PA_SOFT_BINDING_ROWS: tuple[
@@ -33,7 +33,7 @@ C2PA_SOFT_BINDING_ROWS: tuple[
         2,
         "org.atsc.a336",
         "watermark",
-        ("audio", "video", "image"),
+        ("audio", "video"),
         (),
         "ATSC watermarking (A/334, A/335, A/336)",
         "2024-05-17T15:43:00.000Z",

@@ -14,6 +14,12 @@ on:
       - "docs/source-classify-hf/**"
       - "scripts/publish_source_classify_hf.py"
       - "scripts/templates/raiw-source-classify-sync-release.yml"
+      - "scripts/templates/raiw-source-classify/**"
+      - "src/remove_ai_watermarks/source_classify.py"
+      - "src/remove_ai_watermarks/_internal/forensic_124d.py"
+      - "src/remove_ai_watermarks/_internal/source_spectral.py"
+      - "src/remove_ai_watermarks/_internal/image_math.py"
+      - "src/remove_ai_watermarks/_internal/source_features_v4.py"
       - ".github/workflows/publish-source-classify-hf.yml"
   workflow_dispatch:
     inputs:

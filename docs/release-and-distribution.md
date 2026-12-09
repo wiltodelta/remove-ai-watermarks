@@ -95,8 +95,10 @@ GitHub Releases, a freeze tag in this repository, or Hugging Face Hub), verifies
 its SHA-256, uploads that file plus the tracked `README.md`, `metrics.json`,
 `website-content.json`, `infer.py`, `benchmark.py`, and `demo.ipynb` under
 `docs/source-classify-hf/` and a synthesized `config.json` to Hugging Face
-(while deleting retired Hub model repositories), pushes the lightweight GitHub
-repository tree to `wiltodelta/raiw-source-classify` over SSH using the
+(while deleting retired Hub model repositories), pushes the standalone GitHub
+repository tree (including the auto-synced `raiw_source_classify` Python
+package, `Dockerfile`, and `.github/workflows/docker.yml` for GHCR) to
+`wiltodelta/raiw-source-classify` over SSH using the
 repository-scoped deploy key `RAIW_SOURCE_CLASSIFY_DEPLOY_KEY` (which in turn
 runs `wiltodelta/raiw-source-classify`'s `.github/workflows/sync-release.yml`
 under its own `GITHUB_TOKEN` to ensure the non-prerelease GitHub Release carries

@@ -70,8 +70,10 @@ RETIRED_FILES = (
     "multi-provider-source-v5.npz",
 )
 CARD_DIR = REPO_ROOT / "docs" / "source-classify-hf"
+GITHUB_TEMPLATE_DIR = REPO_ROOT / "scripts" / "templates" / "raiw-source-classify"
 GITHUB_WORKFLOW_TEMPLATE = REPO_ROOT / "scripts" / "templates" / "raiw-source-classify-sync-release.yml"
 GITHUB_WORKFLOW_REL = ".github/workflows/sync-release.yml"
+GITHUB_DOCKER_WORKFLOW_REL = ".github/workflows/docker.yml"
 TRACKED_CARD_FILES = (
     "README.md",
     "metrics.json",
@@ -80,8 +82,61 @@ TRACKED_CARD_FILES = (
     "benchmark.py",
     "demo.ipynb",
 )
+STANDALONE_TEMPLATE_MAP: dict[str, Path] = {
+    "pyproject.toml": GITHUB_TEMPLATE_DIR / "pyproject.toml",
+    "Dockerfile": GITHUB_TEMPLATE_DIR / "Dockerfile",
+    GITHUB_DOCKER_WORKFLOW_REL: GITHUB_TEMPLATE_DIR / "docker.yml",
+    "raiw_source_classify/__init__.py": GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "__init__.py",
+    "raiw_source_classify/_compat.py": GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "_compat.py",
+    "raiw_source_classify/cli.py": GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "cli.py",
+    "raiw_source_classify/server.py": GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "server.py",
+    "raiw_source_classify/_internal/__init__.py": (
+        GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "_internal" / "__init__.py"
+    ),
+}
+STANDALONE_SOURCE_MAP: dict[str, Path] = {
+    "raiw_source_classify/source_classify.py": _REPO_SRC / "remove_ai_watermarks" / "source_classify.py",
+    "raiw_source_classify/_internal/forensic_124d.py": (
+        _REPO_SRC / "remove_ai_watermarks" / "_internal" / "forensic_124d.py"
+    ),
+    "raiw_source_classify/_internal/source_spectral.py": (
+        _REPO_SRC / "remove_ai_watermarks" / "_internal" / "source_spectral.py"
+    ),
+    "raiw_source_classify/_internal/image_math.py": (
+        _REPO_SRC / "remove_ai_watermarks" / "_internal" / "image_math.py"
+    ),
+    "raiw_source_classify/_internal/source_features_v4.py": (
+        _REPO_SRC / "remove_ai_watermarks" / "_internal" / "source_features_v4.py"
+    ),
+}
+_STANDALONE_IMPORT_REWRITES: tuple[tuple[str, str], ...] = (
+    (
+        "from remove_ai_watermarks._internal.utils import model_cache_dir, staged_sibling",
+        "from raiw_source_classify._compat import model_cache_dir, staged_sibling",
+    ),
+    (
+        "from remove_ai_watermarks.optional_deps import module_available",
+        "from raiw_source_classify._compat import module_available",
+    ),
+    (
+        "from remove_ai_watermarks import image_io",
+        "from raiw_source_classify import _compat as image_io",
+    ),
+    (
+        "from remove_ai_watermarks._internal.",
+        "from raiw_source_classify._internal.",
+    ),
+)
 PUBLIC_FILES = (*TRACKED_CARD_FILES, CONFIG_FILE, MODEL_FILE)
-GITHUB_TRACKED_FILES = (*TRACKED_CARD_FILES, CONFIG_FILE, "LICENSE", ".gitignore", GITHUB_WORKFLOW_REL)
+GITHUB_TRACKED_FILES = (
+    *TRACKED_CARD_FILES,
+    CONFIG_FILE,
+    "LICENSE",
+    ".gitignore",
+    GITHUB_WORKFLOW_REL,
+    *STANDALONE_TEMPLATE_MAP,
+    *STANDALONE_SOURCE_MAP,
+)
 WEBSITE_SECTIONS = ("## Model architecture", "## Evaluation")
 FORBIDDEN_VISITOR_COPY = (
     "<",
@@ -212,21 +267,45 @@ def stage_release(
     )
 
 
+def _rewrite_standalone_source(rel_name: str, source_text: str) -> str:
+    """Rewrite internal package imports so staged files run without ``remove_ai_watermarks``."""
+    import re
+
+    rewritten = source_text
+    for old, new in _STANDALONE_IMPORT_REWRITES:
+        rewritten = rewritten.replace(old, new)
+    if re.search(r"^\s*(?:from|import)\s+remove_ai_watermarks\b", rewritten, re.MULTILINE):
+        raise SystemExit(f"standalone rewrite left remove_ai_watermarks import in {rel_name}")
+    return rewritten
+
+
 def stage_github_repo(
     dest: Path,
     *,
     github_release_tag: str | None = None,
 ) -> None:
-    """Stage the lightweight public GitHub repository tree (weights stay in GitHub Releases)."""
+    """Stage the standalone public GitHub repository tree (weights stay in GitHub Releases)."""
+    extra_sources: dict[str, Path] = {
+        "LICENSE": REPO_ROOT / "LICENSE",
+        GITHUB_WORKFLOW_REL: GITHUB_WORKFLOW_TEMPLATE,
+        **STANDALONE_TEMPLATE_MAP,
+    }
     _stage_card_bundle(
         dest,
-        {
-            "LICENSE": REPO_ROOT / "LICENSE",
-            GITHUB_WORKFLOW_REL: GITHUB_WORKFLOW_TEMPLATE,
-        },
+        extra_sources,
         github_release_tag=github_release_tag,
         strip_frontmatter=True,
     )
+    missing_src = [str(path) for path in STANDALONE_SOURCE_MAP.values() if not path.is_file()]
+    if missing_src:
+        raise SystemExit(f"missing standalone runtime files: {', '.join(missing_src)}")
+    for rel_name, src_path in STANDALONE_SOURCE_MAP.items():
+        out_path = dest / rel_name
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(
+            _rewrite_standalone_source(rel_name, src_path.read_text(encoding="utf-8")),
+            encoding="utf-8",
+        )
     (dest / ".gitignore").write_text(GITHUB_GITIGNORE, encoding="utf-8")
 
 

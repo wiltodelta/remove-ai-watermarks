@@ -1,0 +1,58 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "raiw-source-classify"
+version = "0.10.0"
+description = "CPU-only, Apache-2.0, pickle-free 10-provider AI image source-pipeline and synthetic-image classifier (no PyTorch required)."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [
+    { name = "Victor Kuznetsov" },
+]
+keywords = [
+    "ai-image-detection",
+    "image-forensics",
+    "source-attribution",
+    "open-set-classification",
+    "onnx",
+    "onnxruntime",
+    "synthetic-image-detection",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+]
+dependencies = [
+    "huggingface-hub>=0.23",
+    "numpy>=1.26",
+    "onnxruntime>=1.18",
+    "opencv-python-headless>=4.9",
+    "pillow>=10.0",
+]
+
+[project.optional-dependencies]
+heif = ["pillow-heif>=0.16"]
+
+[project.urls]
+Homepage = "https://huggingface.co/wiltodelta/raiw-source-classify"
+Repository = "https://github.com/wiltodelta/raiw-source-classify"
+Leaderboard = "https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard"
+Demo = "https://raiw.cc/which-ai-made-this-image"
+
+[project.scripts]
+raiw-source-classify = "raiw_source_classify.cli:main"
+raiw-source-classify-server = "raiw_source_classify.server:main"
+
+[tool.setuptools.packages.find]
+include = ["raiw_source_classify*"]

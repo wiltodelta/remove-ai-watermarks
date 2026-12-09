@@ -29,12 +29,59 @@ This repository contains the unified (`67.00 MB`), CPU-only, pickle-free (`allow
 
 This model is **not a SynthID detector** and does not decode or verify any cryptographic or invisible watermark payload (`watermark_truth="unknown"`). Its labels describe complete generation and export pixel pipelines, so renderer, geometry, encoding, post-processing, and watermark state may be confounded. `unknown` does not mean that SynthID is absent, and a provider label does not prove that SynthID is present.
 
-## Quickstart (NumPy + ONNX Runtime CPU, no PyTorch required)
+## Why use this model? (20-detector open benchmark)
 
 [![Hugging Face Weights](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-wiltodelta%2Fraiw--source--classify-yellow)](https://huggingface.co/wiltodelta/raiw-source-classify)
 [![GitHub Release](https://img.shields.io/github/v/release/wiltodelta/raiw-source-classify?label=GitHub%20weights)](https://github.com/wiltodelta/raiw-source-classify/releases/latest)
 [![Leaderboard](https://img.shields.io/badge/%F0%9F%A4%97%20Leaderboard-20%20detectors-blue)](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/wiltodelta/raiw-source-classify/blob/main/demo.ipynb)
+
+Evaluated on the reproducible 578-image open benchmark (`200` non-AI false-positive traps across camera photos, UI screenshots, science diagrams, and scanned documents + `378` native and transcoded AI images; full 20-model matrix on the [interactive leaderboard](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard)):
+
+| Model | License | Weights | CPU ms | Non-AI FPR (200 traps) | AI Recall (378) | Provider + version |
+|---|---|---:|---:|---:|---:|---|
+| **`wiltodelta/raiw-source-classify`** | **Apache-2.0** | **67 MB** | **372 ms** | **0.0%** | **82.8%** (93.6% native) | **10 families + version** |
+| `s-gehring/detectra-openfake` | CC-BY-NC-4.0 (non-commercial) | 29 MB | 305 ms | 0.0% | 91.5% | No |
+| `OwensLab/commfor-model-384` | MIT | 83 MB | 260 ms | 0.0% | 57.1% | No |
+| `abacusai/Smaug-AI-Image-Detector` | Apache-2.0 | 837 MB | 29,473 ms | 3.5% | 85.2% | No |
+| `Sumsub/Sumsub-ffs-synthetic-2.0` | CC-BY-SA-3.0 | 758 MB | 2,537 ms | 31.5% | 89.7% | No |
+| `umm-maybe/AI-image-detector` | CC-BY-4.0 | 332 MB | 1,079 ms | 27.0% | 14.0% | No |
+
+## Quickstart (NumPy + ONNX Runtime CPU, no PyTorch required)
+
+### 1. Standalone Python package (no `remove-ai-watermarks` required)
+
+```bash
+pip install "git+https://github.com/wiltodelta/raiw-source-classify.git"
+```
+
+```python
+from raiw_source_classify import SourceClassifier
+
+clf = SourceClassifier.from_pretrained("wiltodelta/raiw-source-classify")
+res = clf.classify("image.jpg")
+print(res.label, res.version_subfamily, res.synthetic_detected, round(res.synthetic_probability, 4))
+# e.g. 'openai' 'openai:gpt_image_1_5' True 0.9942  (native AI export)
+# e.g. 'unknown' None True 0.9412                  (foreign 1024x1024 transcoded AI image)
+# e.g. 'unknown' None False 0.0084                 (camera photo, UI screenshot, diagram, or scanned document)
+```
+
+Or via the standalone CLI:
+
+```bash
+raiw-source-classify image.jpg --json
+```
+
+### 2. Docker HTTP microservice (any language: Go, Node, Rust, Java, n8n)
+
+```bash
+docker run -p 8000:8000 ghcr.io/wiltodelta/raiw-source-classify:latest
+curl -X POST -F "file=@image.jpg" http://localhost:8000/classify
+# or raw binary body:
+curl -X POST --data-binary @image.jpg http://localhost:8000/classify
+```
+
+### 3. Via `remove-ai-watermarks` or zero-setup `uv run`
 
 ```bash
 pip install "remove-ai-watermarks[source-classify]"
@@ -45,9 +92,6 @@ import remove_ai_watermarks as raiw
 
 res = raiw.classify_source("image.jpg")
 print(res.label, res.version_subfamily, res.synthetic_detected, round(res.synthetic_probability, 4))
-# e.g. 'openai' 'openai:gpt_image_1_5' True 0.9942  (native AI export)
-# e.g. 'unknown' None True 0.9412                  (foreign 1024x1024 transcoded AI image)
-# e.g. 'unknown' None False 0.0084                 (camera photo, UI screenshot, diagram, or scanned document)
 ```
 
 Command line (installed CLI or zero-setup `uv run` with the bundled `infer.py` and open-detector `benchmark.py` from Hugging Face or GitHub):
@@ -121,4 +165,16 @@ The operating point was selected strictly on parent-disjoint calibration partiti
 
 ## Intended use
 
-Install `remove-ai-watermarks[source-classify]` and call the explicit Python API `classify_source(path)` or CLI command `remove-ai-watermarks classify-source <IMAGE>`. `identify` does not run this model. Set `RAIW_SOURCE_CLASSIFY_WEIGHTS` to the `.npz` file or its parent directory for offline deployments.
+Use the standalone `raiw_source_classify` package, the Docker HTTP microservice (`POST /classify`), or `remove-ai-watermarks[source-classify]` (`classify_source(path)` / `remove-ai-watermarks classify-source <IMAGE>`). `identify` in `remove-ai-watermarks` does not run this model. Set `RAIW_SOURCE_CLASSIFY_WEIGHTS` to the `.npz` file or its parent directory for offline deployments.
+
+## Citation
+
+```bibtex
+@misc{kuznetsov2026raiwsourceclassify,
+  author       = {Victor Kuznetsov},
+  title        = {RAIW Multi-Provider Source-Pipeline and Synthetic-Image Classifier (v10)},
+  year         = {2026},
+  howpublished = {\url{https://huggingface.co/wiltodelta/raiw-source-classify}},
+  note         = {Open-set 10-provider CPU ONNX + 512-d pixel-forensics classifier, Apache-2.0}
+}
+```

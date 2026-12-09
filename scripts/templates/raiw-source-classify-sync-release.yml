@@ -39,6 +39,7 @@ jobs:
             /docs/source-classify-hf \
             /scripts/publish_source_classify_hf.py \
             /scripts/templates/raiw-source-classify-sync-release.yml \
+            /scripts/templates/raiw-source-classify \
             /src/remove_ai_watermarks
 
       - name: Pull upstream card changes on schedule or manual run

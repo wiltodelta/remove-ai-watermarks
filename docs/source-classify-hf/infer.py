@@ -50,8 +50,20 @@ def _sha256_file(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def _load_runtime() -> Any:
+    """Prefer standalone ``raiw_source_classify`` when available, else ``remove_ai_watermarks.source_classify``."""
+    try:
+        from raiw_source_classify import source_classify as sc
+
+        return sc
+    except ImportError:
+        from remove_ai_watermarks import source_classify as sc
+
+        return sc
+
+
 def _resolve_artifact_path(weights_path: Path | None = None) -> Path:
-    from remove_ai_watermarks import source_classify as sc
+    sc = _load_runtime()
 
     resolver = getattr(sc, "resolve_weights_path", None)
     if callable(resolver):
@@ -189,11 +201,11 @@ def classify_targets(
     weights_path: Path | None = None,
 ) -> list[dict[str, Any]]:
     """Run `classify_source` over image files or directories and return JSON-ready rows."""
-    import remove_ai_watermarks as raiw
+    sc = _load_runtime()
 
     rows: list[dict[str, Any]] = []
     for image_path in _expand_targets(targets):
-        res = raiw.classify_source(image_path, weights_path=weights_path)
+        res = sc.classify_source(image_path, weights_path=weights_path)
         rows.append({"path": str(image_path), **res.to_dict()})
     return rows
 
