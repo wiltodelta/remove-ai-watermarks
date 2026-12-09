@@ -209,6 +209,11 @@ class TextMarkConfig:
     ladder: tuple[float, ...] = (0.8, 1.0, 1.25)
     rivals: tuple[str, ...] = ()
     rival_margin: float = 0.10
+    # Floor on ``glyph_detail_ncc`` between the winning match and the glyph silhouette,
+    # checked once the NCC gate accepts. Ordinary text and stripes can match a wordmark's
+    # coarse 1D envelope (word lengths, line height) while their 2D strokes do not, so
+    # this demotes them at either trust level. 0 disables it.
+    min_glyph_detail_ncc: float = 0.0
     # Multiplier applied to detect_ncc_threshold when provenance confirms the vendor.
     # Per-mark, NOT shared: see _DEFAULT_PROVENANCE_NCC_FACTOR for the measured
     # precision that forced the split. Last field so it can carry a default.
@@ -828,7 +833,11 @@ class TextMarkEngine:
         det.confidence = scan.score
         # Short-circuit is load-bearing: _rival_margin_ok scores every rival template
         # and logs its own rejection line, so it must stay unevaluated below threshold.
-        det.detected = scan.score >= threshold and self._rival_margin_ok(scan.score, scan.box, scan.base)
+        det.detected = (
+            scan.score >= threshold
+            and self._rival_margin_ok(scan.score, scan.box, scan.base)
+            and self._glyph_detail_ok(scan)
+        )
         logger.debug(
             "%s detect (%s): coverage=%.3f ncc=%.2f thr=%.2f detected=%s",
             c.name,
@@ -839,6 +848,17 @@ class TextMarkEngine:
             det.detected,
         )
         return self._post_gate(det, scan)
+
+    def _glyph_detail_ok(self, scan: TextMarkScan) -> bool:
+        """Whether the match's 2D strokes reach ``min_glyph_detail_ncc`` (see the config)."""
+        if self.config.min_glyph_detail_ncc <= 0.0:
+            return True
+        patch = scan.match_patch
+        silhouette = self._glyph_silhouette()
+        if patch is None or silhouette is None or patch.size == 0:
+            return True
+        template = cv2.resize(silhouette, (patch.shape[1], patch.shape[0]), interpolation=cv2.INTER_AREA)
+        return glyph_detail_ncc(patch, template) >= self.config.min_glyph_detail_ncc
 
     def _post_gate(self, det: TextMarkDetection, scan: TextMarkScan) -> TextMarkDetection:
         """Per-mark demotion applied after the shared threshold, for both trust levels.

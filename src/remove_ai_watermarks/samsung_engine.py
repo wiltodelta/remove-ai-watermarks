@@ -106,6 +106,10 @@ _CONFIG = TextMarkConfig(
     detect_frontend="tophat",
     ladder=(1.0,),
     provenance_ncc_factor=PROVENANCE_NCC_FACTOR,
+    # Every variant inherits this floor. A Fraktur document caption (0.51) and a
+    # 275-pixel striped thumbnail (0.65) cleared their NCC gates with glyph detail
+    # 0.08, while the real corpus labels scored 0.23-0.62.
+    min_glyph_detail_ncc=0.15,
     alpha_width_frac=_ALPHA_WIDTH_FRAC,
     alpha_height_frac=_ALPHA_HEIGHT_FRAC,
     min_gw=16,
@@ -152,6 +156,12 @@ class _RussianSamsungEngine(BoxTextMarkEngine):
     _BOX_PAD_LEFT_HEIGHT = 1.5
     _BOX_PAD_Y = 2
     _BOX_DEFAULT_DILATE = 2
+
+    def _glyph_detail_ok(self, scan: TextMarkScan) -> bool:
+        # This pass matches a horizontal stroke-gradient map, not the glyph silhouette
+        # the shared glyph-detail floor compares against (a real outlined label scores
+        # about 0), so the floor does not apply to it.
+        return True
 
     def _dx_template(self) -> NDArray[Any] | None:
         asset = self.config.asset_name
@@ -284,7 +294,17 @@ _TOPHAT_SHORT: dict[str, Any] = {
 # no flat capture exists. Its one corpus carrier scores 0.58 at 0.30 of the short side
 # and 3,000 corpus controls stay at or below 0.38.
 _JA_WIDTH_FRAC = 0.30
+# Spanish ``Contenido generado por IA`` glyph geometry, shared by its two layouts.
+_ES_ASSET = "samsung_es_alpha.png"
+_ES_WIDTH_FRAC = 0.310
+_ES_HEIGHT_FRAC = 0.310 * 46 / 591
 _JA_GATE = 0.48
+
+# Spanish ``Contenido generado por IA`` on large portrait photos scales with the short
+# side, like the Russian and English labels below. Its two corpus carriers score 0.48
+# and 0.61 on the short-side pass (0.24 and 0.32 on the width-sized one), and 3,000
+# corpus controls stay at or below 0.43.
+_ES_SHORT_GATE = 0.47
 
 
 class SamsungEngine(TextMarkVariantsMixin):
@@ -339,10 +359,10 @@ class SamsungEngine(TextMarkVariantsMixin):
             _RussianSamsungEngine(
                 replace(
                     _LATIN_SHORT_CONFIG,
-                    asset_name="samsung_es_alpha.png",
+                    asset_name=_ES_ASSET,
                     width_frac=0.380,
-                    alpha_width_frac=0.310,
-                    alpha_height_frac=0.310 * 46 / 591,
+                    alpha_width_frac=_ES_WIDTH_FRAC,
+                    alpha_height_frac=_ES_HEIGHT_FRAC,
                     detect_ncc_threshold=0.35,
                     provenance_ncc_factor=0.31 / 0.35,
                 )
@@ -385,6 +405,17 @@ class SamsungEngine(TextMarkVariantsMixin):
                     alpha_height_frac=0.2345 * 58 / 598,
                     **_TOPHAT_SHORT,
                     detect_ncc_threshold=0.52,
+                )
+            ),
+            _KoreanSamsungEngine(
+                replace(
+                    _LATIN_SHORT_CONFIG,
+                    name="Samsung Galaxy AI (es, short-side top-hat)",
+                    asset_name=_ES_ASSET,
+                    alpha_width_frac=_ES_WIDTH_FRAC,
+                    alpha_height_frac=_ES_HEIGHT_FRAC,
+                    **_TOPHAT_SHORT,
+                    detect_ncc_threshold=_ES_SHORT_GATE,
                 )
             ),
             _KoreanSamsungEngine(
