@@ -31,6 +31,7 @@ This model is **not a SynthID detector** and does not decode or verify any crypt
 
 ## Why use this model? (20-detector open benchmark)
 
+[![PyPI](https://img.shields.io/pypi/v/raiw-source-classify?logo=pypi&logoColor=white)](https://pypi.org/project/raiw-source-classify/)
 [![Hugging Face Weights](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-wiltodelta%2Fraiw--source--classify-yellow)](https://huggingface.co/wiltodelta/raiw-source-classify)
 [![GitHub Release](https://img.shields.io/github/v/release/wiltodelta/raiw-source-classify?label=GitHub%20weights)](https://github.com/wiltodelta/raiw-source-classify/releases/latest)
 [![Leaderboard](https://img.shields.io/badge/%F0%9F%A4%97%20Leaderboard-20%20detectors-blue)](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard)
@@ -52,7 +53,7 @@ Evaluated on the reproducible 578-image open benchmark (`200` non-AI false-posit
 ### 1. Standalone Python package (no `remove-ai-watermarks` required)
 
 ```bash
-pip install "git+https://github.com/wiltodelta/raiw-source-classify.git"
+pip install raiw-source-classify
 ```
 
 ```python
