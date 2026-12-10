@@ -409,9 +409,12 @@ container with compatible public decoders, or `--invisible` (`--no-invisible` is
 the default) with `--invisible-scheme` (`auto`, `videoseal`, `pixelseal`, or
 `chunkyseal`) to inspect video frames for blind public-model watermarks and
 include `invisible_detections` (`remove-ai-watermarks[video-detect]`) plus a
-suggested `recommended_recipe` when signals are detected. A result with no signals is reported as unknown,
-not clean, because proprietary pixel watermarks have no public local decoder.
-`--no-visible` performs metadata-only inspection (or metadata + audio when `--audio` is set).
+suggested `recommended_recipe` when signals are detected. The text report
+displays the status under `Public frame watermark checks` or shows `not checked`
+when disabled. Proprietary frame watermarks such as Seedance, Meta Content Seal,
+and SynthID remain unverified locally, including when a public decoder returns
+`not_detected`. An overall verdict of `unknown` means the enabled local checks
+found no supported signals. Use `--no-visible` to skip the visible-mark scan.
 The text report lists invisible watermark hints; JSON exposes them as
 `invisible_watermark_hints`. These name C2PA-declared watermark schemes,
 supported SynthID metadata, or Amazon Nova Reel from Bedrock video provenance.

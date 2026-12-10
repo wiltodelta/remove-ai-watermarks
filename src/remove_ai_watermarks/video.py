@@ -867,12 +867,11 @@ def identify_video(
     meta_platform = _platform_from_video_metadata(markers) if claims_ai else None
     has_signal = claims_ai or selected_mark is not None or any_audio_detected or inv_status == "detected"
     invisible_hints = _video_invisible_watermark_hints(markers, claims_ai=claims_ai, platform=meta_platform)
-    caveats = ["No public local decoder can verify proprietary pixel watermarks such as video SynthID."]
+    caveats = [
+        "Proprietary frame watermarks, including Seedance, Meta Content Seal, and SynthID, remain unverified locally."
+    ]
     if check_invisible:
-        caveats.append(
-            "Frame watermark checks cover pinned public VideoSeal/PixelSeal/ChunkySeal decoders only; "
-            "proprietary keys such as Meta Content Seal v4 or SynthID remain unverified locally."
-        )
+        caveats.append("Frame watermark checks cover the selected public VideoSeal, PixelSeal, or ChunkySeal decoders.")
     if invisible_hints:
         caveats.append(
             "Invisible watermark hints come from metadata declarations or provider policy, not a pixel detection. "

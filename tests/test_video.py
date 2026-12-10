@@ -1350,6 +1350,28 @@ class TestVideoMetadataCli:
 
 
 class TestVideoProvenanceCli:
+    @pytest.mark.parametrize("check_public", [False, True])
+    def test_public_watermark_status_keeps_seedance_unverified(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, check_public: bool
+    ) -> None:
+        from remove_ai_watermarks.video_messages import VideoWatermarkPresenceReport
+
+        source = tmp_path / "source.mp4"
+        source.write_bytes(_MP4_FTYP)
+        public_result = VideoWatermarkPresenceReport(source, "", "videoseal", "not_detected", 1, None, None, None)
+        monkeypatch.setattr(
+            "remove_ai_watermarks.video_messages.detect_video_watermark_presence",
+            lambda *args, **kwargs: public_result,
+        )
+        args = ["video", "identify", str(source), "--no-visible"]
+        if check_public:
+            args.extend(["--invisible", "--invisible-scheme", "videoseal"])
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 0, result.output
+        expected = "videoseal=not_detected" if check_public else "not checked"
+        assert f"Public frame watermark checks: {expected}" in result.output
+        assert "Seedance, Meta Content Seal, and SynthID, remain unverified locally" in " ".join(result.output.split())
+
     @pytest.mark.parametrize(
         "algorithm",
         ["io.iscc.v0", "com.adobe.icn.dense", "com.microsoft.invismark.1", "com.adobe.flowmark.A"],

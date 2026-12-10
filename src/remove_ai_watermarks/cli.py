@@ -2204,7 +2204,9 @@ def cmd_video_identify(
             ", ".join(f"{d.scheme}={d.status}" for d in report.invisible_detections)
             or report.invisible_watermark_status
         )
-        console.print(f"  Invisible frame watermarks: {inv_details}")
+        console.print(f"  Public frame watermark checks: {inv_details}")
+    else:
+        console.print("  Public frame watermark checks: not checked")
     if report.recommended_recipe is not None:
         console.print(f"  Recommended recipe: {report.recommended_recipe}")
     if report.invisible_watermark_hints:
