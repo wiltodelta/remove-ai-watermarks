@@ -2961,6 +2961,84 @@ class TestVideoVisibleScan:
         monkeypatch.setattr(video_visible, "_cgroup_cpu_limit", lambda: 2)
         assert video_visible._scan_worker_count() <= 2
 
+    def test_identify_only_lowers_dense_frame_limit_for_4k_clips(self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+        from remove_ai_watermarks import video_visible
+        from remove_ai_watermarks.video_visible import FrameLocalization, scan_video_marks, stabilize_localizations
+
+        assert video_visible._identify_dense_frame_limit(1920, 1080) == video_visible._IDENTIFY_DENSE_FRAME_LIMIT
+        assert (
+            video_visible._identify_dense_frame_limit(3840, 2160) == video_visible._IDENTIFY_HIGH_RES_DENSE_FRAME_LIMIT
+        )
+
+        total = 160
+        box = (4, 4, 16, 8)
+        monkeypatch.setattr(video_visible, "_prepare_frame", lambda _f: None)
+
+        def run_case(width: int, height: int) -> tuple[int, dict[str, video_visible.VideoScan]]:
+            decoded: list[int] = []
+            frame = np.broadcast_to(np.zeros((1, 1, 3), dtype=np.uint8), (height, width, 3))
+
+            class FakeCapture:
+                def __init__(self) -> None:
+                    self._idx = 0
+
+                def isOpened(self) -> bool:
+                    return True
+
+                def get(self, prop: int) -> float:
+                    return {
+                        cv2.CAP_PROP_FRAME_WIDTH: float(width),
+                        cv2.CAP_PROP_FRAME_HEIGHT: float(height),
+                        cv2.CAP_PROP_FPS: 24.0,
+                        cv2.CAP_PROP_FRAME_COUNT: float(total),
+                    }[prop]
+
+                def grab(self) -> bool:
+                    if self._idx >= total:
+                        return False
+                    self._idx += 1
+                    return True
+
+                def retrieve(self) -> tuple[bool, np.ndarray]:
+                    decoded.append(self._idx - 1)
+                    return True, frame
+
+                def read(self) -> tuple[bool, np.ndarray]:
+                    if self._idx >= total:
+                        return False, frame
+                    decoded.append(self._idx)
+                    self._idx += 1
+                    return True, frame
+
+                def release(self) -> None:
+                    pass
+
+            monkeypatch.setattr(video_visible, "open_video_capture", lambda _src: FakeCapture())
+            monkeypatch.setattr(
+                video_visible,
+                "detect_kling_frame",
+                lambda _f, *, frame_index, prepared=None: (
+                    FrameLocalization(frame_index, 0.72, box)
+                    if frame_index < 24
+                    else FrameLocalization(frame_index, 0.0, None)
+                ),
+            )
+            scans = scan_video_marks(
+                tmp_path / f"{width}x{height}.mp4",
+                ("kling",),
+                collect_timestamps=False,
+                identify_only=True,
+            )
+            return len(decoded), scans
+
+        decoded_1080, scans_1080 = run_case(1920, 1080)
+        decoded_4k, scans_4k = run_case(3840, 2160)
+        assert any(stabilize_localizations("kling", scans_1080["kling"].detections))
+        assert any(stabilize_localizations("kling", scans_4k["kling"].detections))
+        # 1080p stays in full Pass 2 (160 frames); 4K switches to bounded probe + local verify (< 90 frames).
+        assert decoded_1080 == total
+        assert decoded_4k < 90
+
     def test_veo_pyramid_detects_relocated_diamond_on_1080p(self):
         from remove_ai_watermarks import video_visible
 

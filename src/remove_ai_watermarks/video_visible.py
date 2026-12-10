@@ -2768,11 +2768,20 @@ def _carry_supported_regions(accepted: list[Region | None], confirmed_positions:
 _COARSE_SCAN_STRIDE = 4
 _COARSE_MIN_CLIP_FRAMES = 24
 _IDENTIFY_DENSE_FRAME_LIMIT = 250
+_IDENTIFY_HIGH_RES_PIXELS = 1920 * 1080
+_IDENTIFY_HIGH_RES_DENSE_FRAME_LIMIT = 90
 _IDENTIFY_OPENING_END = 72
 _IDENTIFY_OPENING_STRIDE = 8
 _IDENTIFY_CLIP_PROBES = 28
 _IDENTIFY_MAX_VERIFY_CLUSTERS = 3
 _MAX_SCAN_WORKERS = 8
+
+
+def _identify_dense_frame_limit(width: int, height: int) -> int:
+    """Lower the dense identify ceiling above 1080p so short 4K clips avoid full-clip Pass 2."""
+    if width * height > _IDENTIFY_HIGH_RES_PIXELS:
+        return _IDENTIFY_HIGH_RES_DENSE_FRAME_LIMIT
+    return _IDENTIFY_DENSE_FRAME_LIMIT
 
 
 def _cgroup_cpu_limit() -> int | None:
@@ -2921,7 +2930,10 @@ def _scan_video_detectors(
     try:
         probed_timestamps = probe_video_timestamps(source) if collect_timestamps else ()
         use_probe_identify = (
-            identify_only and frame_stride == 1 and bool(detectors) and estimated_frames > _IDENTIFY_DENSE_FRAME_LIMIT
+            identify_only
+            and frame_stride == 1
+            and bool(detectors)
+            and estimated_frames > _identify_dense_frame_limit(width, height)
         )
         use_coarse = (
             not use_probe_identify
@@ -3100,8 +3112,8 @@ def scan_video_marks(
     Timestamp probing is optional because identification never encodes frames.
     Removal keeps it enabled so variable and non-zero-start timing is preserved.
     When ``identify_only=True``, clips longer than ``_IDENTIFY_DENSE_FRAME_LIMIT``
-    frames use bounded probing plus local dense verification windows instead of a
-    full-clip Pass 2.
+    frames (or ``_IDENTIFY_HIGH_RES_DENSE_FRAME_LIMIT`` above 1080p) use bounded
+    probing plus local dense verification windows instead of a full-clip Pass 2.
     """
     detectors = {
         "sora": detect_sora_frame,
