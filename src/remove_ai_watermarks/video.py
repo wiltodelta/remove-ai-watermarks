@@ -9,6 +9,7 @@ The visible pixel path reuses the image package's shared fill backends.
 
 from __future__ import annotations
 
+import inspect
 import logging
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -488,6 +489,7 @@ def _scan_or_probe_video_marks(
     *,
     markers: dict[str, str],
     collect_timestamps: bool = True,
+    identify_only: bool = False,
 ) -> tuple[dict[str, VideoScan], VideoScan]:
     """Scan active marks or probe the timeline when all marks are contradicted."""
     from remove_ai_watermarks.video_visible import probe_empty_video_scan, scan_video_marks
@@ -499,6 +501,8 @@ def _scan_or_probe_video_marks(
         extra["collect_timestamps"] = False
     if "jimeng_pill" in active_marks and _has_compact_capcut_provenance(markers):
         extra["compact_capcut"] = True
+    if identify_only and "identify_only" in inspect.signature(scan_video_marks).parameters:
+        extra["identify_only"] = True
     scans = scan_video_marks(source_path, active_marks, **extra)
     return scans, scans[active_marks[0]]
 
@@ -813,6 +817,7 @@ def identify_video(
             active_marks,
             collect_timestamps=False,
             markers=markers,
+            identify_only=True,
         )
         total_frames = len(base_scan.detections)
         selected_all = _select_stable_visible_marks(scans, markers, VIDEO_VISIBLE_MARKS)

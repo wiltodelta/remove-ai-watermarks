@@ -2859,6 +2859,127 @@ class TestVideoVisibleScan:
         assert len(prepared_ids) == 7
         assert len(set(prepared_ids)) == 1
 
+    def test_identify_only_uses_bounded_probe_and_local_verify_on_long_clips(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ):
+        from remove_ai_watermarks import video_visible
+        from remove_ai_watermarks.video_visible import FrameLocalization, scan_video_marks, stabilize_localizations
+
+        total = 400
+        frame = np.zeros((32, 32, 3), dtype=np.uint8)
+        opens = 0
+        decoded_indices: list[int] = []
+
+        class FakeLongCapture:
+            def __init__(self) -> None:
+                self._idx = 0
+
+            def isOpened(self) -> bool:
+                return True
+
+            def get(self, prop: int) -> float:
+                return {
+                    cv2.CAP_PROP_FRAME_WIDTH: 32.0,
+                    cv2.CAP_PROP_FRAME_HEIGHT: 32.0,
+                    cv2.CAP_PROP_FPS: 24.0,
+                    cv2.CAP_PROP_FRAME_COUNT: float(total),
+                }.get(prop, 0.0)
+
+            def grab(self) -> bool:
+                if self._idx >= total:
+                    return False
+                self._idx += 1
+                return True
+
+            def read(self) -> tuple[bool, np.ndarray | None]:
+                if self._idx >= total:
+                    return False, None
+                decoded_indices.append(self._idx)
+                self._idx += 1
+                return True, frame.copy()
+
+            def release(self) -> None:
+                pass
+
+        def open_fake(_source: Path) -> FakeLongCapture:
+            nonlocal opens
+            opens += 1
+            return FakeLongCapture()
+
+        monkeypatch.setattr(video_visible, "open_video_capture", open_fake)
+        # 1. Clean long clip: bounded probe count (< 45 vs 100 for stride=4) and zero Pass 2.
+        monkeypatch.setattr(
+            video_visible,
+            "detect_kling_frame",
+            lambda _f, *, frame_index, prepared=None: FrameLocalization(frame_index, 0.0, None),
+        )
+        clean = scan_video_marks(tmp_path / "clean.mp4", ("kling",), collect_timestamps=False, identify_only=True)
+        assert opens == 1
+        assert len(clean["kling"].detections) == total
+        assert len(decoded_indices) <= 45
+        assert not any(stabilize_localizations("kling", clean["kling"].detections))
+
+        # 2. Opening-only 24-frame stable mark: confirmed in local Pass 2, stopping early (never scanning frame 200+).
+        opens = 0
+        decoded_indices.clear()
+        box = (4, 4, 16, 8)
+        monkeypatch.setattr(
+            video_visible,
+            "detect_kling_frame",
+            lambda _f, *, frame_index, prepared=None: (
+                FrameLocalization(frame_index, 0.72, box)
+                if frame_index < 24
+                else FrameLocalization(frame_index, 0.0, None)
+            ),
+        )
+        marked = scan_video_marks(tmp_path / "marked.mp4", ("kling",), collect_timestamps=False, identify_only=True)
+        assert opens == 2
+        assert len(decoded_indices) < 90
+        assert any(stabilize_localizations("kling", marked["kling"].detections))
+
+        # 3. Single-frame false spike on probed frame 0: local dense verification rejects it.
+        opens = 0
+        decoded_indices.clear()
+        monkeypatch.setattr(
+            video_visible,
+            "detect_kling_frame",
+            lambda _f, *, frame_index, prepared=None: (
+                FrameLocalization(frame_index, 0.72, box)
+                if frame_index == 0
+                else FrameLocalization(frame_index, 0.0, None)
+            ),
+        )
+        spike = scan_video_marks(tmp_path / "spike.mp4", ("kling",), collect_timestamps=False, identify_only=True)
+        assert opens == 2
+        assert not any(stabilize_localizations("kling", spike["kling"].detections))
+
+    def test_scan_worker_count_respects_cgroup_cpu_quota(self, monkeypatch: pytest.MonkeyPatch):
+        from remove_ai_watermarks import video_visible
+
+        monkeypatch.setattr(video_visible, "_cgroup_cpu_limit", lambda: 2)
+        assert video_visible._scan_worker_count() <= 2
+
+    def test_veo_pyramid_detects_relocated_diamond_on_1080p(self):
+        from remove_ai_watermarks import video_visible
+
+        frame = np.full((1080, 1920, 3), 24, dtype=np.uint8)
+        diamond_base, _ = video_visible._veo_templates()
+        # Relocate a 60x60 diamond into the free bottom-right corner outside known anchors.
+        size = 60
+        diamond = cv2.resize(diamond_base, (size, size), interpolation=cv2.INTER_AREA)
+        x, y = 1420, 820
+        alpha = (diamond.astype(np.float32) / 255.0)[..., None]
+        patch = frame[y : y + size, x : x + size].astype(np.float32)
+        frame[y : y + size, x : x + size] = np.clip(patch * (1.0 - alpha) + 240.0 * alpha, 0, 255).astype(np.uint8)
+
+        loc = video_visible.detect_veo_frame(frame, frame_index=0)
+        assert loc.region is not None
+        assert loc.confidence >= 0.70
+        assert abs(loc.region[0] - x) <= 4
+        assert abs(loc.region[1] - y) <= 4
+
 
 class TestVideoVisibleEncoding:
     @staticmethod

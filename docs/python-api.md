@@ -843,7 +843,7 @@ if result.remaining_metadata:
 `remove_video_invisible` supports MP4, MOV, M4V, MKV, WebM, AVI, and FLV. It regenerates the complete
 video through a VAE in bounded batches, shares one seeded latent-noise field
 across all frames, applies default motion-compensated optical-flow blending (`temporal_stabilize=True`) to suppress VAE inter-frame flicker (`fps=None` preserves native source FPS, VFR presentation timestamps, non-zero start offsets, and ISOBMFF video end durations), streams pixels to ffmpeg (`encoder="software"`, `"auto"`, `"videotoolbox"`, or `"nvenc"`), cleans SynthID or compatible audio tracks by default (`include_audio_invisible="auto"`, pass `include_audio_invisible=False` to copy audio unchanged), strips
-source metadata, and publishes atomically. `scan_video_marks` also accepts `frame_stride >= 1` for strided post-verification scans. The default output is
+source metadata, and publishes atomically. `scan_video_marks` also accepts `frame_stride >= 1` for strided post-verification scans and `identify_only=True` for bounded-probe plus local-window verification on long clips (used by `identify_video`). The default output is
 `input_clean.mp4`; a distinct same-container output is required.
 
 The returned `VideoInvisibleResult` includes output geometry, frame rate, frame
