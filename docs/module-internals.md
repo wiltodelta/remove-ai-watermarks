@@ -3267,6 +3267,11 @@ implements both fixed CUDA-only Qwen two-stage profiles (`QwenZImagePipeline` fo
 2. YuNet locates faces, SAM builds masks, and Z-Image regenerates the selected
    face regions.
 
+When the Qwen-Image-2512 prompt cache is empty, the text encoder's DiffSynth
+VRAM map resolves the installed Transformers names for Qwen RMS normalization
+and vision rotary embeddings before loading the weights. Older Transformers
+names remain in use when that version still exports them.
+
 The profile rejects a custom model identifier. Its global and face model stack
 is fixed by the implementation. When tiling is enabled, only the global stage
 is tiled; the face stage runs once after the tiles are blended. Unlike 20B

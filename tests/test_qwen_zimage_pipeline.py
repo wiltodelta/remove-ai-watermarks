@@ -24,6 +24,82 @@ def _mock_watermark_runtime_deps(monkeypatch):
     monkeypatch.setattr(watermark_remover, "is_watermark_removal_available", lambda: True)
 
 
+def test_qwen_text_encoder_vram_map_resolves_transformers_class_names(monkeypatch: pytest.MonkeyPatch) -> None:
+    import torch
+
+    configs = pytest.importorskip("diffsynth.configs")
+    qwen = pytest.importorskip("transformers.models.qwen2_5_vl.modeling_qwen2_5_vl")
+    new_names = ("Qwen2_5_VLRMSNorm", "Qwen2_5_VLVisionRotaryEmbedding")
+    if not all(hasattr(qwen, name) for name in new_names):
+        pytest.skip("This Transformers version predates the Qwen class rename")
+
+    from diffsynth.models.model_loader import ModelPool
+
+    from remove_ai_watermarks._internal.qwen_zimage_pipeline import _normalize_qwen_text_encoder_vram_map
+
+    encoder = "diffsynth.models.qwen_image_text_encoder.QwenImageTextEncoder"
+    old_names = ("Qwen2RMSNorm", "Qwen2_5_VisionRotaryEmbedding")
+    wrapper = "diffsynth.core.vram.layers.AutoWrappedModule"
+    prefix = qwen.__name__
+    for name in old_names:
+        monkeypatch.delattr(qwen, name, raising=False)
+    original = {"torch.nn.Embedding": wrapper, **{f"{prefix}.{name}": wrapper for name in old_names}}
+    monkeypatch.setitem(configs.VRAM_MANAGEMENT_MODULE_MAPS, encoder, original)
+
+    _normalize_qwen_text_encoder_vram_map()
+    _normalize_qwen_text_encoder_vram_map()
+
+    mapping = configs.VRAM_MANAGEMENT_MODULE_MAPS[encoder]
+    assert mapping == {"torch.nn.Embedding": wrapper, **{f"{prefix}.{name}": wrapper for name in new_names}}
+    assert all(f"{prefix}.{name}" in original for name in old_names)
+    pool = ModelPool()
+    resolved = pool.fetch_module_map(
+        encoder,
+        {"offload_dtype": torch.float8_e4m3fn, "offload_device": "disk"},
+    )
+    assert resolved is not None
+    assert {getattr(qwen, name) for name in new_names}.issubset(resolved)
+
+
+@pytest.mark.parametrize(
+    ("prompt_cached", "expected"),
+    [
+        (False, ["normalize", "from_pretrained"]),
+        (True, ["from_pretrained"]),
+    ],
+)
+def test_qwen_load_global_normalizes_vram_map_only_when_loading_text_encoder(
+    monkeypatch: pytest.MonkeyPatch,
+    prompt_cached: bool,
+    expected: list[str],
+) -> None:
+    qwen_image = pytest.importorskip("diffsynth.pipelines.qwen_image")
+    diffusion = pytest.importorskip("diffsynth.diffusion")
+
+    from remove_ai_watermarks._internal import qwen_zimage_pipeline
+
+    events: list[str] = []
+    monkeypatch.setattr(
+        qwen_zimage_pipeline,
+        "_normalize_qwen_text_encoder_vram_map",
+        lambda: events.append("normalize"),
+    )
+    monkeypatch.setattr(
+        qwen_image.QwenImagePipeline,
+        "from_pretrained",
+        staticmethod(lambda **_kwargs: (events.append("from_pretrained"), MagicMock())[1]),
+    )
+    monkeypatch.setattr(diffusion, "FlowMatchScheduler", lambda *_a, **_k: MagicMock())
+
+    pipeline = qwen_zimage_pipeline.QwenZImagePipeline(device="cuda", torch_dtype="bf16", cache_prompt_embeddings=False)
+    monkeypatch.setattr(pipeline, "_require_cuda", lambda: None)
+    monkeypatch.setattr(pipeline, "_qwen_vram_config", dict)
+    monkeypatch.setattr(pipeline, "_vram_limit", lambda: None)
+    monkeypatch.setattr(pipeline, "_prompt_is_cached", lambda *_a, **_k: prompt_cached)
+    pipeline._load_global()
+    assert events == expected
+
+
 def test_resolution_adaptive_denoise_preserves_calibrated_values():
     from remove_ai_watermarks._internal.two_stage_pipeline import resolution_adaptive_denoise
 
