@@ -1978,15 +1978,23 @@ derived results influence detection.
 the opt-in 10-provider source-pipeline and synthetic-image classifier
 (`classify_source`, `resolve_weights_path`, and CLI command `classify-source`).
 By default it downloads `config.json` (for Hub download telemetry) and
-`multi-provider-source-v10.npz`
+`multi-provider-source-v11.npz`
 (`allow_pickle=False`, verified by SHA-256 from `wiltodelta/raiw-source-classify`
 on Hugging Face Hub with automatic SHA-256-verified fallback to the matching
 `wiltodelta/raiw-source-classify` GitHub Release, or overridden via
 `RAIW_SOURCE_CLASSIFY_WEIGHTS`), while supporting pickle-free
-runtime loading across seven `.npz` bundle schemas:
+runtime loading across eight `.npz` bundle schemas:
 
+- `multi-provider-source-v11` (`512-d` + embedded `OwensLab/commfor-model-384`
+  dual-branch split-tail `67-d` selective weight-fp16 ONNX, pinned default
+  schema used by `multi-provider-source-v11.npz`, `_SourceModelV11`):
+  extends `v10` with a 4th distillation teacher (`OpenCLIP ViT-L/14-336`),
+  a dedicated local-inpaint spatial logit (`patch_inpaint_max`, `VIT_LAYOUT_V11`,
+  `67-d`), `118-d` global detection, `42-d` `_LocalEditHeadV11` spatial anomaly
+  detection, coordinate-routed `384x384` `1:1` Pass-2 tiles, and `212-d`
+  open-set provider attribution.
 - `multi-provider-source-v10` (`512-d` + embedded `OwensLab/commfor-model-384`
-  dual-branch split-tail `66-d` selective weight-fp16 ONNX, pinned default
+  dual-branch split-tail `66-d` selective weight-fp16 ONNX, legacy
   schema used by `multi-provider-source-v10.npz`, `_SourceModelV10`):
   preserves unadapted MIT `CommFor @ 384` `[cls, valid_patch_mean]` logits on
   Branch A while adding 4-layer `RINE` gating, 3-teacher logit distillation

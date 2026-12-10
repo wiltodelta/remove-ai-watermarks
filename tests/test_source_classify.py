@@ -1954,6 +1954,32 @@ def _write_synthetic_v9_npz(
     )
 
 
+def _write_synthetic_routed_with_orig_cf_npz(
+    path: Path,
+    *,
+    spec: source_classify._RoutedViTSpec,
+    det_score: float = 0.5,
+    det_threshold: float = 3.0,
+    syn_threshold: float = 0.5,
+    overrides: dict[str, Any] | None = None,
+) -> Path:
+    default_v = np.zeros(spec.vit_out_dim, dtype=np.float32)
+    default_v[0] = 2.0  # orig_cf_cls
+    default_v[1] = 2.0  # orig_cf_patch
+    sp_start = spec.slices["sp_stats"].start
+    default_v[sp_start + 8] = 0.90  # non_gfx_frac at sp_stats[8]
+    default_v[sp_start + 12] = 1.0  # valid_frac at sp_stats[12]
+    return _write_synthetic_routed_vit_npz(
+        path,
+        spec=spec,
+        default_vit_vec=default_v,
+        det_score=det_score,
+        det_threshold=det_threshold,
+        syn_threshold=syn_threshold,
+        overrides=overrides,
+    )
+
+
 def _write_synthetic_v10_npz(
     path: Path,
     *,
@@ -1962,15 +1988,27 @@ def _write_synthetic_v10_npz(
     syn_threshold: float = 0.5,
     overrides: dict[str, Any] | None = None,
 ) -> Path:
-    default_v = np.zeros(source_classify.VIT_OUT_DIM_V10, dtype=np.float32)
-    default_v[0] = 2.0  # orig_cf_cls
-    default_v[1] = 2.0  # orig_cf_patch
-    default_v[61] = 0.90  # non_gfx_frac at sp_stats[8] (53 + 8 = 61)
-    default_v[65] = 1.0  # valid_frac at sp_stats[12] (53 + 12 = 65)
-    return _write_synthetic_routed_vit_npz(
+    return _write_synthetic_routed_with_orig_cf_npz(
         path,
         spec=source_classify.ROUTED_SPEC_V10,
-        default_vit_vec=default_v,
+        det_score=det_score,
+        det_threshold=det_threshold,
+        syn_threshold=syn_threshold,
+        overrides=overrides,
+    )
+
+
+def _write_synthetic_v11_npz(
+    path: Path,
+    *,
+    det_score: float = 0.5,
+    det_threshold: float = 3.0,
+    syn_threshold: float = 0.5,
+    overrides: dict[str, Any] | None = None,
+) -> Path:
+    return _write_synthetic_routed_with_orig_cf_npz(
+        path,
+        spec=source_classify.ROUTED_SPEC_V11,
         det_score=det_score,
         det_threshold=det_threshold,
         syn_threshold=syn_threshold,
@@ -1983,6 +2021,7 @@ def _write_synthetic_v10_npz(
     [
         (392, 28, source_classify.preprocess_vit_392_padded_v9, source_classify.select_v9_routed_boxes),
         (384, 24, source_classify.preprocess_vit_384_padded_v10, source_classify.select_v10_routed_boxes),
+        (384, 24, source_classify.preprocess_vit_384_padded_v10, source_classify.select_v11_routed_boxes),
     ],
 )
 def test_routed_vit_padded_letterbox_and_coordinate_routed_boxes(
@@ -2178,3 +2217,139 @@ def test_v10_orig_cf_local_rescue_and_end_to_end_classify_source(
     assert res_e2e_v10.model_revision == source_classify.MODEL_SCHEMA_V10
     assert res_e2e_v10.synthetic_detected is True
     assert res.label == "unknown"
+
+
+def test_v11_syn_dual_veto_rescue_and_open_set_stage2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install_stub_ort_if_missing(monkeypatch)
+    n_cls = len(source_classify.ALL_PROVIDER_CLASSES)
+    d_dual = source_classify.SYN_DUAL_IN_DIM_V11
+    d_loc = source_classify.LOCAL_IN_DIM_V11
+    d_mm = source_classify.MM_PROV_IN_DIM_V11
+    x_feat = np.zeros(source_classify.FEATURE_DIM_V4, dtype=np.float64)
+
+    # Wire `syn_dual` skip weight to `s_max[8]` (`index 21`, Pass-2 `photo_syn` at `v[64]`, where `syn_skip_w` is 0).
+    dual_skip = np.zeros(d_dual, dtype=np.float64)
+    dual_skip[21] = 1.0
+
+    # Wire `mm_prov` so Pass-2 `vn_open_m[google]` (`index 191 + g_idx`) drives attribution above threshold
+    g_idx = source_classify.ALL_PROVIDER_CLASSES.index("google")
+    mm_b2 = np.full(n_cls + 2, -2.0, dtype=np.float64)
+    mm_b2[g_idx] = -0.3  # 1-view log-odds ~ +1.7 (below thr=3.2, >= -0.50 so _check_routed_attr_tiles triggers!)
+    mm_b2[n_cls] = -2.693147
+    mm_b2[n_cls + 1] = -2.693147
+    mm_skip = np.zeros((d_mm, n_cls + 2), dtype=np.float64)
+    mm_skip[191 + g_idx, g_idx] = 2.5
+    mm_thrs = np.full(n_cls, 3.2, dtype=np.float64)
+
+    # Also include a v11 `mm_s2_google` head (`d_s2 = 2 + 1 + 103 = 106` because synthetic v5 has 1 sub per class)
+    d_s2_g = 2 + 1 + 103
+    s2_b2 = np.asarray([-1.0, 2.5], dtype=np.float64)
+
+    ovs = _routed_local_and_nt_overrides(
+        d_loc,
+        np.zeros(d_loc, dtype=np.float64),
+        loc_threshold=5.0,
+        min_long_px=384,
+        peak_trigger=4.0,
+        contrast_trigger=2.0,
+    )
+    ovs.update(
+        {
+            "nt_gray_lo": np.asarray(-2.0, dtype=np.float64),
+            "nt_gray_hi": np.asarray(1.0, dtype=np.float64),
+            "nt_detail_alpha": np.asarray(0.6, dtype=np.float64),
+            "nt_thr_offset": np.asarray(0.0, dtype=np.float64),
+            "nt_attr_enable": np.asarray(1, dtype=np.int64),
+            "syn_dual_in_mean": np.zeros(d_dual, dtype=np.float64),
+            "syn_dual_in_scale": np.ones(d_dual, dtype=np.float64),
+            "syn_dual_w1": np.zeros((d_dual, 8), dtype=np.float64),
+            "syn_dual_b1": np.zeros(8, dtype=np.float64),
+            "syn_dual_ln_g": np.ones(8, dtype=np.float64),
+            "syn_dual_ln_b": np.zeros(8, dtype=np.float64),
+            "syn_dual_w2": np.zeros(8, dtype=np.float64),
+            "syn_dual_b2": np.asarray(0.0, dtype=np.float64),
+            "syn_dual_skip_w": dual_skip,
+            "syn_dual_threshold": np.asarray(1.0, dtype=np.float64),
+            "syn_dual_conf_scale": np.asarray(1.0, dtype=np.float64),
+            "mm_prov_in_mean": np.zeros(d_mm, dtype=np.float64),
+            "mm_prov_in_scale": np.ones(d_mm, dtype=np.float64),
+            "mm_prov_w1": np.zeros((d_mm, 8), dtype=np.float64),
+            "mm_prov_b1": np.zeros(8, dtype=np.float64),
+            "mm_prov_ln_g": np.ones(8, dtype=np.float64),
+            "mm_prov_ln_b": np.zeros(8, dtype=np.float64),
+            "mm_prov_w2": np.zeros((8, n_cls + 2), dtype=np.float64),
+            "mm_prov_b2": mm_b2,
+            "mm_prov_skip_w": mm_skip,
+            "mm_prov_thresholds": mm_thrs,
+            "mm_prov_min_gap": np.asarray(0.5, dtype=np.float64),
+            "mm_prov_conf_scale": np.asarray(1.0, dtype=np.float64),
+            "mm_prov_phys_beta": np.asarray(0.0, dtype=np.float64),
+            "mm_s2_classes": np.asarray(["google"], dtype="<U32"),
+            "mm_s2_google_subfamilies": np.asarray(["google:imagen_3", "google:gemini_3_pro_image"], dtype="<U48"),
+            "mm_s2_google_in_mean": np.zeros(d_s2_g, dtype=np.float64),
+            "mm_s2_google_in_scale": np.ones(d_s2_g, dtype=np.float64),
+            "mm_s2_google_w1": np.zeros((d_s2_g, 8), dtype=np.float64),
+            "mm_s2_google_b1": np.zeros(8, dtype=np.float64),
+            "mm_s2_google_w2": np.zeros((8, 2), dtype=np.float64),
+            "mm_s2_google_b2": s2_b2,
+            "mm_s2_google_skip_w": np.zeros((d_s2_g, 2), dtype=np.float64),
+            "mm_s2_google_blend_alpha": np.asarray(0.8, dtype=np.float64),
+            "mm_s2_google_min_prob_margin": np.asarray(0.0, dtype=np.float64),
+        }
+    )
+
+    w_v11 = _write_synthetic_v11_npz(
+        tmp_path / "v11_dual.npz",
+        det_score=0.2,
+        det_threshold=3.0,
+        syn_threshold=1.5,
+        overrides=ovs,
+    )
+    model_v11 = source_classify._load_model_from_path(w_v11)
+
+    # Case 1: Borderline Pass-1 positive (`syn_margin_p1 = +0.4` in `[-2.0, +1.0]`) vetoed by `syn_dual_head`.
+    v_portrait = np.zeros(source_classify.VIT_OUT_DIM_V11, dtype=np.float64)
+    v_portrait[0] = 1.9  # syn_raw_p1 = 1.9 -> syn_margin_p1 = +0.4 (< gray_hi=1.0)
+    v_portrait[63] = 0.90
+    v_real_crops = np.zeros((2, source_classify.VIT_OUT_DIM_V11), dtype=np.float64)
+    v_real_crops[:, 0] = (
+        2.2  # fallback `syn_head` would stay positive (+2.2 > 1.5), proving `syn_dual_head` does the veto!
+    )
+    v_real_crops[:, 64] = -2.0  # `photo_syn` -> dual_raw = -2.0 -> 0.4*0.4 + 0.6*(-3.0) = -1.64 < 0 -> VETOED!
+    v_real_crops[:, 63] = 0.90
+
+    res_veto = source_classify._classify_loaded_model(
+        x_feat,
+        model_v11,
+        vit_features=v_portrait,
+        vit_detail_loader=lambda: v_real_crops,
+        image_size=(1024, 1024),
+    )
+    assert res_veto.model_revision == source_classify.MODEL_SCHEMA_V11
+    assert res_veto.synthetic_detected is False
+    assert res_veto.label == "unknown"
+
+    # Case 2: Missed resized AI (`syn_margin_p1 = -0.6`) rescued by `syn_dual_head` and attributed to `google`.
+    v_resized_ai = np.zeros(source_classify.VIT_OUT_DIM_V11, dtype=np.float64)
+    v_resized_ai[0] = 0.9  # syn_raw_p1 = 0.9 -> syn_margin_p1 = -0.6
+    v_resized_ai[63] = 0.90
+    v_ai_crops = np.zeros((2, source_classify.VIT_OUT_DIM_V11), dtype=np.float64)
+    v_ai_crops[:, 0] = 0.5  # fallback `syn_head` would stay negative (+0.5 < 1.5), proving `syn_dual_head` rescues!
+    v_ai_crops[:, 64] = 3.5  # `photo_syn` -> dual_raw = 3.5 -> 0.4*(-0.6) + 0.6*(+2.5) = +1.26 >= 0 -> RESCUED!
+    v_ai_crops[:, 44 + g_idx] = 0.72  # proto_sim[google]
+    v_ai_crops[:, 54] = -0.35  # null_proto -> vn_open_m[google] = +1.07 -> mm_lo[google] > 3.2!
+    v_ai_crops[:, 63] = 0.90
+
+    res_rescue = source_classify._classify_loaded_model(
+        x_feat,
+        model_v11,
+        vit_features=v_resized_ai,
+        vit_detail_loader=lambda: v_ai_crops,
+        image_size=(1024, 1024),
+    )
+    assert res_rescue.synthetic_detected is True
+    assert res_rescue.label == "google"
+    assert res_rescue.version_subfamily == "google:gemini_3_pro_image"

@@ -83,10 +83,10 @@ WEIGHTS_ENV = "RAIW_SOURCE_CLASSIFY_WEIGHTS"
 WEIGHTS_REPO = "wiltodelta/raiw-source-classify"
 WEIGHTS_REVISION = "5f3d7294cad4350d5511e3fb1c1f8eacb8033f59"
 GITHUB_WEIGHTS_REPO = "wiltodelta/raiw-source-classify"
-GITHUB_WEIGHTS_TAG = "v10"
+GITHUB_WEIGHTS_TAG = "v11"
 CONFIG_FILE = "config.json"
-MODEL_FILE = "multi-provider-source-v10.npz"
-MODEL_SHA256 = "b3eb961cc68cf283b399bebf11cdf61b2bf41b98fabca0579f8b61d9141f695f"
+MODEL_FILE = "multi-provider-source-v11.npz"
+MODEL_SHA256 = "ff53f60e648ec7501a53f32c4332ac8c1a4d4d2a55fa30fc9be6a9f4d4a31a8b"
 MODEL_SCHEMA_V3 = "multi-provider-source-v3"
 MODEL_SCHEMA_V4 = "multi-provider-source-v4"
 MODEL_SCHEMA_V5 = "multi-provider-source-v5"
@@ -94,7 +94,8 @@ MODEL_SCHEMA_V7 = "multi-provider-source-v7"
 MODEL_SCHEMA_V8 = "multi-provider-source-v8"
 MODEL_SCHEMA_V9 = "multi-provider-source-v9"
 MODEL_SCHEMA_V10 = "multi-provider-source-v10"
-MODEL_SCHEMA = MODEL_SCHEMA_V10
+MODEL_SCHEMA_V11 = "multi-provider-source-v11"
+MODEL_SCHEMA = MODEL_SCHEMA_V11
 SOURCE_CLASSIFY_EXTRA = "'remove-ai-watermarks[source-classify]'"
 
 VIT_SHORT_EDGE_V7 = 440
@@ -149,10 +150,32 @@ VIT_LAYOUT_V10: tuple[tuple[str, int, int], ...] = (
 )
 VIT_SLICE_V10: dict[str, slice] = {name: slice(lo, hi) for name, lo, hi in VIT_LAYOUT_V10}
 
+VIT_IMG_SIZE_V11 = 384
+VIT_PATCH_SIZE_V11 = 16
+VIT_GRID_V11 = 24
+VIT_NUM_PATCHES_V11 = VIT_GRID_V11 * VIT_GRID_V11
+VIT_OUT_DIM_V11 = 68
+SYN_IN_DIM_V11 = 180
+SYN_DUAL_IN_DIM_V11 = 76
+MM_PROV_IN_DIM_V11 = 236
+LOCAL_IN_DIM_V11 = 42
+
+VIT_LAYOUT_V11: tuple[tuple[str, int, int], ...] = (
+    ("orig_cf", 0, 2),
+    ("teacher_syn", 2, 6),
+    ("prov_logits", 6, 18),
+    ("gfx_logit", 18, 19),
+    ("dom_syn_logit", 19, 20),
+    ("arc_emb", 20, 44),
+    ("proto_sim", 44, 55),
+    ("sp_stats", 55, 68),
+)
+VIT_SLICE_V11: dict[str, slice] = {name: slice(lo, hi) for name, lo, hi in VIT_LAYOUT_V11}
+
 
 @dataclass(frozen=True)
 class _RoutedViTSpec:
-    """Schema, patch-grid geometry, and named slice metadata for routed-tile ViT models (`v9`, `v10`)."""
+    """Schema, patch-grid geometry, and named slice metadata for routed-tile ViT models (`v9`, `v10`, `v11`)."""
 
     schema: str
     bundle_tag: str
@@ -166,6 +189,7 @@ class _RoutedViTSpec:
     local_in_dim: int
     expected_layout: tuple[tuple[str, int, int], ...]
     slices: dict[str, slice]
+    use_box2_blend: bool = False
 
 
 ROUTED_SPEC_V9 = _RoutedViTSpec(
@@ -196,6 +220,22 @@ ROUTED_SPEC_V10 = _RoutedViTSpec(
     local_in_dim=LOCAL_IN_DIM_V10,
     expected_layout=VIT_LAYOUT_V10,
     slices=VIT_SLICE_V10,
+)
+
+ROUTED_SPEC_V11 = _RoutedViTSpec(
+    schema=MODEL_SCHEMA_V11,
+    bundle_tag="v11",
+    img_size=VIT_IMG_SIZE_V11,
+    patch_size=VIT_PATCH_SIZE_V11,
+    grid=VIT_GRID_V11,
+    min_dist_sq=64,
+    vit_out_dim=VIT_OUT_DIM_V11,
+    syn_in_dim=SYN_IN_DIM_V11,
+    mm_prov_in_dim=MM_PROV_IN_DIM_V11,
+    local_in_dim=LOCAL_IN_DIM_V11,
+    expected_layout=VIT_LAYOUT_V11,
+    slices=VIT_SLICE_V11,
+    use_box2_blend=True,
 )
 
 _IMAGENET_MEAN_RGB: tuple[float, float, float] = (0.485, 0.456, 0.406)
@@ -764,6 +804,7 @@ class _SourceModelV9:
     nt_cfg: _RoutedTileConfigV9 | None = None
     local_head: _LocalEditHeadV9 | None = None
     mm_version_heads: dict[str, _MMStage2HeadV8] | None = None
+    syn_dual_head: _LocalEditHeadV9 | None = None
 
 
 @dataclass(frozen=True)
@@ -773,11 +814,25 @@ class _SourceModelV10(_SourceModelV9):
     spec: ClassVar[_RoutedViTSpec] = ROUTED_SPEC_V10
 
 
+@dataclass(frozen=True)
+class _SourceModelV11(_SourceModelV10):
+    """Unified pickle-free v11 model (`CommFor-MIT @ 384` 4-teacher + open-set null ArcFace + 2-view dual rescue)."""
+
+    spec: ClassVar[_RoutedViTSpec] = ROUTED_SPEC_V11
+
+
 _RoutedModelT = TypeVar("_RoutedModelT", bound=_SourceModelV9)
 
 
 _LoadedSourceModel: TypeAlias = (
-    _SourceModel | _SourceModelV4 | _SourceModelV5 | _SourceModelV7 | _SourceModelV8 | _SourceModelV9 | _SourceModelV10
+    _SourceModel
+    | _SourceModelV4
+    | _SourceModelV5
+    | _SourceModelV7
+    | _SourceModelV8
+    | _SourceModelV9
+    | _SourceModelV10
+    | _SourceModelV11
 )
 
 
@@ -2152,6 +2207,7 @@ def _load_mm_version_heads(
     base_v5: _SourceModelV5,
     *,
     bundle_tag: str,
+    extra_s2_dim: int = 102,
 ) -> dict[str, _MMStage2HeadV8] | None:
     import numpy as np
 
@@ -2165,7 +2221,7 @@ def _load_mm_version_heads(
         subs = tuple(str(x) for x in np.asarray(data[f"mm_s2_{c_name}_subfamilies"]).tolist())
         n_k = len(subs)
         n_s1_subs = len(base_v5.backbone.sub_by_provider.get(c_name, ()))
-        d_s2 = n_k + n_s1_subs + 102
+        d_s2 = n_k + n_s1_subs + extra_s2_dim
         s2_mean, s2_scale = _load_1d_standardizer(
             data,
             f"mm_s2_{c_name}_in_mean",
@@ -2213,27 +2269,29 @@ def _load_local_edit_head_v9(
     *,
     in_dim: int = LOCAL_IN_DIM_V9,
     bundle_tag: str = "v9",
+    prefix: str = "loc",
 ) -> _LocalEditHeadV9 | None:
     import numpy as np
 
-    if "loc_in_mean" not in data:
+    mean_key = f"{prefix}_in_mean"
+    if mean_key not in data:
         return None
     in_mean, in_scale = _load_1d_standardizer(
         data,
-        "loc_in_mean",
-        "loc_in_scale",
+        mean_key,
+        f"{prefix}_in_scale",
         in_dim,
-        err_msg=f"Invalid {bundle_tag} local-edit standardization arrays",
+        err_msg=f"Invalid {bundle_tag} {prefix} standardization arrays",
     )
-    w1 = np.asarray(data["loc_w1"], dtype=np.float64)
-    b1 = np.asarray(data["loc_b1"], dtype=np.float64)
-    ln_g = np.asarray(data["loc_ln_g"], dtype=np.float64)
-    ln_b = np.asarray(data["loc_ln_b"], dtype=np.float64)
-    w2 = np.asarray(data["loc_w2"], dtype=np.float64)
-    b2 = float(np.asarray(data["loc_b2"], dtype=np.float64).squeeze())
-    sw = np.asarray(data["loc_skip_w"], dtype=np.float64)
-    thr = float(np.asarray(data["loc_threshold"], dtype=np.float64).squeeze())
-    csc = float(np.asarray(data["loc_conf_scale"], dtype=np.float64).squeeze())
+    w1 = np.asarray(data[f"{prefix}_w1"], dtype=np.float64)
+    b1 = np.asarray(data[f"{prefix}_b1"], dtype=np.float64)
+    ln_g = np.asarray(data[f"{prefix}_ln_g"], dtype=np.float64)
+    ln_b = np.asarray(data[f"{prefix}_ln_b"], dtype=np.float64)
+    w2 = np.asarray(data[f"{prefix}_w2"], dtype=np.float64)
+    b2 = float(np.asarray(data[f"{prefix}_b2"], dtype=np.float64).squeeze())
+    sw = np.asarray(data[f"{prefix}_skip_w"], dtype=np.float64)
+    thr = float(np.asarray(data[f"{prefix}_threshold"], dtype=np.float64).squeeze())
+    csc = float(np.asarray(data[f"{prefix}_conf_scale"], dtype=np.float64).squeeze())
     h_dim = b1.shape[0] if b1.ndim == 1 else -1
     if (
         h_dim < 8
@@ -2245,7 +2303,7 @@ def _load_local_edit_head_v9(
         or not (math.isfinite(b2) and math.isfinite(thr) and math.isfinite(csc) and csc > 0.0)
         or not all(np.all(np.isfinite(a)) for a in (w1, b1, ln_g, ln_b, w2, sw))
     ):
-        raise ValueError(f"Invalid {bundle_tag} local-edit head arrays")
+        raise ValueError(f"Invalid {bundle_tag} {prefix} head arrays")
     return _LocalEditHeadV9(
         in_mean=in_mean,
         in_scale=in_scale,
@@ -2367,7 +2425,10 @@ def _load_routed_vit_model(
         )
 
     local_head = _load_local_edit_head_v9(data, in_dim=spec.local_in_dim, bundle_tag=bundle_tag)
-    mm_version_heads = _load_mm_version_heads(data, base_v5, bundle_tag=bundle_tag)
+    syn_dual_head = _load_local_edit_head_v9(data, in_dim=SYN_DUAL_IN_DIM_V11, bundle_tag=bundle_tag, prefix="syn_dual")
+    proto_slice = spec.slices["proto_sim"]
+    extra_s2_dim = 102 + ((proto_slice.stop - proto_slice.start) - len(ALL_PROVIDER_CLASSES))
+    mm_version_heads = _load_mm_version_heads(data, base_v5, bundle_tag=bundle_tag, extra_s2_dim=extra_s2_dim)
     return cls_type(
         base_v5=base_v5,
         onnx_holder=_V7OnnxHolder(resolved),
@@ -2391,6 +2452,7 @@ def _load_routed_vit_model(
         nt_cfg=nt_cfg,
         local_head=local_head,
         mm_version_heads=mm_version_heads,
+        syn_dual_head=syn_dual_head,
     )
 
 
@@ -2402,6 +2464,10 @@ def _load_model_v10(data: Any, resolved: Path) -> _SourceModelV10:
     return _load_routed_vit_model(data, resolved, cls_type=_SourceModelV10)
 
 
+def _load_model_v11(data: Any, resolved: Path) -> _SourceModelV11:
+    return _load_routed_vit_model(data, resolved, cls_type=_SourceModelV11)
+
+
 @functools.lru_cache(maxsize=4)
 def _load_model_from_path(resolved: Path) -> _LoadedSourceModel:
     import numpy as np
@@ -2410,6 +2476,8 @@ def _load_model_from_path(resolved: Path) -> _LoadedSourceModel:
         if "schema" not in data:
             raise ValueError(f"Missing schema key in {resolved}")
         schema = str(np.asarray(data["schema"]).item())
+        if schema == MODEL_SCHEMA_V11:
+            return _load_model_v11(data, resolved)
         if schema == MODEL_SCHEMA_V10:
             return _load_model_v10(data, resolved)
         if schema == MODEL_SCHEMA_V9:
@@ -3675,6 +3743,7 @@ def _select_routed_boxes(
     patch_size: int,
     grid: int,
     min_dist_sq: int,
+    use_box2_blend: bool = False,
 ) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
     import numpy as np
 
@@ -3713,8 +3782,20 @@ def _select_routed_boxes(
         + v_pad[2:, 2:]
     )
     box3 = np.where((vm > 0.5) & (v_cnt > 0.5), s_sum / np.maximum(v_cnt, 1.0), -1e9)
+    if use_box2_blend:
+        s2 = pm[:-1, :-1] + pm[:-1, 1:] + pm[1:, :-1] + pm[1:, 1:]
+        c2 = vm[:-1, :-1] + vm[:-1, 1:] + vm[1:, :-1] + vm[1:, 1:]
+        b2_raw = np.where(c2 > 1.5, s2 / np.maximum(c2, 1.0), -1e9)
+        b2_grid = np.full((grid, grid), -1e9, dtype=np.float64)
+        b2_grid[:-1, :-1] = np.maximum(b2_grid[:-1, :-1], b2_raw)
+        b2_grid[:-1, 1:] = np.maximum(b2_grid[:-1, 1:], b2_raw)
+        b2_grid[1:, :-1] = np.maximum(b2_grid[1:, :-1], b2_raw)
+        b2_grid[1:, 1:] = np.maximum(b2_grid[1:, 1:], b2_raw)
+        peak_map = np.where((vm > 0.5) & (b2_grid > -1e8), 0.55 * b2_grid + 0.45 * box3, box3)
+    else:
+        peak_map = box3
 
-    flat1 = int(np.argmax(box3))
+    flat1 = int(np.argmax(peak_map))
     r1, c1 = divmod(flat1, grid)
 
     def _grid_to_native_box(ri: int, ci: int) -> tuple[int, int, int, int]:
@@ -3730,9 +3811,9 @@ def _select_routed_boxes(
 
     rr, cc = np.ogrid[:grid, :grid]
     dist_sq = (rr - r1) ** 2 + (cc - c1) ** 2
-    far_box3 = np.where(dist_sq >= min_dist_sq, box3, -1e9)
-    if float(np.max(far_box3)) > -1e8:
-        flat2 = int(np.argmax(far_box3))
+    far_box = np.where(dist_sq >= min_dist_sq, peak_map, -1e9)
+    if float(np.max(far_box)) > -1e8:
+        flat2 = int(np.argmax(far_box))
         r2, c2 = divmod(flat2, grid)
         b1 = _grid_to_native_box(r2, c2)
     else:
@@ -3780,6 +3861,26 @@ def select_v10_routed_boxes(
     )
 
 
+def select_v11_routed_boxes(
+    patch_clean_24x24: FloatArray,
+    valid_mask_576: FloatArray,
+    geom_6: tuple[int, int, int, int, int, int],
+    image_size: tuple[int, int],
+) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:
+    """Map top-2 multi-scale `2x2 + 3x3` anomaly peaks from `24x24` back to `1:1` native `384x384` boxes."""
+    return _select_routed_boxes(
+        patch_clean_24x24,
+        valid_mask_576,
+        geom_6,
+        image_size,
+        crop_sz=VIT_IMG_SIZE_V11,
+        patch_size=VIT_PATCH_SIZE_V11,
+        grid=VIT_GRID_V11,
+        min_dist_sq=64,
+        use_box2_blend=True,
+    )
+
+
 def _preprocess_vit_routed_2chw(
     image: Image.Image,
     patch_clean_2d: FloatArray | None,
@@ -3790,6 +3891,7 @@ def _preprocess_vit_routed_2chw(
     patch_size: int,
     grid: int,
     min_dist_sq: int,
+    use_box2_blend: bool = False,
 ) -> tuple[FloatArray, FloatArray]:
     import numpy as np
 
@@ -3807,6 +3909,7 @@ def _preprocess_vit_routed_2chw(
             patch_size=patch_size,
             grid=grid,
             min_dist_sq=min_dist_sq,
+            use_box2_blend=use_box2_blend,
         )
     else:
         lx, ly = sw - crop_sz, sh - crop_sz
@@ -3859,6 +3962,26 @@ def preprocess_vit_384_routed_2chw_v10(
         patch_size=VIT_PATCH_SIZE_V10,
         grid=VIT_GRID_V10,
         min_dist_sq=64,
+    )
+
+
+def preprocess_vit_384_routed_2chw_v11(
+    image: Image.Image,
+    patch_clean_24x24: FloatArray | None = None,
+    valid_mask_576: FloatArray | None = None,
+    geom_6: tuple[int, int, int, int, int, int] | None = None,
+) -> tuple[FloatArray, FloatArray]:
+    """Extract two `1:1` JPEG-MCU-aligned `384x384` native crops routed via `2x2 + 3x3` peaks for v11."""
+    return _preprocess_vit_routed_2chw(
+        image,
+        patch_clean_24x24,
+        valid_mask_576,
+        geom_6,
+        crop_sz=VIT_IMG_SIZE_V11,
+        patch_size=VIT_PATCH_SIZE_V11,
+        grid=VIT_GRID_V11,
+        min_dist_sq=64,
+        use_box2_blend=True,
     )
 
 
@@ -3992,6 +4115,170 @@ def build_v10_syn_input_1d(
     return _build_routed_syn_input_1d(x_1d, z_det_std, accept_excess, r_std, vit_out_1d, slices=VIT_SLICE_V10)
 
 
+def build_v11_syn_input_1d(
+    x_1d: FloatArray,
+    z_det_std: FloatArray,
+    accept_excess: float,
+    r_std: FloatArray,
+    vit_out_1d: FloatArray,
+    *,
+    gfx_score: float | None = None,
+) -> FloatArray:
+    """Assemble the `180-d` 4-teacher + Block-D camera sensor physics + open-set ArcFace input for v11."""
+    import numpy as np
+
+    n_cls = len(ALL_PROVIDER_CLASSES)
+    slices = VIT_SLICE_V11
+    orig_cf = vit_out_1d[slices["orig_cf"]]
+    orig_cf_cls, orig_cf_patch = float(orig_cf[0]), float(orig_cf[1])
+    tsyn = vit_out_1d[slices["teacher_syn"]]
+    t_cf, t_dino, t_siglip, t_convnext = float(tsyn[0]), float(tsyn[1]), float(tsyn[2]), float(tsyn[3])
+    mean_tsyn = 0.25 * (t_cf + t_dino + t_siglip + t_convnext)
+
+    prov12 = vit_out_1d[slices["prov_logits"]]
+    vit_all_ai = prov12[: n_cls + 1]
+    vit_for = float(prov12[n_cls])
+    vit_real = float(prov12[n_cls + 1])
+    vit_gfx = float(vit_out_1d[slices["gfx_logit"]][0])
+    dom_syn = float(vit_out_1d[slices["dom_syn_logit"]][0])
+
+    vit_max_ai = float(np.max(vit_all_ai))
+    vit_lse_ai = float((vit_max_ai + math.log(float(np.sum(np.exp(vit_all_ai - vit_max_ai))))) - vit_real)
+    vit_max_lo = vit_max_ai - vit_real
+    vit_for_lo = vit_for - vit_real
+    gfx_softplus = math.log1p(math.exp(max(-15.0, min(15.0, vit_gfx))))
+    dom_syn_clean = dom_syn - 2.0 * gfx_softplus
+    orig_cf_clean = orig_cf_patch - 1.8 * gfx_softplus
+    min_tsyn = min(orig_cf_clean, t_cf, t_dino, t_siglip, t_convnext)
+    teacher_median = sorted((orig_cf_clean, t_cf, t_dino, t_siglip, t_convnext))[2]
+
+    proto11 = vit_out_1d[slices["proto_sim"]]
+    max_proto_10 = float(np.max(proto11[:n_cls]))
+    null_proto = float(proto11[n_cls])
+    proto_open_margin = max_proto_10 - null_proto
+
+    sp = vit_out_1d[slices["sp_stats"]]
+    sp_top18 = float(sp[2])
+    sp_peak = float(sp[4])
+    sp_box3 = float(sp[5])
+    sp_contrast = float(sp[6])
+    sp_box2_contrast = float(sp[7])
+    non_gfx_frac = max(0.0, min(1.0, float(sp[8])))
+    photo_syn = float(sp[9])
+    sp_smooth = float(sp[10])
+    sp_tex = float(sp[11])
+    valid_frac = max(0.05, min(1.0, float(sp[12])))
+
+    scalars_head = np.asarray(
+        [
+            orig_cf_cls,
+            orig_cf_clean,
+            t_cf,
+            t_dino,
+            t_siglip,
+            t_convnext,
+            mean_tsyn,
+            min_tsyn,
+            vit_lse_ai,
+            vit_max_lo,
+            vit_for_lo,
+            dom_syn_clean,
+            photo_syn,
+            max_proto_10,
+            proto_open_margin,
+        ],
+        dtype=np.float64,
+    )
+    vit_tail = np.asarray(vit_out_1d[slices["gfx_logit"].start :], dtype=np.float64)
+    z_sat = 8.0 * np.tanh(z_det_std / 8.0)
+    exc_sat = 8.0 * math.tanh(accept_excess / 8.0)
+    ch10 = float(z_det_std[n_cls])
+    phys_scalars = np.asarray([exc_sat, max(0.0, ch10), min(0.0, ch10)], dtype=np.float64)
+
+    g_score = eval_born_digital_graphics_score(x_1d) if gfx_score is None else gfx_score
+    pure_gfx_gate = max(0.0, vit_gfx) * max(0.0, 0.35 - non_gfx_frac)
+    social_photo_gate = sp_top18 * non_gfx_frac
+    inpaint_box2_gate = sp_peak * max(0.0, sp_box2_contrast)
+    inpaint_box3_gate = sp_box3 * max(0.0, sp_contrast)
+    phys_vit_agree = exc_sat * max(-6.0, min(6.0, dom_syn))
+    interactions = np.asarray(
+        [
+            g_score,
+            max(0.0, g_score),
+            pure_gfx_gate,
+            social_photo_gate,
+            inpaint_box2_gate,
+            inpaint_box3_gate,
+            phys_vit_agree,
+            teacher_median,
+            sp_tex - sp_smooth,
+            orig_cf_clean * valid_frac,
+            orig_cf_cls - t_dino,
+            t_convnext - t_dino,
+        ],
+        dtype=np.float64,
+    )
+    cam_phys_57 = np.clip(np.concatenate([x_1d[384:392], x_1d[424:473]]), -15.0, 15.0)
+    return np.concatenate([scalars_head, vit_tail, z_sat, phys_scalars, interactions, r_std, cam_phys_57])
+
+
+def _extract_v11_dual_crop_scalars_11d(v: FloatArray) -> FloatArray:
+    import numpy as np
+
+    n_cls = len(ALL_PROVIDER_CLASSES)
+    gfx_sp = math.log1p(math.exp(max(-15.0, min(15.0, float(v[18])))))
+    prov_ai = v[6 : 6 + n_cls + 1]
+    mx_ai = float(np.max(prov_ai))
+    lse_ai = float((mx_ai + math.log(float(np.sum(np.exp(prov_ai - mx_ai))))) - float(v[17]))
+    max_p10 = float(np.max(v[44:54]))
+    return np.asarray(
+        [
+            float(v[0]),
+            float(v[1]) - 1.8 * gfx_sp,
+            float(v[2]),
+            float(v[3]),
+            float(v[4]),
+            float(v[5]),
+            lse_ai,
+            float(v[19]) - 2.0 * gfx_sp,
+            float(v[64]),
+            max_p10,
+            max_p10 - float(v[54]),
+        ],
+        dtype=np.float64,
+    )
+
+
+def build_v11_syn_dual_input_1d(
+    x_1d: FloatArray,
+    r_std: FloatArray,
+    syn_raw_p1: float,
+    vit_global_1d: FloatArray,
+    vit_detail_2d: FloatArray,
+    *,
+    gfx_score: float | None = None,
+) -> FloatArray:
+    """Assemble the `76-d` Pass-1 + Pass-2 `1:1` native-crop dual-resolution vector for `_SynDualHeadV11`."""
+    import numpy as np
+
+    g_score = eval_born_digital_graphics_score(x_1d) if gfx_score is None else gfx_score
+    s_g = _extract_v11_dual_crop_scalars_11d(vit_global_1d)
+    s_d0 = _extract_v11_dual_crop_scalars_11d(vit_detail_2d[0])
+    s_d1 = _extract_v11_dual_crop_scalars_11d(vit_detail_2d[1])
+    s_max = np.maximum(s_d0, s_d1)
+    s_min = np.minimum(s_d0, s_d1)
+    s_delta = (0.5 * (s_d0 + s_d1) - s_g)[:9]
+    cam_reg_32 = np.concatenate(
+        [
+            r_std[:18],
+            np.clip(x_1d[424:432], -12.0, 12.0),
+            np.clip(x_1d[448:452], -12.0, 12.0),
+            np.clip(x_1d[464:466], -12.0, 12.0),
+        ]
+    )
+    return np.concatenate([np.asarray([syn_raw_p1, g_score], dtype=np.float64), s_g, s_max, s_min, s_delta, cam_reg_32])
+
+
 def build_v9_mm_prov_input_1d(
     attr_logits: FloatArray,
     z_det_std: FloatArray,
@@ -4031,6 +4318,54 @@ def build_v10_mm_prov_input_1d(
         vit_detail_2d,
         prov_slice=VIT_SLICE_V10["prov_logits"],
         proto_slice=VIT_SLICE_V10["proto_sim"],
+    )
+
+
+def build_v11_mm_prov_input_1d(
+    attr_logits: FloatArray,
+    z_det_std: FloatArray,
+    accept_excess: float,
+    r_std: FloatArray,
+    vit_global_1d: FloatArray,
+    vit_detail_2d: FloatArray | None = None,
+) -> FloatArray:
+    """Assemble the `236-d` dual-view + open-set null-prototype margin attribution input for v11."""
+    import numpy as np
+
+    n_cls = len(ALL_PROVIDER_CLASSES)
+    prov_sl = VIT_SLICE_V11["prov_logits"]
+    proto_sl = VIT_SLICE_V11["proto_sim"]
+    attr_sat = 8.0 * np.tanh(attr_logits / 8.0)
+    z_sat = 8.0 * np.tanh(z_det_std / 8.0)
+    exc_sat = np.asarray([8.0 * math.tanh(accept_excess / 8.0)], dtype=np.float64)
+    vg = np.asarray(vit_global_1d, dtype=np.float64)
+    if vit_detail_2d is not None:
+        vd = np.asarray(vit_detail_2d, dtype=np.float64)
+        v_nat_mean = 0.5 * (vd[0] + vd[1])
+        d_prov12 = np.maximum(vd[0, prov_sl], vd[1, prov_sl]) - vg[prov_sl]
+        d_proto11 = np.maximum(vd[0, proto_sl], vd[1, proto_sl]) - vg[proto_sl]
+        v_nat_delta = np.concatenate([d_prov12, d_proto11])
+        has_nat = np.asarray([1.0], dtype=np.float64)
+    else:
+        v_nat_mean = vg
+        v_nat_delta = np.zeros(23, dtype=np.float64)
+        has_nat = np.asarray([0.0], dtype=np.float64)
+
+    vg_pr = vg[proto_sl]
+    vn_pr = v_nat_mean[proto_sl]
+    vg_open_m = vg_pr[:n_cls] - vg_pr[n_cls]
+    vn_open_m = vn_pr[:n_cls] - vn_pr[n_cls]
+    vg_pv = vg[prov_sl]
+    vn_pv = v_nat_mean[prov_sl]
+    lo_peaks = np.asarray(
+        [
+            float(np.max(vg_pv[:n_cls])) - _logsumexp_pair(float(vg_pv[n_cls]), float(vg_pv[n_cls + 1])),
+            float(np.max(vn_pv[:n_cls])) - _logsumexp_pair(float(vn_pv[n_cls]), float(vn_pv[n_cls + 1])),
+        ],
+        dtype=np.float64,
+    )
+    return np.concatenate(
+        [attr_sat, z_sat, exc_sat, vg, v_nat_mean, v_nat_delta, vg_open_m, vn_open_m, lo_peaks, has_nat, r_std]
     )
 
 
@@ -4122,6 +4457,62 @@ def build_v10_local_input_1d(
     return _build_routed_local_input_1d(x_1d, accept_excess, vit_global_1d, vit_detail_2d, slices=VIT_SLICE_V10)
 
 
+def build_v11_local_input_1d(
+    x_1d: FloatArray,
+    accept_excess: float,
+    vit_global_1d: FloatArray,
+    vit_detail_2d: FloatArray | None = None,
+    *,
+    gfx_score: float | None = None,
+) -> FloatArray:
+    """Assemble the `42-d` multi-scale `2x2 + 3x3` spatial-anomaly input vector for `_LocalEditHead` in v11."""
+    import numpy as np
+
+    n_cls = len(ALL_PROVIDER_CLASSES)
+    slices = VIT_SLICE_V11
+    orig_cf = vit_global_1d[slices["orig_cf"]]
+    orig_cf_cls, orig_cf_patch = float(orig_cf[0]), float(orig_cf[1])
+    tsyn = vit_global_1d[slices["teacher_syn"]]
+    mean_tsyn = float(np.mean(tsyn))
+    vit_gfx = float(vit_global_1d[slices["gfx_logit"]][0])
+    dom_syn = float(vit_global_1d[slices["dom_syn_logit"]][0])
+    gfx_softplus = math.log1p(math.exp(max(-15.0, min(15.0, vit_gfx))))
+    dom_syn_clean = dom_syn - 2.0 * gfx_softplus
+    orig_cf_clean = orig_cf_patch - 1.8 * gfx_softplus
+    min_tsyn = min(orig_cf_clean, *(float(v) for v in tsyn.tolist()))
+    proto11 = vit_global_1d[slices["proto_sim"]]
+    proto_open_margin = float(np.max(proto11[:n_cls]) - proto11[n_cls])
+    g_score = eval_born_digital_graphics_score(x_1d) if gfx_score is None else gfx_score
+    exc_sat = 8.0 * math.tanh(accept_excess / 8.0)
+
+    sp_g = np.asarray(vit_global_1d[slices["sp_stats"]], dtype=np.float64)
+    ctx = np.asarray(
+        [orig_cf_cls, orig_cf_clean, mean_tsyn, min_tsyn, dom_syn_clean, proto_open_margin, vit_gfx, g_score],
+        dtype=np.float64,
+    )
+    if vit_detail_2d is not None:
+        sp_d0 = np.asarray(vit_detail_2d[0, slices["sp_stats"]], dtype=np.float64)
+        sp_d1 = np.asarray(vit_detail_2d[1, slices["sp_stats"]], dtype=np.float64)
+        sp_d_max = np.maximum(sp_d0, sp_d1)
+        cf_d_max = float(max(vit_detail_2d[0, slices["orig_cf"]][1], vit_detail_2d[1, slices["orig_cf"]][1]))
+        deltas = np.asarray(
+            [
+                float(sp_d_max[4] - sp_g[4]),
+                float(sp_d_max[0] - sp_g[0]),
+                float(sp_d_max[6]),
+                float(sp_d_max[7]),
+                float(sp_d_max[9] - sp_g[9]),
+                cf_d_max - orig_cf_patch,
+                1.0,
+            ],
+            dtype=np.float64,
+        )
+    else:
+        sp_d_max = sp_g
+        deltas = np.asarray([0.0, 0.0, float(sp_g[6]), float(sp_g[7]), 0.0, 0.0, 0.0], dtype=np.float64)
+    return np.concatenate([sp_g, ctx, sp_d_max, deltas, np.asarray([exc_sat], dtype=np.float64)])
+
+
 def _is_routed_crop_pure_gfx(
     vit_1d: FloatArray,
     nt_cfg: _RoutedTileConfigV9,
@@ -4168,50 +4559,9 @@ def _should_run_routed_tiles(
     return need_gray, need_local
 
 
-def _should_run_v9_routed_tiles(
-    x_1d: FloatArray,
-    vit_primary_1d: FloatArray,
-    eff_phys_excess: float,
-    syn_margin_primary: float,
-    image_size: tuple[int, int] | None,
-    nt_cfg: _RoutedTileConfigV9 | None,
-    *,
-    gfx_score: float | None = None,
-) -> tuple[bool, bool]:
-    """Return `(need_gray, need_local)` for v9's routed 1:1 native crops."""
-    return _should_run_routed_tiles(
-        x_1d,
-        vit_primary_1d,
-        eff_phys_excess,
-        syn_margin_primary,
-        image_size,
-        nt_cfg,
-        slices=VIT_SLICE_V9,
-        gfx_score=gfx_score,
-    )
-
-
-def _should_run_v10_routed_tiles(
-    x_1d: FloatArray,
-    vit_primary_1d: FloatArray,
-    eff_phys_excess: float,
-    syn_margin_primary: float,
-    image_size: tuple[int, int] | None,
-    nt_cfg: _RoutedTileConfigV9 | None,
-    *,
-    gfx_score: float | None = None,
-) -> tuple[bool, bool]:
-    """Return `(need_gray, need_local)` for v10's routed 1:1 native crops."""
-    return _should_run_routed_tiles(
-        x_1d,
-        vit_primary_1d,
-        eff_phys_excess,
-        syn_margin_primary,
-        image_size,
-        nt_cfg,
-        slices=VIT_SLICE_V10,
-        gfx_score=gfx_score,
-    )
+_should_run_v9_routed_tiles = functools.partial(_should_run_routed_tiles, slices=VIT_SLICE_V9)
+_should_run_v10_routed_tiles = functools.partial(_should_run_routed_tiles, slices=VIT_SLICE_V10)
+_should_run_v11_routed_tiles = functools.partial(_should_run_routed_tiles, slices=VIT_SLICE_V11)
 
 
 def _check_routed_attr_tiles(
@@ -4237,8 +4587,10 @@ def _check_routed_attr_tiles(
     if 0.0 <= eff_phys_excess < model.foreign_phys_cap:
         return True, None
     slices = model.spec.slices
-    mm_lo_0 = _eval_mm_prov_head_log_odds(
-        build_v8_mm_prov_input_1d(
+    mm_in_0 = (
+        build_v11_mm_prov_input_1d(attr_logits, z_det_std, accept_excess, r_std, vit_primary_1d, vit_detail_2d=None)
+        if isinstance(model, _SourceModelV11)
+        else build_v8_mm_prov_input_1d(
             attr_logits,
             z_det_std,
             accept_excess,
@@ -4247,10 +4599,14 @@ def _check_routed_attr_tiles(
             vit_detail_2d=None,
             prov_slice=slices["prov_logits"],
             proto_slice=slices["proto_sim"],
-        ),
-        model.mm_prov,
+        )
     )
+    mm_lo_0 = _eval_mm_prov_head_log_odds(mm_in_0, model.mm_prov)
     if eff_phys_excess < 0.0:
+        if isinstance(model, _SourceModelV11):
+            # Unified calibration-and-runtime gate: whenever a resized/transcoded frame is detected as
+            # synthetic (`syn_margin >= 0`) and 1-view log-odds are plausible, run `1:1` unresampled crops.
+            return float(np.max(mm_lo_0)) >= -0.50, mm_lo_0
         joint_0 = mm_lo_0 + model.mm_prov.phys_attr_beta * attr_logits
         win_0 = int(np.argmax(joint_0))
         exc_0 = float(joint_0[win_0] - model.mm_prov.prov_thresholds[win_0])
@@ -4326,24 +4682,28 @@ def _classify_routed_with_vit(
     )
     gfx_score = eval_born_digital_graphics_score(x_1d)
 
-    syn_raw = _eval_syn_head_scalar(
-        _build_routed_syn_input_1d(
+    is_v11 = isinstance(model, _SourceModelV11)
+    syn_in_p1 = (
+        build_v11_syn_input_1d(x_1d, z_det_std, accept_excess, r_std, vit_out_1d, gfx_score=gfx_score)
+        if is_v11
+        else _build_routed_syn_input_1d(
             x_1d, z_det_std, accept_excess, r_std, vit_out_1d, slices=slices, gfx_score=gfx_score
-        ),
-        model,
+        )
     )
+    syn_raw_p1 = _eval_syn_head_scalar(syn_in_p1, model)
+    syn_raw = syn_raw_p1
     syn_margin = syn_raw - model.syn_threshold
     eff_phys_excess = _apply_phys_veto(accept_excess, syn_margin, model)
 
     nt_cfg = model.nt_cfg
-    tile_gate_fn = _should_run_v10_routed_tiles if isinstance(model, _SourceModelV10) else _should_run_v9_routed_tiles
-    need_gray, need_local = tile_gate_fn(
+    need_gray, need_local = _should_run_routed_tiles(
         x_1d,
         vit_out_1d,
         eff_phys_excess,
         syn_margin,
         image_size,
         nt_cfg,
+        slices=slices,
         gfx_score=gfx_score,
     )
     cached_mm_lo_1v: FloatArray | None = None
@@ -4366,26 +4726,48 @@ def _classify_routed_with_vit(
                 vit_detail_2d = vit_detail_loader()
 
     if need_gray and vit_detail_2d is not None and nt_cfg is not None:
-        valid_d = [
-            _eval_syn_head_scalar(
-                _build_routed_syn_input_1d(
-                    x_1d,
-                    z_det_std,
-                    accept_excess,
-                    r_std,
-                    vit_detail_2d[k_d],
-                    slices=slices,
-                    gfx_score=gfx_score,
-                ),
-                model,
+        if (
+            is_v11
+            and model.syn_dual_head is not None
+            and not (
+                _is_routed_crop_pure_gfx(vit_detail_2d[0], nt_cfg, slices=slices)
+                and _is_routed_crop_pure_gfx(vit_detail_2d[1], nt_cfg, slices=slices)
             )
-            for k_d in (0, 1)
-            if not _is_routed_crop_pure_gfx(vit_detail_2d[k_d], nt_cfg, slices=slices)
-        ]
-        if valid_d:
-            syn_detail_pool = 0.75 * max(valid_d) + 0.25 * min(valid_d) if len(valid_d) == 2 else valid_d[0]
-            syn_raw = (1.0 - nt_cfg.detail_alpha) * syn_raw + nt_cfg.detail_alpha * syn_detail_pool
-            syn_margin = syn_raw - (model.syn_threshold + nt_cfg.thr_offset)
+        ):
+            dual_raw = _eval_local_head_scalar_v9(
+                build_v11_syn_dual_input_1d(x_1d, r_std, syn_raw_p1, vit_out_1d, vit_detail_2d, gfx_score=gfx_score),
+                model.syn_dual_head,
+            )
+            syn_margin = (
+                (1.0 - nt_cfg.detail_alpha) * syn_margin
+                + nt_cfg.detail_alpha * (dual_raw - model.syn_dual_head.threshold)
+                - nt_cfg.thr_offset
+            )
+        else:
+            valid_d = [
+                _eval_syn_head_scalar(
+                    build_v11_syn_input_1d(
+                        x_1d, z_det_std, accept_excess, r_std, vit_detail_2d[k_d], gfx_score=gfx_score
+                    )
+                    if is_v11
+                    else _build_routed_syn_input_1d(
+                        x_1d,
+                        z_det_std,
+                        accept_excess,
+                        r_std,
+                        vit_detail_2d[k_d],
+                        slices=slices,
+                        gfx_score=gfx_score,
+                    ),
+                    model,
+                )
+                for k_d in (0, 1)
+                if not _is_routed_crop_pure_gfx(vit_detail_2d[k_d], nt_cfg, slices=slices)
+            ]
+            if valid_d:
+                syn_detail_pool = 0.75 * max(valid_d) + 0.25 * min(valid_d) if len(valid_d) == 2 else valid_d[0]
+                syn_raw = (1.0 - nt_cfg.detail_alpha) * syn_raw + nt_cfg.detail_alpha * syn_detail_pool
+                syn_margin = syn_raw - (model.syn_threshold + nt_cfg.thr_offset)
 
     local_margin: float | None = None
     if (
@@ -4393,17 +4775,19 @@ def _classify_routed_with_vit(
         and model.local_head is not None
         and (nt_cfg is None or not _is_routed_crop_pure_gfx(vit_out_1d, nt_cfg, slices=slices))
     ):
-        loc_raw = _eval_local_head_scalar_v9(
-            _build_routed_local_input_1d(
+        loc_in = (
+            build_v11_local_input_1d(x_1d, accept_excess, vit_out_1d, vit_detail_2d=vit_detail_2d, gfx_score=gfx_score)
+            if is_v11
+            else _build_routed_local_input_1d(
                 x_1d,
                 accept_excess,
                 vit_out_1d,
                 vit_detail_2d=vit_detail_2d,
                 slices=slices,
                 gfx_score=gfx_score,
-            ),
-            model.local_head,
+            )
         )
+        loc_raw = _eval_local_head_scalar_v9(loc_in, model.local_head)
         local_margin = loc_raw - model.local_head.threshold
 
     if model.mm_prov is not None:
@@ -4411,7 +4795,11 @@ def _classify_routed_with_vit(
             cached_mm_lo_1v
             if (vit_detail_2d is None and cached_mm_lo_1v is not None)
             else _eval_mm_prov_head_log_odds(
-                build_v8_mm_prov_input_1d(
+                build_v11_mm_prov_input_1d(
+                    attr_logits, z_det_std, accept_excess, r_std, vit_out_1d, vit_detail_2d=vit_detail_2d
+                )
+                if is_v11
+                else build_v8_mm_prov_input_1d(
                     attr_logits,
                     z_det_std,
                     accept_excess,
@@ -4473,46 +4861,9 @@ def _classify_routed_with_vit(
     )
 
 
-def _classify_v9_with_vit(
-    x_1d: FloatArray,
-    vit_out_1d: FloatArray,
-    model: _SourceModelV9,
-    *,
-    vit_detail_2d: FloatArray | None = None,
-    vit_detail_loader: Callable[[], FloatArray] | None = None,
-    image_size: tuple[int, int] | None = None,
-    precomputed_v5_state: tuple[FloatArray, FloatArray, FloatArray, FloatArray, FloatArray, float] | None = None,
-) -> SourceClassification:
-    return _classify_routed_with_vit(
-        x_1d,
-        vit_out_1d,
-        model,
-        vit_detail_2d=vit_detail_2d,
-        vit_detail_loader=vit_detail_loader,
-        image_size=image_size,
-        precomputed_v5_state=precomputed_v5_state,
-    )
-
-
-def _classify_v10_with_vit(
-    x_1d: FloatArray,
-    vit_out_1d: FloatArray,
-    model: _SourceModelV10,
-    *,
-    vit_detail_2d: FloatArray | None = None,
-    vit_detail_loader: Callable[[], FloatArray] | None = None,
-    image_size: tuple[int, int] | None = None,
-    precomputed_v5_state: tuple[FloatArray, FloatArray, FloatArray, FloatArray, FloatArray, float] | None = None,
-) -> SourceClassification:
-    return _classify_routed_with_vit(
-        x_1d,
-        vit_out_1d,
-        model,
-        vit_detail_2d=vit_detail_2d,
-        vit_detail_loader=vit_detail_loader,
-        image_size=image_size,
-        precomputed_v5_state=precomputed_v5_state,
-    )
+_classify_v9_with_vit = _classify_routed_with_vit
+_classify_v10_with_vit = _classify_routed_with_vit
+_classify_v11_with_vit = _classify_routed_with_vit
 
 
 def _run_routed_vit_onnx(
@@ -4585,6 +4936,7 @@ def _eval_routed_vit_routed_onnx(
         patch_size=spec.patch_size,
         grid=spec.grid,
         min_dist_sq=spec.min_dist_sq,
+        use_box2_blend=spec.use_box2_blend,
     )
     vec2, _ = _run_routed_vit_onnx(
         model,
@@ -4597,44 +4949,22 @@ def _eval_routed_vit_routed_onnx(
     return vec2
 
 
-def _eval_v9_vit_primary_onnx(
+def _eval_routed_vit_primary_onnx_with_map(
     image: Image.Image,
     model: _SourceModelV9,
 ) -> tuple[FloatArray, FloatArray, FloatArray, tuple[int, int, int, int, int, int]]:
     vec, pmap, vmask, geom = _eval_routed_vit_primary_onnx(image, model, need_patch_map=True)
     if pmap is None:
-        raise RuntimeError("Missing v9 primary patch map")
+        raise RuntimeError(f"Missing {model.spec.schema} primary patch map")
     return vec, pmap, vmask, geom
 
 
-def _eval_v9_vit_routed_onnx(
-    image: Image.Image,
-    model: _SourceModelV9,
-    patch_clean_28x28: FloatArray,
-    valid_mask_784: FloatArray,
-    geom_6: tuple[int, int, int, int, int, int],
-) -> FloatArray:
-    return _eval_routed_vit_routed_onnx(image, model, patch_clean_28x28, valid_mask_784, geom_6)
-
-
-def _eval_v10_vit_primary_onnx(
-    image: Image.Image,
-    model: _SourceModelV10,
-) -> tuple[FloatArray, FloatArray, FloatArray, tuple[int, int, int, int, int, int]]:
-    vec, pmap, vmask, geom = _eval_routed_vit_primary_onnx(image, model, need_patch_map=True)
-    if pmap is None:
-        raise RuntimeError("Missing v10 primary patch map")
-    return vec, pmap, vmask, geom
-
-
-def _eval_v10_vit_routed_onnx(
-    image: Image.Image,
-    model: _SourceModelV10,
-    patch_clean_24x24: FloatArray,
-    valid_mask_576: FloatArray,
-    geom_6: tuple[int, int, int, int, int, int],
-) -> FloatArray:
-    return _eval_routed_vit_routed_onnx(image, model, patch_clean_24x24, valid_mask_576, geom_6)
+_eval_v9_vit_primary_onnx = _eval_routed_vit_primary_onnx_with_map
+_eval_v9_vit_routed_onnx = _eval_routed_vit_routed_onnx
+_eval_v10_vit_primary_onnx = _eval_routed_vit_primary_onnx_with_map
+_eval_v10_vit_routed_onnx = _eval_routed_vit_routed_onnx
+_eval_v11_vit_primary_onnx = _eval_routed_vit_primary_onnx_with_map
+_eval_v11_vit_routed_onnx = _eval_routed_vit_routed_onnx
 
 
 def _classify_loaded_model(
@@ -4676,18 +5006,8 @@ def _classify_loaded_model(
                 v_det = np.asarray(vit_detail_features, dtype=np.float64)
                 if v_det.shape != (2, vit_dim) or not np.all(np.isfinite(v_det)):
                     return _unavailable_result()
-            if isinstance(model, _SourceModelV10):
-                return _classify_v10_with_vit(
-                    x_1d,
-                    v_1d,
-                    model,
-                    vit_detail_2d=v_det,
-                    vit_detail_loader=vit_detail_loader,
-                    image_size=image_size,
-                    precomputed_v5_state=precomputed_v5_state,
-                )
             if isinstance(model, _SourceModelV9):
-                return _classify_v9_with_vit(
+                return _classify_routed_with_vit(
                     x_1d,
                     v_1d,
                     model,
@@ -4889,16 +5209,10 @@ def classify_source(
                     vit_features=vit_vec,
                     image_size=rgb_img.size,
                 )
-            if isinstance(loaded_model, _SourceModelV10):
-                vit_vec, pmap_24, vmask_576, geom_6 = _eval_v10_vit_primary_onnx(rgb_img, loaded_model)
-                detail_fn: Callable[[], FloatArray] = functools.partial(
-                    _eval_v10_vit_routed_onnx, rgb_img, loaded_model, pmap_24, vmask_576, geom_6
-                )
-            else:
-                vit_vec, pmap_28, vmask_784, geom_6 = _eval_v9_vit_primary_onnx(rgb_img, loaded_model)
-                detail_fn = functools.partial(
-                    _eval_v9_vit_routed_onnx, rgb_img, loaded_model, pmap_28, vmask_784, geom_6
-                )
+            vit_vec, pmap, vmask, geom_6 = _eval_routed_vit_primary_onnx_with_map(rgb_img, loaded_model)
+            detail_fn: Callable[[], FloatArray] = functools.partial(
+                _eval_routed_vit_routed_onnx, rgb_img, loaded_model, pmap, vmask, geom_6
+            )
             return _classify_loaded_model(
                 extracted,
                 loaded_model,
