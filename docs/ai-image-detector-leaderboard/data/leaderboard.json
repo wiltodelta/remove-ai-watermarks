@@ -75,7 +75,7 @@
     {
       "model_id": "wiltodelta/raiw-source-classify",
       "tier": "raiw",
-      "revision": "5f3d7294cad4350d5511e3fb1c1f8eacb8033f59",
+      "revision": "78d4d49c261b6ded6421cdb8a2723e6560549978",
       "license": "apache-2.0",
       "weights_mb": 61.38,
       "runtime": "NumPy + ONNX Runtime (CPU)",
@@ -264,9 +264,9 @@
           }
         }
       },
-      "weights_updated_at": "2026-11-23T03:07:53+00:00",
-      "repo_updated_at": "2026-12-09T23:28:25+00:00",
-      "weights_updated_epoch": 1795403273.0
+      "weights_updated_at": "2026-12-10T21:24:44+00:00",
+      "repo_updated_at": "2026-12-10T21:24:44+00:00",
+      "weights_updated_epoch": 1796937884.0
     },
     {
       "model_id": "s-gehring/detectra-openfake",
