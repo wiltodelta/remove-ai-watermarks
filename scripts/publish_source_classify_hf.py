@@ -82,10 +82,16 @@ TRACKED_CARD_FILES = (
     "infer.py",
     "benchmark.py",
     "demo.ipynb",
+    "configuration_raiw_source_classify.py",
+    "image_processing_raiw_source_classify.py",
+    "modeling_raiw_source_classify.py",
+    "preprocessor_config.json",
 )
 STANDALONE_TEMPLATE_MAP: dict[str, Path] = {
     "pyproject.toml": GITHUB_TEMPLATE_DIR / "pyproject.toml",
     "Dockerfile": GITHUB_TEMPLATE_DIR / "Dockerfile",
+    "cog.yaml": GITHUB_TEMPLATE_DIR / "cog.yaml",
+    "predict.py": GITHUB_TEMPLATE_DIR / "predict.py",
     GITHUB_DOCKER_WORKFLOW_REL: GITHUB_TEMPLATE_DIR / "docker.yml",
     GITHUB_PYPI_WORKFLOW_REL: GITHUB_TEMPLATE_DIR / "pypi.yml",
     "raiw_source_classify/__init__.py": GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "__init__.py",
@@ -210,6 +216,14 @@ def _build_hub_config(
     resolved_tag = github_release_tag or str(metrics.get("github_release_tag") or GITHUB_DEFAULT_RELEASE_TAG)
     return {
         "model_type": "raiw-source-classify",
+        "architectures": ["RaiwSourceClassifyForImageClassification"],
+        "auto_map": {
+            "AutoConfig": "configuration_raiw_source_classify.RaiwSourceClassifyConfig",
+            "AutoImageProcessor": "image_processing_raiw_source_classify.RaiwSourceClassifyImageProcessor",
+            "AutoModelForImageClassification": "modeling_raiw_source_classify.RaiwSourceClassifyForImageClassification",
+        },
+        "id2label": {"0": "human", "1": "ai"},
+        "label2id": {"human": 0, "ai": 1},
         "schema": metrics["schema"],
         "artifact_file": metrics["artifact_file"],
         "artifact_sha256": metrics["artifact_sha256"],
@@ -217,7 +231,8 @@ def _build_hub_config(
         "stacked_stage2_dimension": metrics["stacked_stage2_dimension"],
         "providers": [cls for cls in classes if cls != "unknown"],
         "abstain_label": "unknown",
-        "library_name": "onnx",
+        "library_name": "transformers",
+        "runtime": "onnxruntime",
         "package": "remove-ai-watermarks[source-classify]",
         "github_repo": GITHUB_REPO,
         "github_release_tag": resolved_tag,

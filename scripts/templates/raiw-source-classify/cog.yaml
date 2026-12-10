@@ -1,0 +1,10 @@
+build:
+  gpu: false
+  python_version: "3.12"
+  system_packages:
+    - "libgomp1"
+  python_packages:
+    - "raiw-source-classify>=0.11.0"
+    - "pillow-heif>=0.16"
+
+predict: "predict.py:Predictor"

@@ -1,0 +1,6 @@
+{
+  "auto_map": {
+    "AutoImageProcessor": "image_processing_raiw_source_classify.RaiwSourceClassifyImageProcessor"
+  },
+  "image_processor_type": "RaiwSourceClassifyImageProcessor"
+}

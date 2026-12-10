@@ -1,14 +1,21 @@
 ---
 license: apache-2.0
-library_name: onnx
+library_name: transformers
 pipeline_tag: image-classification
+base_model: OwensLab/commfor-model-384
 tags:
+  - ai-detector
+  - ai-image-detection
+  - ai-generated-image-detection
+  - synthetic-image-detection
+  - deepfake-detection
   - image-forensics
   - source-attribution
   - open-set-classification
-  - ai-image-detection
   - ai-generated-content
   - provider-attribution
+  - onnx
+  - cpu
   - openai
   - gpt-image
   - dall-e
@@ -73,7 +80,23 @@ Or via the standalone CLI:
 raiw-source-classify image.jpg --json
 ```
 
-### 2. Docker HTTP microservice (any language: Go, Node, Rust, Java, n8n)
+### 2. Hugging Face `transformers` pipeline (`trust_remote_code=True`)
+
+```bash
+pip install raiw-source-classify transformers torch
+```
+
+```python
+from transformers import pipeline
+
+detector = pipeline("image-classification", model="wiltodelta/raiw-source-classify", trust_remote_code=True)
+print(detector("image.jpg"))
+# [{'label': 'ai', 'score': 0.9942}, {'label': 'human', 'score': 0.0058}]
+```
+
+The custom `RaiwSourceClassifyImageProcessor` passes native unresampled RGB pixels directly to the CPU ONNX + 512-d forensics runtime (no resizing distortion), and `model.classify_source("image.jpg")` returns the full 10-provider + Stage-2 version attribution object.
+
+### 3. Docker HTTP microservice (any language: Go, Node, Rust, Java, n8n)
 
 ```bash
 docker run -p 8000:8000 ghcr.io/wiltodelta/raiw-source-classify:latest
@@ -82,7 +105,7 @@ curl -X POST -F "file=@image.jpg" http://localhost:8000/classify
 curl -X POST --data-binary @image.jpg http://localhost:8000/classify
 ```
 
-### 3. Via `remove-ai-watermarks` or zero-setup `uv run`
+### 4. Via `remove-ai-watermarks` or zero-setup `uv run`
 
 ```bash
 pip install "remove-ai-watermarks[source-classify]"

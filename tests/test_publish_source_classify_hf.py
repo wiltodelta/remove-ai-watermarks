@@ -606,3 +606,88 @@ finally:
         check=False,
     )
     assert proc.returncode == 0, f"standalone probe failed:\nSTDOUT:\n{proc.stdout}\nSTDERR:\n{proc.stderr}"
+
+
+def test_staged_hf_bundle_loads_with_transformers_pipeline_and_preserves_pixels(
+    tmp_path: Path,
+) -> None:
+    import types
+
+    pytest.importorskip("torch")
+    transformers = pytest.importorskip("transformers")
+    from PIL import Image
+
+    src = tmp_path / "weights"
+    src.mkdir()
+    (src / publish.MODEL_FILE).write_bytes(b"weights")
+    stage = tmp_path / "hf_stage"
+    publish.stage_release(stage, src)
+
+    config_json = json.loads((stage / publish.CONFIG_FILE).read_text(encoding="utf-8"))
+    assert config_json["library_name"] == "transformers"
+    assert config_json["runtime"] == "onnxruntime"
+    assert set(config_json["auto_map"]) == {
+        "AutoConfig",
+        "AutoImageProcessor",
+        "AutoModelForImageClassification",
+    }
+    assert config_json["id2label"] == {"0": "human", "1": "ai"}
+
+    cfg = transformers.AutoConfig.from_pretrained(str(stage), trust_remote_code=True)
+    assert cfg.model_type == "raiw-source-classify"
+    assert cfg.artifact_file == publish.MODEL_FILE
+
+    detector = transformers.pipeline(
+        "image-classification",
+        model=str(stage),
+        trust_remote_code=True,
+    )
+    model = detector.model
+    assert model.weights_path == stage / publish.MODEL_FILE
+
+    seen: list[tuple[tuple[int, int], tuple[int, int, int], Path | None]] = []
+
+    def fake_classify(image: Image.Image, *, weights_path: Path | None = None) -> object:
+        px = image.getpixel((0, 0))
+        seen.append((image.size, (int(px[0]), int(px[1]), int(px[2])), weights_path))
+        return types.SimpleNamespace(
+            label="openai",
+            version_subfamily="openai:gpt_image_1_5",
+            synthetic_detected=True,
+            synthetic_probability=0.9125,
+        )
+
+    modeling_mod = sys.modules[model.__class__.__module__]
+    orig_loader = modeling_mod._load_classify_fn
+    modeling_mod._load_classify_fn = lambda: fake_classify
+    try:
+        img = Image.new("RGB", (73, 41), (12, 34, 56))
+        preds = detector(img)
+        by_label = {item["label"]: item["score"] for item in preds}
+        assert by_label["ai"] == pytest.approx(0.9125, abs=1e-5)
+        assert by_label["human"] == pytest.approx(0.0875, abs=1e-5)
+        assert seen == [((73, 41), (12, 34, 56), stage / publish.MODEL_FILE)]
+
+        full = model.classify_source(img)
+        assert full.label == "openai"
+        assert full.version_subfamily == "openai:gpt_image_1_5"
+    finally:
+        modeling_mod._load_classify_fn = orig_loader
+
+
+def test_staged_github_repo_includes_valid_replicate_cog_files(tmp_path: Path) -> None:
+    import ast
+
+    import yaml
+
+    gh_stage = tmp_path / "gh_stage"
+    publish.stage_github_repo(gh_stage)
+
+    cog_cfg = yaml.safe_load((gh_stage / "cog.yaml").read_text(encoding="utf-8"))
+    assert cog_cfg["predict"] == "predict.py:Predictor"
+    assert cog_cfg["build"]["gpu"] is False
+
+    tree = ast.parse((gh_stage / "predict.py").read_text(encoding="utf-8"))
+    predictor_cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Predictor")
+    methods = {node.name for node in predictor_cls.body if isinstance(node, ast.FunctionDef)}
+    assert {"setup", "predict"} <= methods
