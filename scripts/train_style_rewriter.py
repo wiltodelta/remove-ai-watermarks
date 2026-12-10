@@ -348,7 +348,7 @@ class CausalSurrogateScorer:
         self.tokenizer = AutoTokenizer.from_pretrained(model_name)
         self.model = AutoModelForCausalLM.from_pretrained(model_name, torch_dtype=dtype)
         self.model.to(self.device)
-        self.model.eval()
+        self.model.train(False)
 
     def _token_stats(self, text: str, max_length: int = 1024) -> tuple[float, float]:
         """Return (fast_detectgpt_z, mean_nll) for a text span."""
@@ -442,8 +442,12 @@ class BinocularsScorer:
         dtype = torch.float16 if self.device in {"cuda", "mps"} else torch.float32
         log.info("Loading Binoculars pair observer=%s performer=%s on %s", observer_name, performer_name, self.device)
         self.tokenizer = AutoTokenizer.from_pretrained(observer_name)
-        self.observer = AutoModelForCausalLM.from_pretrained(observer_name, torch_dtype=dtype).to(self.device).eval()
-        self.performer = AutoModelForCausalLM.from_pretrained(performer_name, torch_dtype=dtype).to(self.device).eval()
+        self.observer = (
+            AutoModelForCausalLM.from_pretrained(observer_name, torch_dtype=dtype).to(self.device).train(False)
+        )
+        self.performer = (
+            AutoModelForCausalLM.from_pretrained(performer_name, torch_dtype=dtype).to(self.device).train(False)
+        )
 
     def score(self, text: str, max_length: int = 1024) -> float:
         """Return Binoculars ratio (higher = more human, lower = more AI)."""
@@ -489,8 +493,8 @@ class ClassifierSurrogateScorer:
             from huggingface_hub import hf_hub_download
             from safetensors.torch import load_file
 
-            self.backbone = AutoModel.from_config(config).to(self.device).eval()
-            self.head = torch.nn.Linear(int(config.hidden_size), 1).to(self.device).eval()
+            self.backbone = AutoModel.from_config(config).to(self.device).train(False)
+            self.head = torch.nn.Linear(int(config.hidden_size), 1).to(self.device).train(False)
             weights_path = hf_hub_download(repo_id=model_name, filename="model.safetensors")
             state = load_file(weights_path, device=self.device)
             backbone_state = {
@@ -504,7 +508,7 @@ class ClassifierSurrogateScorer:
             self.model: Any = None
             self._ai_label_idx = 1
         else:
-            self.model = AutoModelForSequenceClassification.from_pretrained(model_name).to(self.device).eval()
+            self.model = AutoModelForSequenceClassification.from_pretrained(model_name).to(self.device).train(False)
             self.backbone = None
             self.head = None
             id2label = getattr(config, "id2label", None) or {}

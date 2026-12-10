@@ -34,7 +34,7 @@ def rewrite_text(text: str, *, model_id: str = MODEL_ID, temperature: float = 0.
     dtype = torch.bfloat16 if device in ("cuda", "mps") else torch.float32
 
     tokenizer = AutoTokenizer.from_pretrained(model_id)
-    model = AutoModelForCausalLM.from_pretrained(model_id, dtype=dtype).to(device).eval()
+    model = AutoModelForCausalLM.from_pretrained(model_id, dtype=dtype).to(device).train(False)
 
     messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": text}]
     try:

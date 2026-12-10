@@ -83,8 +83,8 @@ class _SurrogateClassifier:
             from huggingface_hub import hf_hub_download
             from safetensors.torch import load_file
 
-            self.backbone: Any = AutoModel.from_config(config).to(device).eval()
-            self.head: Any = torch.nn.Linear(int(config.hidden_size), 1).to(device).eval()
+            self.backbone: Any = AutoModel.from_config(config).to(device).train(False)
+            self.head: Any = torch.nn.Linear(int(config.hidden_size), 1).to(device).train(False)
             weights_path = hf_hub_download(repo_id=model_name, filename="model.safetensors")
             state = load_file(weights_path, device=device)
             backbone_state = {
@@ -98,7 +98,7 @@ class _SurrogateClassifier:
             self.model: Any = None
             self._ai_idx = 1
         else:
-            self.model = AutoModelForSequenceClassification.from_pretrained(model_name).to(device).eval()
+            self.model = AutoModelForSequenceClassification.from_pretrained(model_name).to(device).train(False)
             self.backbone = None
             self.head = None
             id2label = getattr(config, "id2label", None) or {}
@@ -407,7 +407,7 @@ def cmd_build_dpo(args: argparse.Namespace) -> int:
             args.sft_model,
             dtype=torch.bfloat16,
             device_map="auto",
-        ).eval()
+        ).train(False)
         bs = max(1, int(args.gen_batch_size))
         # Sort by prompt length so short prompts don't pad to long Markdown length (3x faster).
         order = sorted(range(len(prompts)), key=lambda i: len(prompts[i]))
@@ -649,7 +649,7 @@ def cmd_eval_test(args: argparse.Namespace) -> int:
     tokenizer.padding_side = "left"
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
-    model = AutoModelForCausalLM.from_pretrained(args.model_dir, dtype=torch.bfloat16, device_map="auto").eval()
+    model = AutoModelForCausalLM.from_pretrained(args.model_dir, dtype=torch.bfloat16, device_map="auto").train(False)
 
     prompts: list[str] = []
     for row in selected:
