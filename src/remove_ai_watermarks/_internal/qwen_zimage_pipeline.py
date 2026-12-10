@@ -76,6 +76,29 @@ def resolve_global_model_residency(
     return total_memory_gib >= RESIDENT_GLOBAL_MODEL_MIN_VRAM_GIB
 
 
+def _normalize_qwen_text_encoder_vram_map() -> None:
+    """Use the installed Transformers class names in DiffSynth's cold-start map."""
+    from diffsynth.configs import VRAM_MANAGEMENT_MODULE_MAPS
+    from transformers.models.qwen2_5_vl import modeling_qwen2_5_vl
+
+    encoder = "diffsynth.models.qwen_image_text_encoder.QwenImageTextEncoder"
+    mapping = VRAM_MANAGEMENT_MODULE_MAPS.get(encoder)
+    if mapping is None:
+        return
+
+    module_path = modeling_qwen2_5_vl.__name__
+    updated = mapping.copy()
+    for old, new in (
+        ("Qwen2RMSNorm", "Qwen2_5_VLRMSNorm"),
+        ("Qwen2_5_VisionRotaryEmbedding", "Qwen2_5_VLVisionRotaryEmbedding"),
+    ):
+        old_path = f"{module_path}.{old}"
+        if old_path in updated and not hasattr(modeling_qwen2_5_vl, old) and hasattr(modeling_qwen2_5_vl, new):
+            updated.setdefault(f"{module_path}.{new}", updated.pop(old_path))
+    if updated != mapping:
+        VRAM_MANAGEMENT_MODULE_MAPS[encoder] = updated
+
+
 def build_global_kwargs(
     image: Image.Image,
     *,
@@ -165,6 +188,8 @@ class QwenZImagePipeline(TwoStageZImagePipeline):
         if prompt_cached:
             model_configs.remove(text_encoder_config)
             log.info("Qwen prompt embedding is cached; loading the stack without its text encoder")
+        else:
+            _normalize_qwen_text_encoder_vram_map()
         pipe = QwenImagePipeline.from_pretrained(
             torch_dtype=self.torch_dtype,
             device=self.device,

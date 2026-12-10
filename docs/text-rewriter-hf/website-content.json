@@ -1,0 +1,22 @@
+{
+  "intro": "Rewrite AI-generated English and Russian drafts into natural human prose while keeping every number, date, entity, and Markdown heading intact. Open Apache 2.0 weights built on Qwen3.5-9B.",
+  "requirements": "Python 3.10 or newer with PyTorch on a CUDA GPU or Apple Silicon Mac (24 GB+ unified memory recommended for bf16).",
+  "sections": [
+    [
+      "Preserves concrete facts and numbers",
+      "Trained with supervised fine-tuning on authentic pre-2022 human prose followed by fact-gated DPO, reaching 100% exact numeric preservation and 95% strict factual-audit pass rate across technical, news, encyclopedic, and long-form Markdown tests."
+    ],
+    [
+      "One-shot human cadence across five English domains",
+      "In a single generation pass without reranking, the 9B model classifies as 20/20 (100%) human on live GPTZero Model 5.0b (0.008 mean AI probability) across arXiv, Hacker News, Wikinews, Wikipedia, and 500-850 word Markdown articles."
+    ],
+    [
+      "English and Russian with Markdown structure",
+      "Supports both English and Russian prose up to long-form multi-section Markdown documents while keeping headings and numeric facts aligned."
+    ],
+    [
+      "Open weights inside Remove AI Watermarks",
+      "Ships as the default local rewriter for remove-ai-watermarks text --invisible and runs standalone with Transformers or vLLM under Apache 2.0."
+    ]
+  ]
+}

@@ -692,3 +692,50 @@ def test_verify_text_rewrite_facts_and_textgrain_textseal2_scorers() -> None:
     ts2_pos = score_textseal2_text(watermarked_ts2, secret_key)
     assert ts2_pos.detected is True
     assert ts2_pos.z_score > 5.0
+
+
+def test_default_rewriter_model_and_thinking_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Default local rewriter uses RAIW 9B and disables Qwen3.5 thinking mode."""
+    import torch
+
+    import remove_ai_watermarks.text as text_mod
+
+    assert text_mod.DEFAULT_TEXT_REWRITER_MODEL == "wiltodelta/raiw-text-rewriter-9b"
+
+    template_calls: list[dict[str, object]] = []
+
+    class _FakeTokenizer:
+        chat_template = "chatml"
+        eos_token_id = 2
+
+        def apply_chat_template(self, messages: list[dict[str, str]], **kwargs: object) -> str:
+            template_calls.append(dict(kwargs))
+            return f"PROMPT:{messages[-1]['content']}"
+
+        def __call__(self, prompt: str, **_kwargs: object) -> object:
+            class _Batch(dict[str, object]):
+                def to(self, _device: str) -> _Batch:
+                    return self
+
+            return _Batch({"input_ids": torch.tensor([[10, 11, 12]])})
+
+        def decode(self, _tokens: object, skip_special_tokens: bool = True) -> str:
+            assert skip_special_tokens is True
+            return "The fresh release keeps [[RAIW_SPAN_0]] items intact with natural wording."
+
+    class _FakeModel:
+        generation_config = None
+
+        def generate(self, **kwargs: object) -> object:
+            assert int(str(kwargs["max_new_tokens"])) >= 64
+            return torch.tensor([[10, 11, 12, 20, 21, 2]])
+
+    monkeypatch.setattr(
+        text_mod,
+        "_load_local_rewriter_runtime",
+        lambda _model_id, _device: (_FakeTokenizer(), _FakeModel(), "cpu"),
+    )
+    rewriter = text_mod._build_local_lm_rewriter()
+    out = rewriter("This release keeps 42 items intact with stiff phrasing.")
+    assert "42" in out
+    assert template_calls == [{"tokenize": False, "add_generation_prompt": True, "enable_thinking": False}]

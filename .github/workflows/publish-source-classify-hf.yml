@@ -12,6 +12,7 @@ on:
     branches: [main]
     paths:
       - "docs/source-classify-hf/**"
+      - "docs/source-classify-space/**"
       - "scripts/publish_source_classify_hf.py"
       - "scripts/templates/raiw-source-classify-sync-release.yml"
       - "scripts/templates/raiw-source-classify/**"
@@ -57,11 +58,12 @@ jobs:
             /pyproject.toml
             /uv.lock
             /docs/source-classify-hf
+            /docs/source-classify-space
             /docs/ai-image-detector-leaderboard
             /scripts
             /src
 
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
 
@@ -158,6 +160,32 @@ jobs:
             --check-external-arenas \
             --summary-md weights/arena_summary.md
           cat weights/arena_summary.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sync CPU demo Space on Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          uv run --no-project --with huggingface-hub python - <<'PYTHON'
+          import os
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          api.create_repo(
+              repo_id="wiltodelta/raiw-source-classify",
+              repo_type="space",
+              space_sdk="gradio",
+              exist_ok=True,
+              private=False,
+          )
+          api.upload_folder(
+              folder_path="docs/source-classify-space",
+              repo_id="wiltodelta/raiw-source-classify",
+              repo_type="space",
+              commit_message=f"Sync CPU demo Space (GitHub {os.environ['SHA'][:7]})",
+          )
+          PYTHON
 
       - name: Verify live GitHub repository and release asset
         env:
