@@ -109,7 +109,9 @@ live GitHub commit and release digest, and then runs
 `metrics.json` (optionally re-evaluating the 578-image open benchmark on CPU via
 `recompute_leaderboard=true`), synchronize
 `docs/ai-image-detector-leaderboard/` onto the Hugging Face Space
-`wiltodelta/ai-image-detector-leaderboard`, and write an external arena and
+`wiltodelta/ai-image-detector-leaderboard`, synchronizes the standalone CPU
+Gradio demo under `docs/source-classify-space/` onto Hugging Face Space
+`wiltodelta/raiw-source-classify`, and write an external arena and
 baseline-drift status table (covering the Space, the Hugging Face blog report,
 `aidetectarena.com`, `DFBench/Leaderboard-Image-2025`, and the pinned Hub
 baseline revisions) to the workflow summary. Victor's personal website
