@@ -34,7 +34,7 @@ flowchart TD
 | **1. Container & character-wrapper C2PA** | Cryptographic JUMBF manifest embedded in HTML or invisible Unicode suffixes/comments | C2PA 2.3/2.4 Appendix A.7 (`text/html`), Appendix A.8 (`C2PATXT\0`), Appendix A.9 (`-----BEGIN C2PA MANIFEST-----`) | **Deterministic for recognized supported framing** via JUMBF / `c2pa-rs` inspection | Exact structural strip (`text metadata`) | **Lossless** on visible prose and code |
 | **2. Character-level steganography & soft bindings** | Invisible codepoints interleaved with or appended to visible characters | `VSRMark` (`com.cognitive-proof.vsrmark.1`), Unicode Tags (`U+E0000`..`U+E007F`), zero-width steganography (`U+200B`..`U+200D`, `U+2060`..`U+2064`, `U+FEFF`) | **Deterministic for recognized supported framing** via byte bijection, magic header, and CRC32 check | Emoji-preserving codepoint strip (`text metadata`) | **Lossless** on visible prose and code |
 | **3. Token-level statistical LLM watermarks** | Keyed pseudorandom bias or tournament selection during autoregressive token sampling | SynthID-Text, KGW, Unigram; provider/model scope is tracked in the coverage catalog | **Key-gated** (requires the provider's secret key or private detector endpoint; unkeyed text carries no local statistical proof) | Span-protected prose regeneration with an unwatermarked local model (`text invisible`) | **Best effort, with semantic review required** (rewrites prose tokens; locks supported technical spans byte-for-byte) |
-| **4. Post-hoc stylometric / perplexity classifiers** | Unkeyed statistical classifiers over token entropy and burstiness | GPTZero, Originality.ai, Binoculars | Not provenance (high false-positive rate on structured and non-native prose) | Out of scope (stylometric guessing is not a watermark) | N/A |
+| **4. Post-hoc stylometric / perplexity classifiers** | Unkeyed statistical classifiers over token entropy and burstiness | GPTZero 5.0b, Originality.ai, Desklib, RoBERTa | Not provenance (high false-positive rate on structured and non-native prose) | Supported via factual SFT+DPO prose regeneration (`wiltodelta/raiw-text-rewriter-9b`; [`docs/gptzero-ml-research.md`](gptzero-ml-research.md)) | `text invisible` / `text all --invisible` |
 
 ---
 
@@ -464,8 +464,9 @@ composable stages exposed through both the Python API and the
      spans.
    - Rewrites only unlocked prose spans using an unwatermarked local open-weights
      causal LM via Hugging Face `transformers` (defaulting to
-     `Qwen/Qwen2.5-1.5B-Instruct` on `cuda` -> `mps` -> `cpu`, with `.train(False)`
-     inference mode) or a caller-supplied `rewriter` callable.
+     `wiltodelta/raiw-text-rewriter-9b` in `bfloat16` on `cuda` -> `mps` -> `cpu`,
+     with `enable_thinking=False` and `.train(False)` inference mode) or a
+     caller-supplied `rewriter` callable.
    - Verifies that every locked technical span is restored byte-for-byte in the
      final output, and checks selected facts, including numerals, NegEx polarity
      explicit English shared/per-item record-container contradictions and selected

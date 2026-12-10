@@ -56,11 +56,10 @@ Gemini sparkle and the
 [visible watermark](https://support.google.com/gemininotebook/answer/16213268)
 that Gemini Notebook, formerly NotebookLM, adds to generated images and videos.
 
-Post-hoc stylometric and perplexity AI-text classifiers (such as GPTZero,
-Originality.ai, or Binoculars) are out of scope because they guess from style
-rather than reading a provenance signal. For actual text provenance and
-watermarks, `remove-ai-watermarks text` separates the two physical layers
-([text watermark research](text-watermark-research.md)):
+For text provenance, watermarks, and stylometric prose regeneration,
+`remove-ai-watermarks text` separates the two physical layers
+([text watermark research](text-watermark-research.md),
+[factual style rewriter research](gptzero-ml-research.md)):
 
 - **Deterministic text provenance and character steganography (`text identify`, `text metadata`)**:
   C2PA 2.3/2.4 Appendix A.8 (`C2PATXT\0` in Variation Selectors), Appendix A.9
@@ -68,11 +67,16 @@ watermarks, `remove-ai-watermarks text` separates the two physical layers
   `<script type="application/c2pa">` and `<link rel="c2pa-manifest">`),
   `VSRMark` (`com.cognitive-proof.vsrmark.1`), Unicode Tags (`U+E0000`..`U+E007F`),
   and zero-width steganography are locally decoded and stripped losslessly.
-- **Token-level statistical LLM watermarks (`text invisible`, `text all --invisible`)**:
+- **Token-level statistical LLM watermarks and post-hoc stylometric signal (`text invisible`, `text all --invisible`)**:
   Google `SynthID-Text`, Anthropic Claude Fable 5.1/5.2 and Mythos 5.1/5.2
   ([Anthropic](https://www.anthropic.com/news/claude-text-watermark)), OpenAI
   GPT-6 Astra `textGrain`
   ([OpenAI](https://help.openai.com/en/articles/8912793-provenance-signals-in-openai-generated-content)),
+  and post-hoc stylometric AI-text classifier signatures (such as GPTZero 5.0b)
+  are handled by span-protected local factual prose regeneration defaulting to
+  the open-weight `wiltodelta/raiw-text-rewriter-9b` model (`Qwen/Qwen3.5-9B`
+  SFT+DPO). Because post-hoc stylometric classifiers remain heuristic and
+  unkeyed, lowering their score is never cryptographic proof of human origin.
   KGW, and Unigram live in the token choices rather than hidden characters.
   Stripping invisible Unicode does not touch them, and their production secret
   keys are not public, so `text invisible` locks low-entropy technical spans

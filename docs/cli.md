@@ -544,7 +544,8 @@ remove-ai-watermarks text all article.md -o article_clean.md --invisible --seed 
 Apple silicon callers can install `remove-ai-watermarks[text-mlx]` and select
 `--rewriter-backend mlx --rewriter-model /path/to/local-mlx-checkpoint` with either
 `text invisible` or `text all --invisible`. The default backend remains
-`transformers`; `--rewriter-model` also accepts a Hugging Face model ID. MLX uses
+`transformers` (default model `wiltodelta/raiw-text-rewriter-9b`, `bfloat16`);
+`--rewriter-model` also accepts any Hugging Face model ID. MLX uses
 the same fact/placeholder guards and requires an explicit clean generation stop.
 Its availability does not certify a model's semantic fidelity or watermark removal.
 

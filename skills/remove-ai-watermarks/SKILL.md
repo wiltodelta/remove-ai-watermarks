@@ -32,11 +32,12 @@ badge on a non-AI camera clip. A
 mark its vendor describes as identifying AI-generated content (the Gemini
 sparkle, the Gemini Notebook watermark) stays in scope whatever plan hides it.
 `erase --region` is allowed only when the user names the file they own and
-supplies the box themselves. Post-hoc stylometric/perplexity AI-text detectors
-(GPTZero, Originality.ai, Binoculars) are out of scope; for text files, `text
-identify` and `text metadata` handle deterministic C2PA text/HTML wrappers,
-`VSRMark`, and Unicode steganography, while `text invisible` and `text all
---invisible` regenerate unlocked prose spans for token-level LLM watermarks.
+supplies the box themselves. For text files, `text identify` and `text metadata`
+handle deterministic C2PA text/HTML wrappers, `VSRMark`, and Unicode
+steganography, while `text invisible` and `text all --invisible` regenerate
+unlocked prose spans (defaulting to `wiltodelta/raiw-text-rewriter-9b`) to
+remove token-level LLM watermarks and lower post-hoc stylometric classifier
+scores (such as GPTZero 5.0b) while preserving concrete facts.
 
 Removing a local signal does not prove the file is human-made, does not erase
 server-side generation history, and does not make a deceptive origin claim

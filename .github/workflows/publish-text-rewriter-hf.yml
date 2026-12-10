@@ -1,0 +1,62 @@
+name: Publish text rewriter model card to Hugging Face
+
+# Automatic on pushes to `main` touching `docs/text-rewriter-hf/**`, plus manual
+# `workflow_dispatch`. Synchronizes the public model card, metrics, website
+# copy, and standalone `infer.py` to Hugging Face
+# `wiltodelta/raiw-text-rewriter-9b`. The 18 GB bf16 safetensors weights are
+# uploaded directly from the training volume.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/text-rewriter-hf/**"
+      - ".github/workflows/publish-text-rewriter-hf.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: publish-text-rewriter-hf
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /docs/text-rewriter-hf
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+
+      - name: Publish model card kit to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HF_TOKEN:-}" ]; then
+            echo "HF_TOKEN secret is not set" >&2
+            exit 1
+          fi
+          uv run --no-project --with huggingface-hub python - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          repo_id = "wiltodelta/raiw-text-rewriter-9b"
+          api.create_repo(repo_id=repo_id, repo_type="model", private=False, exist_ok=True)
+          api.upload_folder(
+              folder_path="docs/text-rewriter-hf",
+              repo_id=repo_id,
+              repo_type="model",
+              commit_message=f"Text-rewriter model card sync (GitHub {os.environ['SHA'][:7]})",
+          )
+          PY
