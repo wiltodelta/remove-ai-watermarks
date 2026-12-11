@@ -152,7 +152,7 @@ def test_silent_legacy_aliases_still_work_in_cli_and_python_api(
     )
     assert res.exit_code == 0, res.output
     assert seen_profiles == ["wan21-synthid"]
-    assert "CUDA 3D Wan 2.1 SynthID profile" in res.output
+    assert "3D Wan 2.1 SynthID profile" in res.output
 
 
 def test_mcp_video_message_tools_are_non_experimental() -> None:

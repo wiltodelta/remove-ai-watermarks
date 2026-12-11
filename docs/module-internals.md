@@ -824,25 +824,30 @@ The profile accepts SDR 8-bit and 10-bit HEVC/HDR video across all 7 containers
 and handles visible labels as a separate input-preparation concern.
 
 [`video_wan.py`](../src/remove_ai_watermarks/video_wan.py) packages the
-3D causal video diffusion profiles (`wan21-synthid` at `strength=0.38` and
+3D causal video diffusion profiles (`wan21-synthid` at `strength=0.20` and
 `wan21-seedance` at `strength=0.12`, with silent legacy `*-experimental` aliases, on
-BF16 NVIDIA CUDA and explicit Apple Silicon `mps`), exposed through
+BF16 NVIDIA CUDA and Apple Silicon `mps`), exposed through
 `remove_video_wan` (alias `remove_video_wan_experimental`) and the shared
 `profile` / `invisible_profile` selectors (`VideoWanResult`, alias `VideoWanExperimentalResult`, which
 carries explicit `strength` alongside the compatible `noise_std` mirror). It
 verifies hardware BF16 NVIDIA CUDA capability (`torch.version.hip` excluded,
-`torch.cuda.is_bf16_supported(including_emulation=False)`) or explicit `mps`
+`torch.cuda.is_bf16_supported(including_emulation=False)`) or Apple Silicon `mps`
 availability, uses 1080p-guided high-frequency texture restoration above
 `WAN21_NATIVE_MAX_PIXELS = 1920 * 1080` with no hard frame-area or duration cap,
-loads pinned Apache-2.0
+applies `anchor_low_freq_color` in CIE Lab on all native `<= 1080p` Wan 2.1 outputs
+to prevent global color/exposure drift, loads pinned Apache-2.0
 `Wan-AI/Wan2.1-T2V-1.3B-Diffusers@0fad780a534b6463e45facd96134c9f345acfa5b`
-(`licenses/wan/NOTICE.txt`) with an FP32 tiled/sliced `AutoencoderKLWan`, BF16/FP16
-`WanVideoToVideoPipeline`, and `UniPCMultistepScheduler(flow_shift=3.0, 20 steps,
+(`licenses/wan/NOTICE.txt`) with a tiled/sliced `AutoencoderKLWan` (FP32 on CUDA;
+FP16 with `WAN21_MPS_VAE_TILE_SIZE = 256` / `WAN21_MPS_VAE_TILE_STRIDE = 192`
+always enabled on MPS to prevent multi-tens-of-GB 3D Conv allocations), BF16/FP16
+`WanVideoToVideoPipeline` (attaching `_ChunkedMpsWanAttnProcessor(WAN21_MPS_ATTN_CHUNK_SIZE = 1024)`
+on MPS so attention stays bounded on 17-frame 720p sequences), and `UniPCMultistepScheduler(flow_shift=3.0, 20 steps,
 guidance_scale=1.0)`, pre-encodes `WAN21_DEFAULT_PROMPT` on CPU into cached
-`prompt_embeds` and releases the `9.4 GB` `UMT5-XXL` `text_encoder` / `tokenizer` *before* moving the DiT + VAE onto `cuda`/`mps` (`~3.4 GiB` accelerator footprint),
-and streams `_stream_wan_windows` (`chunk_frames=193` / `overlap_frames=17`
-raised-cosine temporal crossfades with symmetric 16-pixel reflection padding and
-`4k+1` tail-frame causal padding) directly into `_finalize_wan_output` (encoding `crf=18` `delivery` or `crf=0`
+`prompt_embeds` and releases the `9.4 GB` `UMT5-XXL` `text_encoder` / `tokenizer` *before* moving the DiT + VAE onto `cuda`/`mps` (`~3.2 GiB` live tensor footprint),
+and streams `_stream_wan_windows` (`chunk_frames=193` / `overlap_frames=17` on CUDA,
+stepping down to `WAN21_MPS_CHUNK_FRAMES = 17` / `WAN21_MPS_OVERLAP_FRAMES = 5` on MPS
+with `torch.mps.empty_cache()` after each window, and raised-cosine temporal crossfades
+with symmetric 16-pixel reflection padding and `4k+1` tail-frame causal padding) directly into `_finalize_wan_output` (encoding `crf=18` `delivery` or `crf=0`
 `master` in one pass without an intermediate lossless video file, and caching
 the static neutral prompt embedding on disk via `_wan_prompt_cache_path` so
 `UMT5-XXL` is not downloaded or loaded on warm cache hits)
@@ -850,8 +855,8 @@ without buffering the full decoded video in host RAM. `WAN_SUPPORTED_EXTENSIONS`
 and `_REGENERATED_VIDEO_EXTENSIONS` both cover all 7 video containers (`.mp4`,
 `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, `.flv`). `video.py` also exposes
 `profile="auto"`, routing eligible ByteDance/Seedance clips
-(`WAN21_MIN_CUDA_VRAM_BYTES = 8 GiB`, stepping down to `WAN21_MPS_CHUNK_FRAMES = 33` / `WAN21_MPS_OVERLAP_FRAMES = 9` on `mps` or `WAN21_COMPACT_CHUNK_FRAMES = 81` on `1080p` or `< 16 GiB` CUDA, and passing float32 tensors directly for 10-bit/16-bit sources) to `wan21-seedance` on BF16 CUDA
-(`seedance` fallback on CPU/MPS, which streams SD-VAE guides in memory without an intermediate lossy `guide.mp4`, applies guide-resolution `iter_stabilized_regenerated_frames` plus ultra-low-frequency `anchor_low_freq_color` in CIE Lab before sigma-1 texture restoration) and other eligible clips to `wan21-synthid` on BF16 CUDA
+(`WAN21_MIN_CUDA_VRAM_BYTES = 8 GiB` on CUDA or `WAN21_MIN_MPS_RAM_BYTES = 16 GiB` on Apple Silicon MPS, stepping down to `WAN21_MPS_CHUNK_FRAMES = 17` / `WAN21_MPS_OVERLAP_FRAMES = 5` on `mps` or `WAN21_COMPACT_CHUNK_FRAMES = 81` on `1080p` or `< 16 GiB` CUDA, and passing float32 tensors directly for 10-bit/16-bit sources) to `wan21-seedance` on BF16 CUDA or `>= 16 GiB` MPS
+(`seedance` fallback on CPU or `< 16 GiB` MPS, which streams SD-VAE guides in memory without an intermediate lossy `guide.mp4`, applies guide-resolution `iter_stabilized_regenerated_frames` plus ultra-low-frequency `anchor_low_freq_color` in CIE Lab before sigma-1 texture restoration) and other eligible clips to `wan21-synthid` on BF16 CUDA or `>= 16 GiB` MPS
 (`synthid` fallback otherwise; `video_source_is_known` must first find a named model, with `temporal_stabilize=True` and `anchor_low_freq_color` enabled by default). Coverage in
 `tests/test_video_seedance.py` includes source-detail separation, quantization,
 VFR/nonzero-start/audio-tail preservation, and failure-before-publication.

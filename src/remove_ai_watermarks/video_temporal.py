@@ -1402,9 +1402,11 @@ def anchor_low_freq_color(
     low_cand = _ultra_low_freq_blur(cand_f32, eff_sigma)
     src_lab_low = cv2.cvtColor(low_src, cv2.COLOR_BGR2Lab)
     cand_lab_low = cv2.cvtColor(low_cand, cv2.COLOR_BGR2Lab)
+    delta_lab = src_lab_low - cand_lab_low
+    if float(np.max(np.abs(delta_lab))) < 1e-4:
+        return candidate.copy()
     cand_lab = cv2.cvtColor(cand_f32, cv2.COLOR_BGR2Lab)
 
-    delta_lab = src_lab_low - cand_lab_low
     cand_lab[..., 0] = np.clip(cand_lab[..., 0] + delta_lab[..., 0], 0.0, 100.0)
     cand_lab[..., 1] = np.clip(cand_lab[..., 1] + delta_lab[..., 1], -127.0, 127.0)
     cand_lab[..., 2] = np.clip(cand_lab[..., 2] + delta_lab[..., 2], -127.0, 127.0)

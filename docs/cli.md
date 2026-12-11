@@ -810,20 +810,20 @@ to have been handled already; `video all` runs its existing visible stage first.
 ## Apply the 3D Wan 2.1 video diffusion profiles and `--profile auto`
 
 On hosts with a hardware BF16-capable NVIDIA CUDA GPU (Ampere or newer; ROCm and
-pre-Ampere emulation are excluded) or explicit Apple Silicon `--device mps`, two
+pre-Ampere emulation are excluded) or Apple Silicon MPS, two
 3D causal video diffusion profiles preserve native resolution and frame rate on
 SDR 8-bit and 10-bit HDR clips across all 7 containers (`.mp4`, `.mov`, `.m4v`,
 `.mkv`, `.webm`, `.avi`, `.flv`), using 1080p-guided high-frequency texture
-restoration above `1920x1080` and streaming clips longer than 193 frames through
-overlapping 3D causal windows with 17-frame raised-cosine temporal crossfades
+restoration above `1920x1080` and streaming long clips through
+overlapping 3D causal windows (`193/17` on CUDA, `17/5` on MPS) with raised-cosine temporal crossfades
 directly to the encoder without buffering the full clip in host RAM.
 `--profile auto` automatically routes eligible ByteDance/Seedance clips
-(`>= 8 GiB` total GPU VRAM on BF16 CUDA, stepping down from 193-frame to
-81-frame chunks on 1080p or `< 16 GiB` CUDA and skipping the UMT5 text encoder
-whenever the static neutral prompt embedding is cached locally) to
-`wan21-seedance` on BF16 CUDA (`seedance` on CPU/MPS) and other eligible clips
-to `wan21-synthid` on BF16 CUDA (`synthid` fallback otherwise). A clip whose
-model nothing names keeps its pixels:
+(`>= 8 GiB` total GPU VRAM on BF16 CUDA or `>= 16 GiB` host RAM on Apple Silicon MPS,
+stepping down to 81-frame chunks on 1080p or `< 16 GiB` CUDA, 17-frame chunks on MPS,
+and skipping the UMT5 text encoder whenever the static neutral prompt embedding is cached locally) to
+`wan21-seedance` on BF16 CUDA or `>= 16 GiB` MPS (`seedance` on CPU or `< 16 GiB` MPS) and other eligible clips
+to `wan21-synthid` on BF16 CUDA or Apple Silicon MPS with `>= 16 GiB` RAM
+(`synthid` fallback otherwise). A clip whose model nothing names keeps its pixels:
 
 ```bash
 remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible --profile auto
@@ -832,14 +832,17 @@ remove-ai-watermarks video all seedance.mp4 -o seedance_clean.mp4 --invisible --
 ```
 
 Both load pinned Apache-2.0 `Wan-AI/Wan2.1-T2V-1.3B-Diffusers` (`0fad780a534b6463e45facd96134c9f345acfa5b`,
-attribution in `licenses/wan/NOTICE.txt`) with an FP32 tiled/sliced 3D
-`AutoencoderKLWan`, BF16 `WanVideoToVideoPipeline`, and `UniPCMultistepScheduler`
-(`flow_shift=3.0`, 20 steps, `guidance_scale=1.0`), using `strength=0.38` for
-`wan21-synthid` and `strength=0.12` for `wan21-seedance`.
-Both accept `--quality [delivery|master]`, `--seed`, and `--device [auto|cuda|mps]`
-(explicit `mps` runs the transformer in FP16 on Apple silicon; `auto` and
-`--profile auto` never select MPS), while rejecting 2D VAE SynthID tuning options. Neither performs per-file oracle
-verification.
+attribution in `licenses/wan/NOTICE.txt`) with tiled/sliced 3D
+`AutoencoderKLWan` (FP32 on CUDA; FP16 with `256/192` spatial tiling on MPS),
+`WanVideoToVideoPipeline` (BF16 on CUDA; FP16 with 1024-token query-chunked
+attention on MPS), `UniPCMultistepScheduler` (`flow_shift=3.0`, 20 steps,
+`guidance_scale=1.0`), and CIE Lab ultra-low-frequency color anchoring on all
+outputs, using `strength=0.20` for `wan21-synthid` and `strength=0.12` for
+`wan21-seedance`. Both accept `--quality [delivery|master]`, `--seed`, and
+`--device [auto|cuda|mps]` (on Apple Silicon MPS, `auto` selects `mps` when host
+memory is `>= 16 GiB` and uses `17`-frame chunks with `5`-frame raised-cosine
+overlap), while rejecting 2D VAE SynthID tuning options. Neither performs
+per-file oracle verification.
 
 The source tree also includes `scripts/video_synthid_blend.py` for the
 Veo quality study. It combines already regenerated Wan and 2D outputs with

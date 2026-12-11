@@ -59,13 +59,14 @@ def test_regenerate_video_candidate_defaults_temporal_stabilize_true() -> None:
     assert sig.parameters["temporal_stabilize"].default is True
 
 
-def test_wan21_mps_uses_compact_33_frame_window_and_9_frame_overlap() -> None:
-    assert video_wan.WAN21_MPS_CHUNK_FRAMES == 33
-    assert video_wan.WAN21_MPS_OVERLAP_FRAMES == 9
-    eff_chunk = video_wan._effective_chunk_frames(193, 17, width=1280, height=720, resolved_device="mps")
-    eff_overlap = video_wan._effective_overlap_frames(17, eff_chunk=eff_chunk, resolved_device="mps")
-    assert eff_chunk == 33
-    assert eff_overlap == 9
+def test_wan21_mps_uses_compact_17_frame_window_and_5_frame_overlap() -> None:
+    assert video_wan.WAN21_MPS_CHUNK_FRAMES == 17
+    assert video_wan.WAN21_MPS_OVERLAP_FRAMES == 5
+    eff_chunk, eff_overlap = video_wan._effective_window_schedule(
+        193, 17, width=1280, height=720, resolved_device="mps"
+    )
+    assert eff_chunk == 17
+    assert eff_overlap == 5
 
 
 def test_wan21_high_depth_passes_float32_arrays_without_8bit_truncation() -> None:

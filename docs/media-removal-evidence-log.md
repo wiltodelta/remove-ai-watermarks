@@ -152,6 +152,17 @@ across all tested silent `1280x720 @ 24 fps` deliveries and combined
 full-audiovisual (`Wan 2.1` + `DAC` AAC-192k) MP4 deliveries, certified on
 publication-cleared carriers in
 [`data/evaluations/video-wan-oracle.csv`](../data/evaluations/video-wan-oracle.csv).
+On 2026-12-10, follow-up Apple Silicon MPS optimization and threshold calibration
+added query-chunked attention (`1024`), FP16 `256/192`-tiled `AutoencoderKLWan`,
+`17/5` MPS windowing (`~2.9 GiB` live / `~4.1 GiB` Metal driver memory), and
+CIE Lab low-frequency color anchoring on all Wan 2.1 outputs, and lowered
+`WAN21_SYNTHID_STRENGTH` from `0.38` (`start_sigma=0.618`, 7 DiT steps) to `0.20`
+(`start_sigma=0.430`, 4 DiT steps). Live Google Gemini Verify AI checks returned
+`not_detected` at both `0.15` and `0.20` on `higgsfield-veo-3-1-lite.mp4` 2 s
+slices and across the full 96-frame (8-window) `veo-3-1.mp4` visual track at
+`strength=0.20` (`35.30 dB` PSNR, recorded in `data/evaluations/video-wan-oracle.csv`),
+enabling Apple Silicon MPS under `--profile auto` (`>= 16 GiB` RAM) so macOS no
+longer falls back to the low-resolution 2D `512p` VAE guide on portrait Veo clips.
 
 Subsequent Stage 2/3 provider-oracle runs wired `elevenlabs-api`,
 `cartesia-api`, `cartesia-web`, `resemble-api`, and `kling-web` into

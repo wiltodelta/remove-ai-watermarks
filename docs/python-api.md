@@ -759,7 +759,7 @@ It does not run lossy invisible regeneration by default.
 with the default `invisible_profile="auto"` (routing to `wan21-synthid` / `wan21-seedance` on eligible BF16 CUDA GPUs, or to native-resolution 2D `synthid` / `seedance` otherwise, with motion-compensated `temporal_stabilize=True` and `fps=DEFAULT_VIDEO_SYNTHID_FPS`, which is `None` to preserve native source frame rate). Select
 `invisible_profile="seedance"` for the Seedance texture-transfer
 recipe, or `invisible_profile="wan21-synthid"` / `"wan21-seedance"`
-on NVIDIA CUDA GPUs (or explicit Apple Silicon `device="mps"`) for full native-resolution 3D `Wan 2.1` video diffusion, and
+on NVIDIA CUDA GPUs or Apple Silicon MPS for full native-resolution 3D `Wan 2.1` video diffusion, and
 `invisible_quality="delivery"` (default) or `"master"` for their output encode.
 When `include_invisible=True` or `"auto"` is passed, `include_audio_invisible` defaults to `"auto"` (cleaning SynthID audio via 44.1 kHz DAC and compatible public audio watermarks when `[video,diffusion]` / `scipy` is installed, and falling back cleanly to stream-copy when absent; pass `include_audio_invisible=False` to keep source audio copied unchanged, or pass `include_audio_invisible=True` on visible/metadata-only runs to clean audio without regenerating video pixels; with `audio_scheme="auto"`, `audio_method="auto"`, `audio_allow_unverified=False`, `audio_allow_positive=False`, `audio_allow_quality_override=False`, `audio_streams=None`, or compatibility alias `audio_force=False`), and pass `encoder="software"` (`"auto"`, `"videotoolbox"`, or `"nvenc"`) on `remove_video_visible`, `remove_video_invisible`, `remove_video_all`, or `remove_video_batch` to select hardware-accelerated video encoding when supported. `include_audio_invisible=False` wins over `audio_vendor`. `audio_verify=None` (the default) skips the public decoders only on the inferred Google route; `True` always runs them. With `profile="auto"`, an unnamed model keeps its invisible layers: `remove_video_all` skips that stage and `remove_video_invisible` raises `UnknownVideoSourceError`. Name it with a profile or `source_vendor`, or pass `allow_unknown_source=True`. `remove_video_invisible` accepts `audio_streams`, and `VideoAudioStatus.caveats` explains copied tracks.
 These options also apply to `remove_video_batch(..., mode="all")`, where each `VideoBatchItem` also exposes `audio_verification_scope` and `audio_quality_passed`.
@@ -931,25 +931,27 @@ verifies and the glyph recurs. With `include_invisible=True` and the default
 The CLI mirrors this with `--invisible --profile auto`.
 
 On hosts with a hardware BF16-capable NVIDIA CUDA GPU (Ampere or newer; ROCm and
-emulated BF16 are excluded), or with explicit `device="mps"` on Apple Silicon
-(FP16 transformer; `profile="auto"` never selects MPS), `remove_video_wan`
+emulated BF16 are excluded) or Apple Silicon MPS (FP16 transformer with
+1024-token query-chunked attention, FP16 `256/192` tiled VAE, and `17/5`
+windows), `remove_video_wan`
 (and `profile="auto"`,
 `"wan21-synthid"`, or `"wan21-seedance"` in `remove_video_invisible`,
 `remove_video_all`, and `remove_video_batch`; legacy `remove_video_wan_experimental` and `VideoWanExperimentalResult` remain compatibility aliases) runs pinned Apache-2.0 3D `Wan 2.1`
 (`Wan-AI/Wan2.1-T2V-1.3B-Diffusers` at `0fad780a534b6463e45facd96134c9f345acfa5b`)
 at native resolution and exact frame timestamps on SDR 8-bit and 10-bit HDR
 clips across all 7 supported containers (`.mp4`, `.mov`, `.m4v`, `.mkv`,
-`.webm`, `.avi`, `.flv`), using 1080p-guided texture restoration above
-`1920 * 1080` and streaming clips exceeding `chunk_frames=193` across
-`overlap_frames=17` raised-cosine 3D causal windows directly to the encoder
+`.webm`, `.avi`, `.flv`), applying CIE Lab low-frequency color anchoring on all
+outputs, using 1080p-guided texture restoration above
+`1920 * 1080`, and streaming long clips across
+raised-cosine 3D causal windows directly to the encoder
 (pre-encoding `prompt_embeds` once so the T5 text encoder is freed before 3D
 denoising), returning `VideoWanResult` (which exposes `strength`
 alongside the compatible `noise_std` mirror). `profile="auto"` selects
-`wan21-seedance` on eligible BF16 CUDA sources (`>= 8 GiB` total VRAM, stepping
-down to 81-frame chunks on 1080p or `< 16 GiB` CUDA and skipping `UMT5-XXL` when
-the static prompt embedding is cached locally; `seedance` fallback on CPU/MPS)
+`wan21-seedance` on eligible BF16 CUDA (`>= 8 GiB` total VRAM, stepping
+down to 81-frame chunks on 1080p or `< 16 GiB` CUDA) or Apple Silicon MPS
+(`>= 16 GiB` host RAM, stepping down to `17/5` windows; `seedance` fallback on CPU or `< 16 GiB` MPS)
 when ByteDance/Seedance metadata or visible marks are present, and
-`wan21-synthid` (`synthid` fallback) otherwise. `wan21-synthid` uses `strength=0.38`
+`wan21-synthid` (`synthid` fallback) otherwise. `wan21-synthid` uses `strength=0.20`
 and `wan21-seedance` uses `strength=0.12` across the certified 20-step schedule. Both accept
 `quality="delivery"` or `"master"` and `seed`, reuse one loaded pipeline across
 batch items, and perform no runtime oracle verification. On the 2D `synthid` profile,
@@ -962,9 +964,9 @@ records `audio_verification_scope` and `audio_quality_passed` when
 | --- | --- | --- | --- | --- |
 | `synthid` | `[video,diffusion]`; `cpu`, `mps`, or `cuda` (`auto` picks `cuda` -> `mps` -> `cpu`) | `.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, `.flv`; SDR 8-bit & 10-bit HDR | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Auto-scrubs mono/stereo/5.1/7.1 audio via 44.1 kHz 3-codebook DAC (`14 kHz` HF preservation; `audio.stream_action="processed"`, `watermark_status="unverified"`), including metadata-stripped clips when `invisible_profile="synthid"` |
 | `seedance` | `[video,diffusion]`; `cpu`, `mps`, or `cuda` | All 7 containers; SDR 8-bit & 10-bit HDR (even dimensions) | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Clean audio packets stream-copied byte-for-byte (`audio.stream_action="copied_if_present"`, ISOBMFF AAC priming `elst` preserved) |
-| `wan21-synthid` | `[video,diffusion]`; BF16 NVIDIA CUDA (`>= 8 GiB` VRAM) or explicit `device="mps"` | All 7 containers; SDR 8-bit & 10-bit HDR (`193`-frame causal chunks, `81`-frame on 1080p / `< 16 GiB`) | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Same 44.1 kHz DAC SynthID audio scrub as `synthid` |
-| `wan21-seedance` | `[video,diffusion]`; BF16 NVIDIA CUDA (`>= 8 GiB` VRAM) or explicit `device="mps"` | All 7 containers; SDR 8-bit & 10-bit HDR | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Clean audio packets stream-copied byte-for-byte |
-| `auto` (default) | `[video,diffusion]`; selects `wan21-*` on eligible BF16 CUDA, else 2D `synthid` / `seedance` | All 7 containers | Same container, VFR PTS, frame-count, and post-mux metadata checks | Copies audio on Seedance by default and can select DAC for recognized Google and Meta AI audio provenance |
+| `wan21-synthid` | `[video,diffusion]`; BF16 NVIDIA CUDA (`>= 8 GiB` VRAM) or Apple Silicon MPS (`>= 16 GiB` RAM under `auto`) | All 7 containers; SDR 8-bit & 10-bit HDR (`193`-frame causal chunks on CUDA, `81`-frame on 1080p / `< 16 GiB` CUDA, `17/5` on MPS) | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Same 44.1 kHz DAC SynthID audio scrub as `synthid` |
+| `wan21-seedance` | `[video,diffusion]`; BF16 NVIDIA CUDA (`>= 8 GiB` VRAM) or Apple Silicon MPS (`>= 16 GiB` RAM under `auto`) | All 7 containers; SDR 8-bit & 10-bit HDR | Exact frame count, per-frame VFR PTS, non-zero `start_pts`, terminal duration, `remaining_metadata == {}` | Clean audio packets stream-copied byte-for-byte |
+| `auto` (default) | `[video,diffusion]`; selects `wan21-*` on eligible BF16 CUDA or `>= 16 GiB` Apple Silicon MPS, else 2D `synthid` / `seedance` | All 7 containers | Same container, VFR PTS, frame-count, and post-mux metadata checks | Copies audio on Seedance by default and can select DAC for recognized Google and Meta AI audio provenance |
 
 ## Remove a supported visible video mark
 

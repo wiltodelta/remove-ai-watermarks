@@ -2279,10 +2279,10 @@ def _video_profile_label(profile: str) -> str:
         "seedance": "the Seedance profile",
         "seedance-experimental": "the Seedance profile",
         SEEDANCE_EXPERIMENTAL_PROFILE: "the Seedance profile",
-        "wan21-synthid": "the CUDA 3D Wan 2.1 SynthID profile",
-        "wan21-synthid-experimental": "the CUDA 3D Wan 2.1 SynthID profile",
-        "wan21-seedance": "the CUDA 3D Wan 2.1 Seedance profile",
-        "wan21-seedance-experimental": "the CUDA 3D Wan 2.1 Seedance profile",
+        "wan21-synthid": "the 3D Wan 2.1 SynthID profile",
+        "wan21-synthid-experimental": "the 3D Wan 2.1 SynthID profile",
+        "wan21-seedance": "the 3D Wan 2.1 Seedance profile",
+        "wan21-seedance-experimental": "the 3D Wan 2.1 Seedance profile",
     }
     return labels.get(profile, "the calibrated SynthID-removal profile")
 

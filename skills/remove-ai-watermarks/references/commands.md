@@ -196,14 +196,14 @@ unhandled visible overlays need separate preparation. The profile has
 matched-control CapCut evidence but performs no per-file detector request.
 
 On machines with a hardware BF16-capable NVIDIA CUDA GPU (Ampere or newer; ROCm
-and pre-Ampere emulation are excluded) or explicit Apple Silicon `--device mps`, two
+and pre-Ampere emulation are excluded) or Apple Silicon MPS, two
 3D video diffusion profiles (`wan21-synthid` and `wan21-seedance`) preserve native resolution and frame
 rate on SDR 8-bit and 10-bit HDR clips across all 7 containers (using 1080p-guided high-frequency texture restoration above `1920x1080` and streaming
-clips over 193 frames via overlapping 3D causal windows), and
+long clips via overlapping 3D causal windows), and
 `--profile auto` (the default on `all`, `video all`, `video batch`, and `video invisible`) automatically routes eligible ByteDance/Seedance clips
-(`>= 8 GiB` total GPU VRAM on BF16 CUDA, stepping down from 193-frame to 81-frame chunks on 1080p or `< 16 GiB` CUDA) to
-`wan21-seedance` on BF16 CUDA (`seedance` fallback on CPU/MPS) and other eligible clips to `wan21-synthid`
-on BF16 CUDA (`synthid` fallback otherwise). Unknown model: pixels and audio stay
+(`>= 8 GiB` total GPU VRAM on BF16 CUDA or `>= 16 GiB` host RAM on Apple Silicon MPS, stepping down to 81-frame chunks on 1080p or `< 16 GiB` CUDA and 17-frame chunks on MPS) to
+`wan21-seedance` on BF16 CUDA or `>= 16 GiB` MPS (`seedance` fallback on CPU or `< 16 GiB` MPS) and other eligible clips to `wan21-synthid`
+on BF16 CUDA or `>= 16 GiB` MPS (`synthid` fallback otherwise). Unknown model: pixels and audio stay
 unchanged; `video invisible` writes nothing and exits 2. Ask the user which model
 made the clip and pass `--profile`; if they do not know, stop at metadata and
 visible marks. `video invisible` also accepts `--audio-stream N`:
@@ -215,10 +215,11 @@ remove-ai-watermarks video all input.mp4 -o clean.mp4 --invisible --profile wan2
 ```
 
 Both `wan21-*` profiles use pinned Apache-2.0 `Wan-AI/Wan2.1-T2V-1.3B-Diffusers`
-(`strength=0.38` for SynthID, `strength=0.12` for Seedance, 20 inference steps, 193-frame chunks
-with 17-frame raised-cosine temporal crossfades on longer clips), accept
-`--quality [delivery|master]` and `--seed`, require `device=auto`, `cuda`, or an
-explicit `mps` (FP16 transformer; `auto` never selects MPS), and
+(`strength=0.20` for SynthID, `strength=0.12` for Seedance, 20 inference steps, 193-frame chunks
+with 17-frame raised-cosine temporal crossfades on CUDA or 17-frame chunks with 5-frame overlap
+on Apple Silicon MPS, plus CIE Lab low-frequency color anchoring), accept
+`--quality [delivery|master]` and `--seed`, require `device=auto`, `cuda`, or `mps`
+(under `auto`, Apple Silicon MPS is selected automatically when host memory is `>= 16 GiB`), and
 reject 2D VAE SynthID tuning flags. Neither performs per-file oracle verification.
 
 Unlike the image path, `video invisible`, `video all` and `video batch` do

@@ -601,7 +601,13 @@ multi-window and full-audiovisual evaluation on `google-gemini-omni-flash-api`
   240-frame `google-gemini-omni-flash-api`; and `35.00 dB PSNR`, `TRR 0.9035` on
   96-frame `veo-3-1`) and **2/2** combined full-audiovisual MP4 deliveries
   (`Wan 2.1` 720p video + `DAC` 44.1 kHz 192 kbps AAC audio on both
-  `google-gemini-omni-flash-api` and `veo-3-1`). These remain exact-file oracle
+  `google-gemini-omni-flash-api` and `veo-3-1`). On 2026-12-10, Apple Silicon MPS
+  optimization (query-chunked attention `1024`, FP16 `256/192`-tiled VAE, `17/5`
+  MPS windowing, and CIE Lab low-frequency color anchoring on all outputs) and
+  threshold calibration lowered the shipped `wan21-synthid` default to
+  `strength=0.20` (`35.30 dB PSNR` across the full 96-frame 8-window `veo-3-1`
+  visual track, verified `not_detected` on Google Gemini Verify AI and recorded
+  in `data/evaluations/video-wan-oracle.csv`). These remain exact-file oracle
   observations rather than a universal per-file guarantee.
 
 ### Protocol for extending coverage

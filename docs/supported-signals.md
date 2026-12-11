@@ -418,15 +418,15 @@ with `delivery` and `master` encoding modes. The standalone
 `remove_video_seedance` function exposes the same recipe.
 The fixed recipe has matched-control CapCut checks on the
 owned label-free `forest` and held-out `bottle` clips. It preserves native geometry, the complete frame
-clock and copied audio, while changing texture and color. Prepare visible labels separately when calling the standalone pixel stage. On NVIDIA CUDA GPUs (or with an
-explicit Apple Silicon MPS device),
-`wan21-synthid` (`strength=0.38`) and `wan21-seedance`
+clock and copied audio, while changing texture and color. Prepare visible labels separately when calling the standalone pixel stage. On NVIDIA CUDA GPUs or Apple Silicon MPS,
+`wan21-synthid` (`strength=0.20`) and `wan21-seedance`
 (`strength=0.12`) additionally provide native-resolution 3D `Wan 2.1` video-to-video
-regeneration (`remove_video_wan`, using `chunk_frames=193` and
-`overlap_frames=17` raised-cosine window blending for clips over 193 frames), and
+regeneration (`remove_video_wan`, using `chunk_frames=193` / `overlap_frames=17` on CUDA
+or `chunk_frames=17` / `overlap_frames=5` on MPS with raised-cosine window blending and
+CIE Lab low-frequency color anchoring), and
 `--profile auto` (`profile="auto"`) selects the Seedance or SynthID family from
-pre-strip metadata and visible-mark signals while preferring CUDA `Wan 2.1` when
-available. On the label-free Seedance `forest` and held-out `bottle`
+pre-strip metadata and visible-mark signals while preferring `Wan 2.1` on BF16 CUDA or
+`>= 16 GiB` Apple Silicon MPS when available. On the label-free Seedance `forest` and held-out `bottle`
 carriers, `wan21-seedance` passed matched-control CapCut checks at
 higher PSNR and lower temporal residual than the earlier `seedance` recipe.
 Later checks on BytePlus Dreamina Seedance 2.5 found a CapCut-detectable pixel

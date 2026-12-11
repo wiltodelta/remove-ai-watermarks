@@ -340,12 +340,14 @@ scene-dependent, and
 there is no runtime CapCut detector or external upload. Visible labels must
 be handled before this pixel stage. Temporary guide/master videos need disk
 space, although pixel processing uses bounded batches. Both `all` and `video all`/`video invisible` default to `--profile auto` (`profile="auto"`), routing ByteDance/Seedance clips automatically. The `wan21-synthid` and `wan21-seedance` 3D diffusion
-profiles (`remove_video_wan`) require an Ampere-or-newer BF16 NVIDIA
-CUDA GPU, or an explicit `device="mps"` on Apple Silicon that automatic profile
-selection never chooses, and accept SDR 8-bit or 10-bit HDR (`yuv420p10le`/`yuv422p10le`/`yuv444p10le`, `BT.2020`, `PQ`/`HLG`) across all 7 containers (`.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, `.flv`), using 1080p-guided high-frequency texture restoration above `1920x1080`. They stream clips longer than `193` frames across `4k+1`
-3D causal windows (`chunk_frames=193`, `overlap_frames=17`) with raised-cosine
-temporal crossfades directly to the encoder, have oracle evidence from an NVIDIA
-H100 at `1280x720`, and likewise perform no runtime detector
+profiles (`remove_video_wan`) run on an Ampere-or-newer BF16 NVIDIA
+CUDA GPU (`>= 8 GiB` VRAM under `--profile auto`) or Apple Silicon MPS
+(`>= 16 GiB` unified memory under `--profile auto`, using FP16 `256/192` tiled
+VAE, 1024-token query-chunked attention, and `17`-frame / `5`-frame overlap
+windows), and accept SDR 8-bit or 10-bit HDR (`yuv420p10le`/`yuv422p10le`/`yuv444p10le`, `BT.2020`, `PQ`/`HLG`) across all 7 containers (`.mp4`, `.mov`, `.m4v`, `.mkv`, `.webm`, `.avi`, `.flv`), using 1080p-guided high-frequency texture restoration above `1920x1080` and CIE Lab low-frequency color anchoring on all outputs. They stream clips longer than `193` frames on CUDA (`chunk_frames=193`, `overlap_frames=17`) or `17` frames on MPS (`chunk_frames=17`, `overlap_frames=5`) across `4k+1`
+3D causal windows with raised-cosine
+temporal crossfades directly to the encoder, have oracle evidence from NVIDIA
+H100 and Apple Silicon MPS at `1280x720`, and likewise perform no runtime detector
 verification.
 
 Google's Gemini verifier scores audio and visual tracks separately on Veo and Gemini videos. By default (`include_audio_invisible="auto"`), SynthID video paths (`remove_video_invisible`, `remove_video_all(..., include_invisible=True)`, and `remove_video_batch(..., include_invisible=True)`, plus CLI `video invisible`, `video all --invisible`, `video batch --invisible`, and `all`) automatically clean audio tracks of clips with Google evidence or an explicit SynthID profile via the oracle-certified 44.1 kHz 3-codebook DAC profile (`preserve_hf_hz=14000.0` on `>= 44.1 kHz`) whenever `remove-ai-watermarks[video,diffusion]` (which includes `scipy` and `transformers`) is installed. Passing `--no-audio-invisible` (`include_audio_invisible=False`), running visible/metadata-only modes without `--audio-invisible`, or running Seedance profiles without `--audio-vendor` copies non-public audio bitstreams unchanged.
