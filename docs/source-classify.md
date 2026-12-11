@@ -68,7 +68,10 @@ print(result.watermark_truth)        # always "unknown"
 
 `feature_unavailable` is returned for images below the required 256x256
 geometry or for a degenerate feature vector. `abstained` means the image did not
-clear the calibrated 10-provider pixel-pipeline threshold.
+clear the calibrated 10-provider pixel-pipeline threshold. Pass
+`return_heatmap=True` to `classify_source()` to attach the `24x24` spatial
+`patch_heatmap` and normalized `suspicious_regions` bounding boxes at zero extra
+ONNX forward-pass cost.
 
 ## Behavior after foreign resize and container transcoding
 

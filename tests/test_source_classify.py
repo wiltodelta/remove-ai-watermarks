@@ -2353,3 +2353,66 @@ def test_v11_syn_dual_veto_rescue_and_open_set_stage2(
     assert res_rescue.synthetic_detected is True
     assert res_rescue.label == "google"
     assert res_rescue.version_subfamily == "google:gemini_3_pro_image"
+
+
+def test_build_patch_heatmap_and_regions_maps_letterbox_and_omits_by_default() -> None:
+    """Heatmap & suspicious_regions un-letterbox cleanly and stay absent when not requested."""
+    grid = source_classify.VIT_GRID_V11
+    pmap = np.full((grid, grid), -4.0, dtype=np.float32)
+    # Place a 2x2 suspicious patch cluster near the center of the 24x24 grid.
+    pmap[10:12, 12:14] = 3.0
+    vmask = np.ones(grid * grid, dtype=np.float32)
+    # Mask top/bottom 2 rows as letterbox padding (wide 16:9 image).
+    vmask2d = vmask.reshape(grid, grid)
+    vmask2d[:2, :] = 0.0
+    vmask2d[-2:, :] = 0.0
+    pmap[0, 0] = 9.0  # padding cell must be zeroed and excluded from regions
+
+    geom_6 = (0, 0, 1280, 720, 0, 32)
+    heatmap, regions = source_classify._build_patch_heatmap_and_regions(
+        pmap,
+        vmask2d.reshape(-1),
+        geom_6,
+        (1280, 720),
+        img_size=source_classify.VIT_IMG_SIZE_V11,
+        patch_size=source_classify.VIT_PATCH_SIZE_V11,
+        grid=grid,
+    )
+    assert len(heatmap) == grid
+    assert all(len(row) == grid for row in heatmap)
+    assert heatmap[0][0] == 0.0
+    assert heatmap[10][12] > 0.9
+    assert len(regions) == 1
+    reg = regions[0]
+    assert 0.45 <= reg["x0"] < reg["x1"] <= 0.65
+    assert 0.35 <= reg["y0"] < reg["y1"] <= 0.60
+    assert reg["score"] > 0.9
+
+    default_res = source_classify.SourceClassification(
+        label="unknown",
+        version_subfamily=None,
+        fine_subfamily=None,
+        reason="abstained",
+        confidence=0.1,
+        pooled_scores={},
+        margins={},
+        thresholds={},
+    )
+    assert "patch_heatmap" not in default_res.to_dict()
+    assert "suspicious_regions" not in default_res.to_dict()
+
+    with_hm = source_classify.SourceClassification(
+        label="unknown",
+        version_subfamily=None,
+        fine_subfamily=None,
+        reason="abstained",
+        confidence=0.1,
+        pooled_scores={},
+        margins={},
+        thresholds={},
+        patch_heatmap=heatmap,
+        suspicious_regions=regions,
+    )
+    d = with_hm.to_dict()
+    assert d["patch_heatmap"] == heatmap
+    assert d["suspicious_regions"] == regions

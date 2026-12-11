@@ -101,6 +101,8 @@ STANDALONE_TEMPLATE_MAP: dict[str, Path] = {
     "raiw_source_classify/_internal/__init__.py": (
         GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "_internal" / "__init__.py"
     ),
+    "examples/filter_hf_dataset.py": GITHUB_TEMPLATE_DIR / "examples" / "filter_hf_dataset.py",
+    "examples/fiftyone_tagger.py": GITHUB_TEMPLATE_DIR / "examples" / "fiftyone_tagger.py",
 }
 STANDALONE_SOURCE_MAP: dict[str, Path] = {
     "raiw_source_classify/source_classify.py": _REPO_SRC / "remove_ai_watermarks" / "source_classify.py",

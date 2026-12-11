@@ -18,7 +18,7 @@ import math
 import os
 import threading
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, TypeAlias, TypeVar
@@ -365,6 +365,8 @@ class SourceClassification:
     model_revision: str = MODEL_SCHEMA
     synthetic_detected: bool = False
     synthetic_probability: float = 0.0
+    patch_heatmap: list[list[float]] | None = None
+    suspicious_regions: list[dict[str, float]] | None = None
 
     @property
     def scores(self) -> dict[str, float]:
@@ -373,7 +375,7 @@ class SourceClassification:
 
     def to_dict(self) -> dict[str, object]:
         """Return a JSON-serializable representation of the result."""
-        return {
+        payload: dict[str, object] = {
             "label": self.label,
             "version_subfamily": self.version_subfamily,
             "fine_subfamily": self.fine_subfamily,
@@ -388,6 +390,11 @@ class SourceClassification:
             "synthetic_detected": self.synthetic_detected,
             "synthetic_probability": self.synthetic_probability,
         }
+        if self.patch_heatmap is not None:
+            payload["patch_heatmap"] = self.patch_heatmap
+        if self.suspicious_regions is not None:
+            payload["suspicious_regions"] = self.suspicious_regions
+        return payload
 
 
 @dataclass(frozen=True)
@@ -5155,10 +5162,89 @@ def classify_source_features(
     )
 
 
+def _build_patch_heatmap_and_regions(
+    patch_clean_2d: FloatArray,
+    valid_mask_1d: FloatArray,
+    geom_6: tuple[int, int, int, int, int, int],
+    image_size: tuple[int, int],
+    *,
+    img_size: int,
+    patch_size: int,
+    grid: int,
+    region_threshold: float = 0.5,
+    max_regions: int = 5,
+) -> tuple[list[list[float]], list[dict[str, float]]]:
+    """Convert raw spatial patch logits into a `[0, 1]` heatmap and normalized suspicious regions."""
+    import numpy as np
+
+    vm = valid_mask_1d.reshape(grid, grid).astype(np.float64) > 0.5
+    logits = np.clip(patch_clean_2d.reshape(grid, grid).astype(np.float64), -30.0, 30.0)
+    probs = np.where(vm, 1.0 / (1.0 + np.exp(-logits)), 0.0)
+    heatmap = [[round(float(v), 4) for v in row] for row in probs.tolist()]
+
+    orig_w, orig_h = max(1, int(image_size[0])), max(1, int(image_size[1]))
+    cx0, cy0, cw, ch, pad_x, pad_y = geom_6
+    nw = max(1, img_size - 2 * pad_x)
+    nh = max(1, img_size - 2 * pad_y)
+
+    visited = np.zeros((grid, grid), dtype=bool)
+    active = vm & (probs >= region_threshold)
+    regions: list[dict[str, float]] = []
+    for r0 in range(grid):
+        for c0 in range(grid):
+            if not active[r0, c0] or visited[r0, c0]:
+                continue
+            stack = [(r0, c0)]
+            visited[r0, c0] = True
+            min_r = max_r = r0
+            min_c = max_c = c0
+            peak = float(probs[r0, c0])
+            sum_p = 0.0
+            cnt = 0
+            while stack:
+                rr, cc = stack.pop()
+                val = float(probs[rr, cc])
+                if val > peak:
+                    peak = val
+                sum_p += val
+                cnt += 1
+                min_r = min(min_r, rr)
+                max_r = max(max_r, rr)
+                min_c = min(min_c, cc)
+                max_c = max(max_c, cc)
+                for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                    nr, nc = rr + dr, cc + dc
+                    if 0 <= nr < grid and 0 <= nc < grid and active[nr, nc] and not visited[nr, nc]:
+                        visited[nr, nc] = True
+                        stack.append((nr, nc))
+            px0 = min_c * patch_size
+            px1 = (max_c + 1) * patch_size
+            py0 = min_r * patch_size
+            py1 = (max_r + 1) * patch_size
+            x0 = max(0.0, min(1.0, (cx0 + ((px0 - pad_x) / nw) * cw) / orig_w))
+            x1 = max(0.0, min(1.0, (cx0 + ((px1 - pad_x) / nw) * cw) / orig_w))
+            y0 = max(0.0, min(1.0, (cy0 + ((py0 - pad_y) / nh) * ch) / orig_h))
+            y1 = max(0.0, min(1.0, (cy0 + ((py1 - pad_y) / nh) * ch) / orig_h))
+            if x1 > x0 and y1 > y0:
+                regions.append(
+                    {
+                        "x0": round(x0, 4),
+                        "y0": round(y0, 4),
+                        "x1": round(x1, 4),
+                        "y1": round(y1, 4),
+                        "score": round(peak, 4),
+                        "mean_score": round(sum_p / max(1, cnt), 4),
+                    }
+                )
+    regions.sort(key=lambda item: (item["score"], item["mean_score"]), reverse=True)
+    return heatmap, regions[:max_regions]
+
+
 def classify_source(
     source: str | os.PathLike[str] | Image.Image,
     *,
     weights_path: Path | None = None,
+    return_heatmap: bool = False,
 ) -> SourceClassification:
     """Classify an image into 10 AI provider pipelines or ``unknown`` plus synthetic detection.
 
@@ -5169,6 +5255,9 @@ def classify_source(
     weights_path
         Optional local ``.npz`` override. Defaults to ``RAIW_SOURCE_CLASSIFY_WEIGHTS``
         or the pinned Hugging Face Hub artifact verified by SHA-256.
+    return_heatmap
+        When ``True``, attach the ``24x24`` spatial patch heatmap and normalized
+        ``suspicious_regions`` bounding boxes (zero extra ONNX forward passes on v9-v11).
     """
     _require_dependencies(need_hub=False, need_onnx=False)
     from PIL import Image as PilImage
@@ -5197,7 +5286,7 @@ def classify_source(
 
         rgb_img = _orient_rgb_image(img)
         if isinstance(loaded_model, _SourceModelV9):
-            if loaded_model.nt_cfg is None:
+            if loaded_model.nt_cfg is None and not return_heatmap:
                 vit_vec, _, _, _ = _eval_routed_vit_primary_onnx(
                     rgb_img,
                     loaded_model,
@@ -5210,16 +5299,31 @@ def classify_source(
                     image_size=rgb_img.size,
                 )
             vit_vec, pmap, vmask, geom_6 = _eval_routed_vit_primary_onnx_with_map(rgb_img, loaded_model)
-            detail_fn: Callable[[], FloatArray] = functools.partial(
-                _eval_routed_vit_routed_onnx, rgb_img, loaded_model, pmap, vmask, geom_6
+            detail_fn: Callable[[], FloatArray] | None = (
+                functools.partial(_eval_routed_vit_routed_onnx, rgb_img, loaded_model, pmap, vmask, geom_6)
+                if loaded_model.nt_cfg is not None
+                else None
             )
-            return _classify_loaded_model(
+            result = _classify_loaded_model(
                 extracted,
                 loaded_model,
                 vit_features=vit_vec,
                 vit_detail_loader=detail_fn,
                 image_size=rgb_img.size,
             )
+            if return_heatmap:
+                spec = loaded_model.spec
+                heatmap, regions = _build_patch_heatmap_and_regions(
+                    pmap,
+                    vmask,
+                    geom_6,
+                    rgb_img.size,
+                    img_size=spec.img_size,
+                    patch_size=spec.patch_size,
+                    grid=spec.grid,
+                )
+                return replace(result, patch_heatmap=heatmap, suspicious_regions=regions)
+            return result
         if isinstance(loaded_model, _SourceModelV8):
             vit_vec = _eval_v8_vit_onnx(rgb_img, loaded_model)
             return _classify_loaded_model(

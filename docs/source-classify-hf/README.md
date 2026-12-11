@@ -74,11 +74,15 @@ print(res.label, res.version_subfamily, res.synthetic_detected, round(res.synthe
 # e.g. 'unknown' None False 0.0084                 (camera photo, UI screenshot, diagram, or scanned document)
 ```
 
-Or via the standalone CLI:
+Or via the standalone CLI (single file, recursive dataset scan, or spatial `24x24` heatmap):
 
 ```bash
 raiw-source-classify image.jpg --json
+raiw-source-classify image.jpg --json --heatmap
+raiw-source-classify scan ./dataset --recursive --workers 4 --out report.jsonl
 ```
+
+For dataset filtering in Python (`SourceClassifier.classify_batch`), see `examples/filter_hf_dataset.py` (Hugging Face `datasets`) and `examples/fiftyone_tagger.py` (FiftyOne with `suspicious_regions` boxes).
 
 ### 2. Hugging Face `transformers` pipeline (`trust_remote_code=True`)
 
@@ -101,8 +105,8 @@ The custom `RaiwSourceClassifyImageProcessor` passes native unresampled RGB pixe
 ```bash
 docker run -p 8000:8000 ghcr.io/wiltodelta/raiw-source-classify:latest
 curl -X POST -F "file=@image.jpg" http://localhost:8000/classify
-# or raw binary body:
-curl -X POST --data-binary @image.jpg http://localhost:8000/classify
+# add ?heatmap=true for 24x24 spatial patch_heatmap + suspicious_regions:
+curl -X POST --data-binary @image.jpg "http://localhost:8000/classify?heatmap=true"
 ```
 
 ### 4. Via `remove-ai-watermarks` or zero-setup `uv run`

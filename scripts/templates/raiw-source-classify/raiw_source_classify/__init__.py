@@ -5,6 +5,7 @@ Requires only NumPy, Pillow, OpenCV, ONNX Runtime, and Hugging Face Hub (no PyTo
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -28,6 +29,8 @@ from raiw_source_classify.source_classify import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from PIL import Image
 
 try:
@@ -101,12 +104,44 @@ class SourceClassifier(_BaseHubMixin):
         src = resolve_weights_path(self.weights_path)
         shutil.copy2(src, save_directory / MODEL_FILE)
 
-    def classify(self, image: str | Path | bytes | Image.Image) -> SourceClassification:
+    def classify(
+        self,
+        image: str | Path | bytes | Image.Image,
+        *,
+        return_heatmap: bool = False,
+    ) -> SourceClassification:
         """Classify a single image path, raw bytes, or PIL image."""
-        return classify_source(image, weights_path=self.weights_path)
+        return classify_source(image, weights_path=self.weights_path, return_heatmap=return_heatmap)
 
-    def __call__(self, image: str | Path | bytes | Image.Image) -> SourceClassification:
-        return self.classify(image)
+    def classify_batch(
+        self,
+        images: Sequence[str | Path | bytes | Image.Image],
+        *,
+        max_workers: int = 1,
+        return_heatmap: bool = False,
+    ) -> list[SourceClassification]:
+        """Classify a batch of images, preserving input order.
+
+        Uses ``ThreadPoolExecutor`` when ``max_workers > 1`` (ONNX Runtime, OpenCV,
+        and NumPy release the GIL while sharing the single in-memory model).
+        """
+        items = list(images)
+        if not items:
+            return []
+        workers = max(1, int(max_workers))
+        if workers == 1 or len(items) == 1:
+            return [self.classify(img, return_heatmap=return_heatmap) for img in items]
+        resolve_weights_path(self.weights_path)
+        with ThreadPoolExecutor(max_workers=min(workers, len(items))) as pool:
+            return list(pool.map(lambda img: self.classify(img, return_heatmap=return_heatmap), items))
+
+    def __call__(
+        self,
+        image: str | Path | bytes | Image.Image,
+        *,
+        return_heatmap: bool = False,
+    ) -> SourceClassification:
+        return self.classify(image, return_heatmap=return_heatmap)
 
 
 __all__ = [
@@ -128,4 +163,4 @@ __all__ = [
     "resolve_weights_path",
     "source_classify",
 ]
-__version__ = "0.11.0"
+__version__ = "0.12.0"

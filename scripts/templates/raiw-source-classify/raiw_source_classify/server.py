@@ -12,6 +12,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import parse_qs, urlsplit
 
 from raiw_source_classify import (
     ALL_PROVIDER_CLASSES,
@@ -82,9 +83,12 @@ def create_server(
             )
 
         def do_POST(self) -> None:
-            if self.path.split("?", 1)[0] != "/classify":
+            parsed = urlsplit(self.path)
+            if parsed.path != "/classify":
                 self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
                 return
+            qs = parse_qs(parsed.query)
+            want_heatmap = any(v.lower() in {"1", "true", "yes"} for v in qs.get("heatmap", ()))
             try:
                 content_length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
@@ -103,7 +107,7 @@ def create_server(
             content_type = self.headers.get("Content-Type", "application/octet-stream")
             try:
                 image_bytes = _extract_image_bytes(content_type, body)
-                result = classifier.classify(image_bytes)
+                result = classifier.classify(image_bytes, return_heatmap=want_heatmap)
             except ValueError as exc:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
                 return

@@ -537,7 +537,7 @@ sample_img = Image.fromarray(np.random.default_rng(0).integers(0, 256, (256, 256
 feats = extract_v4_features(sample_img)
 assert feats is not None and feats.shape == (rsc.FEATURE_DIM_V4,)
 
-# Stub classify_source on the server to test both raw and multipart HTTP paths without downloading weights.
+# Stub classify_source on the server to test both raw, multipart, heatmap, batch, and CLI paths.
 fake = rsc.SourceClassification(
     label="unknown",
     confidence=0.99,
@@ -550,9 +550,64 @@ fake = rsc.SourceClassification(
     synthetic_detected=False,
     synthetic_probability=0.01,
 )
-rsc.source_classify.classify_source = lambda img, weights_path=None: fake
+fake_hm = rsc.SourceClassification(
+    label="openai",
+    confidence=0.95,
+    margins={},
+    thresholds={},
+    reason="classified",
+    version_subfamily="openai:gpt_image_1_5",
+    fine_subfamily=None,
+    pooled_scores={},
+    synthetic_detected=True,
+    synthetic_probability=0.98,
+    patch_heatmap=[[0.9]],
+    suspicious_regions=[{"x0": 0.1, "y0": 0.1, "x1": 0.5, "y1": 0.5, "score": 0.9, "mean_score": 0.9}],
+)
+def _stub_classify(img, weights_path=None, return_heatmap=False):
+    return fake_hm if return_heatmap else fake
+
+
+rsc.source_classify.classify_source = _stub_classify
 rsc.classify_source = rsc.source_classify.classify_source
-SourceClassifier.classify = lambda self, img: fake
+rsc.resolve_weights_path = lambda weights_path=None: Path(sys.argv[1]) / "pyproject.toml"
+SourceClassifier.classify = lambda self, img, *, return_heatmap=False: fake_hm if return_heatmap else fake
+
+# Verify examples exist and compile cleanly.
+for rel in ("examples/filter_hf_dataset.py", "examples/fiftyone_tagger.py"):
+    ex_path = Path(sys.argv[1]) / rel
+    assert ex_path.is_file(), f"missing {rel}"
+    compile(ex_path.read_text(encoding="utf-8"), str(ex_path), "exec")
+
+# Verify classify_batch and CLI scan --recursive --workers --out (.jsonl and .csv).
+import tempfile
+from raiw_source_classify import cli as rsc_cli
+
+with tempfile.TemporaryDirectory() as td:
+    td_path = Path(td)
+    sub = td_path / "nested"
+    sub.mkdir()
+    img1 = td_path / "a.png"
+    img2 = sub / "b.png"
+    Image.new("RGB", (64, 64), (10, 20, 30)).save(img1)
+    Image.new("RGB", (64, 64), (40, 50, 60)).save(img2)
+
+    clf = SourceClassifier()
+    batch = clf.classify_batch([img1, img2], max_workers=2, return_heatmap=True)
+    assert len(batch) == 2
+    assert all(r.patch_heatmap == [[0.9]] for r in batch)
+
+    out_jsonl = td_path / "report.jsonl"
+    rc = rsc_cli.main(["scan", str(td_path), "--recursive", "--workers", "2", "--heatmap", "--out", str(out_jsonl)])
+    assert rc == 0
+    lines = [json.loads(line) for line in out_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(lines) == 2
+    assert all("patch_heatmap" in row and "suspicious_regions" in row for row in lines)
+
+    out_csv = td_path / "report.csv"
+    rc_csv = rsc_cli.main(["scan", str(td_path), "--recursive", "--only-synthetic", "--heatmap", "--out", str(out_csv)])
+    assert rc_csv == 0
+    assert len(out_csv.read_text(encoding="utf-8").splitlines()) == 3
 
 srv = server.create_server("127.0.0.1", 0)
 port = srv.server_address[1]
@@ -578,6 +633,18 @@ try:
         raw_out = json.loads(resp.read().decode("utf-8"))
         assert raw_out["label"] == "unknown"
         assert raw_out["synthetic_detected"] is False
+        assert "patch_heatmap" not in raw_out
+
+    hm_req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/classify?heatmap=true",
+        data=png_bytes,
+        headers={"Content-Type": "image/png"},
+        method="POST",
+    )
+    with urllib.request.urlopen(hm_req, timeout=5) as resp:
+        hm_out = json.loads(resp.read().decode("utf-8"))
+        assert hm_out["patch_heatmap"] == [[0.9]]
+        assert len(hm_out["suspicious_regions"]) == 1
 
     boundary = "----raiwtestboundary"
     mp_body = (
