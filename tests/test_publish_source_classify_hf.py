@@ -109,9 +109,11 @@ def test_publish_uploads_allowlist_and_deletes_retired_hub_repos(
 
     rev = publish.publish(tmp_path, token="tok", message="msg")
     assert rev == "abc123"
-    assert created == [(publish.HUB_REPO, "model", True, False)]
-    assert len(uploads) == 1
-    assert uploads[0]["allow_patterns"] == list(publish.PUBLIC_FILES)
+    expected_repos = [publish.HUB_REPO, *publish.HUB_ALIAS_REPOS]
+    assert created == [(repo, "model", True, False) for repo in expected_repos]
+    assert len(uploads) == len(expected_repos)
+    assert [u["repo_id"] for u in uploads] == expected_repos
+    assert all(u["allow_patterns"] == list(publish.PUBLIC_FILES) for u in uploads)
     assert ("wiltodelta/raiw-photo-classify", "model", True) in deleted
 
 

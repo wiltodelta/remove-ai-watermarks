@@ -11,11 +11,12 @@ license: apache-2.0
 short_description: "CPU AI image detector & 10-generator attribution (0% FPR)"
 models:
   - wiltodelta/raiw-source-classify
+  - wiltodelta/ai-image-detector
 ---
 
 # RAIW Source Classify (`wiltodelta/raiw-source-classify`)
 
-Interactive CPU demo for the Apache-2.0, pickle-free (`67 MB`, no PyTorch) AI image detector and 10-provider generator/version classifier.
+Interactive CPU demo for the Apache-2.0, pickle-free (`61.4 MB`, no PyTorch) AI image detector and 10-provider generator/version classifier.
 
 - **PyPI:** `pip install raiw-source-classify`
 - **Docker HTTP API:** `docker run -p 8000:8000 ghcr.io/wiltodelta/raiw-source-classify:latest`

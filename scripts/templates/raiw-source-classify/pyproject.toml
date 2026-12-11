@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "raiw-source-classify"
 version = "0.12.0"
-description = "CPU-only, Apache-2.0, pickle-free 10-provider AI image source-pipeline and synthetic-image classifier (no PyTorch required)."
+description = "AI image detector and 10-provider source-pipeline classifier (0% FPR, 61 MB CPU ONNX, Apache-2.0, pickle-free, no PyTorch required)."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
@@ -13,13 +13,20 @@ authors = [
     { name = "Victor Kuznetsov" },
 ]
 keywords = [
+    "ai-image-detector",
     "ai-image-detection",
+    "ai-detector",
+    "ai-generated-image-detection",
+    "synthetic-image-detection",
+    "deepfake-detection",
     "image-forensics",
     "source-attribution",
     "open-set-classification",
     "onnx",
     "onnxruntime",
-    "synthetic-image-detection",
+    "transformers",
+    "huggingface",
+    "cpu",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
