@@ -1,10 +1,14 @@
 # Experimental Research: SFT + RL/DPO Factual Style Rewriter for Post-Hoc AI Detectors
 
-> **Release status (`0.88.0`):** The winning `qwen35-9b-v2-dpo` checkpoint is
-> published at [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b)
-> (`docs/text-rewriter-hf/`) and is the default local rewriter for
-> `remove_text_invisible` / `remove-ai-watermarks text --invisible`
-> ([`CLAUDE.md`](../CLAUDE.md), [`docs/legal-and-safety.md`](legal-and-safety.md)).
+> **Release status (`v5`):** `qwen35-9b-v5-dpo` (9 languages, `max_seq_length=4096`)
+> supersedes `qwen35-9b-v2-dpo` as the published model at
+> [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b)
+> (`docs/text-rewriter-hf/`), with quantized builds at
+> [`wiltodelta/raiw-text-rewriter-9b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF)
+> and [`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit),
+> and is the default local rewriter for `remove_text_invisible` /
+> `remove-ai-watermarks text --invisible` ([`CLAUDE.md`](../CLAUDE.md),
+> [`docs/legal-and-safety.md`](legal-and-safety.md)).
 
 ---
 
@@ -625,3 +629,106 @@ every root cause from `v3` plus a newly discovered DPO sampling bug:
   regression (`4/4` EN long Markdown, `19/20` live GPTZero 5.0b) and achieved
   our highest Russian factual fidelity (`7/8 = 87.5%`), making it a strong
   RU-focused reference checkpoint on the same Modal Volume.
+
+### 7.5 Generation 5 (`qwen35-9b-v5-dpo`): 9-Language Formal Corpus + EN-Only Stratified DPO + GGUF Quantization
+
+We trained **`qwen35-9b-v5-dpo`** on Modal 1× H100 (`ap-peFI7HT1gkGigIhkHcM7bm`)
+over **`sft_data_prod_v5`** (**17,153** strict numeric-exact, Markdown-exact
+pairs: `train = 15,448`, `valid = 849`, `test = 856`; `unique_system_prompts = 1`;
+`234` native `[[RAIW_SPAN_N]]` protected-span pairs) covering **9 languages**
+(`EN, RU, DE, FR, ES, PT, ZH, JA, KO`) across formal pre-2022 corpora (including
+EN extra-long 750–1,600w Markdown and pre-2022 IETF RFCs), with `max_seq_length = 4096`
+and **EN-only stratified DPO** (`--dpo-lang en`, `1,800` prompts across all 7 EN
+domains + strict `gpt-4.1-mini` LLM fact judge -> `7.0 MiB` verified DPO pairs).
+
+#### Held-Out 9-Language Evaluation (`N = 85`, 1-Shot, Zero Best-of-K)
+
+| Language | `N` | Strict LLM Fact Judge (`gpt-4.1-mini`) | Exact Numbers (`num_exact`) | Mean Calibrated Stack `P(AI)` |
+| --- | ---: | ---: | ---: | ---: |
+| `en` (all 7 domains incl. xlong MD & IETF RFC) | 28 | 24/28 (85.7%) | **27/28 (96.4%)** | 0.503 |
+| `en` (frozen 5 domains, `N = 20`) | 20 | 18/20 (90.0%) | **20/20 (100.0%)** | 0.467 |
+| `es` | 8 | **8/8 (100.0%)** | **8/8 (100.0%)** | 0.139 |
+| `zh` | 4 | **4/4 (100.0%)** | **4/4 (100.0%)** | 0.344 |
+| `pt` | 8 | **7/8 (87.5%)** | **8/8 (100.0%)** | 0.328 |
+| `de` | 8 | **7/8 (87.5%)** | 7/8 (87.5%) | 0.118 |
+| `ja` | 5 | **4/5 (80.0%)** | 4/5 (80.0%) | 0.480 |
+| `ko` | 8 | 6/8 (75.0%) | **8/8 (100.0%)** | 0.121 |
+| `fr` | 8 | 5/8 (62.5%) | **8/8 (100.0%)** | 0.141 |
+| `ru` | 8 | 5/8 (62.5%) | 7/8 (87.5%) | 0.471 |
+| **ALL 9 LANGUAGES** | **85** | **70/85 (82.4%)** | **81/85 (95.3%)** | **0.334** |
+
+#### Live GPTZero Model 5.0b Evaluation (`N = 28` EN Passages Across 7 Domains, 1-Shot)
+
+| Domain (`n = 4` held-out each) | Human Rate | Mean AI (`cgp`) | Median AI (`cgp`) |
+| --- | ---: | ---: | ---: |
+| `en_arxiv_pre2022` | **4/4 (100%)** | 0.0037 | 0.0007 |
+| `en_ietf_rfc_pre2022` (formal IETF RFCs) | **4/4 (100%)** | **0.0000** | **0.0000** |
+| `en_wikinews_pre2022` | **4/4 (100%)** | **0.0000** | **0.0000** |
+| `en_wikipedia_pre2022` | **4/4 (100%)** | **0.0000** | **0.0000** |
+| `en_wikipedia_long_md_pre2022` (500–850w MD) | **4/4 (100%)** | **0.0009** | 0.0004 |
+| `en_wikipedia_xlong_md_pre2022` (750–1,600w MD) | **4/4 (100%)** | **0.0002** | 0.0001 |
+| `en_hn_pre2022` | 3/4 (75%) | 0.2500 | 0.0000 |
+| **ALL 24 Formal/Tech/Long-MD (6 domains)** | **24/24 (100%)** | **0.0008** | **0.0000** |
+| **ALL 28 EN (7 domains)** | **27/28 (96.4%)** | **0.0364** | **0.0000** |
+
+#### Broad 9-Language & Long-Article Strict Audit (`N = 180`, 1-Shot, Zero Best-of-K)
+
+| Language | `N` | Strict LLM Fact Judge (`gpt-4.1-mini`) | Exact Numbers (`num_exact`) | Exact Markdown (`md_ok`) |
+| --- | ---: | ---: | ---: | ---: |
+| `en` (7 domains incl. long & xlong MD, IETF RFC) | 60 | **54/60 (90.0%)** | **59/60 (98.3%)** | 52/60 (86.7%) |
+| `de` | 15 | **14/15 (93.3%)** | **15/15 (100.0%)** | **15/15 (100.0%)** |
+| `es` | 15 | **14/15 (93.3%)** | **15/15 (100.0%)** | **15/15 (100.0%)** |
+| `pt` | 15 | **14/15 (93.3%)** | **15/15 (100.0%)** | **15/15 (100.0%)** |
+| `ko` | 15 | **13/15 (86.7%)** | **15/15 (100.0%)** | 14/15 (93.3%) |
+| `ru` | 15 | 11/15 (73.3%) | 12/15 (80.0%) | 12/15 (80.0%) |
+| `ja` | 15 | 10/15 (66.7%) | 14/15 (93.3%) | **15/15 (100.0%)** |
+| `fr` | 15 | 9/15 (60.0%) | **15/15 (100.0%)** | **15/15 (100.0%)** |
+| `zh` | 15 | 9/15 (60.0%) | **15/15 (100.0%)** | **15/15 (100.0%)** |
+| **ALL 9 LANGUAGES** | **180** | **148/180 (82.2%)** | **175/180 (97.2%)** | **168/180 (93.3%)** |
+
+By article length bucket (`N = 180`, raw single-pass generation; in production, `remove_text_invisible` preserves Markdown headings verbatim via `split_protected_text_spans`):
+
+| Length Bucket | `N` | Strict LLM Fact Judge | Exact Numbers (`num_exact`) | Raw Single-Pass `md_ok` |
+| --- | ---: | ---: | ---: | ---: |
+| `medium` (~150–450w) | 123 | 101/123 (82.1%) | 120/123 (97.6%) | **123/123 (100.0%)** |
+| `long` (~500–850w) | 50 | 40/50 (80.0%) | 48/50 (96.0%) | 42/50 (84.0%) |
+| `xlong` (750–1,600w MD) | 7 | **7/7 (100.0%)** | **7/7 (100.0%)** | 3/7 (42.9%) |
+
+#### Broad Multilingual Live GPTZero Model 5.0b Evaluation (`N = 85` Scans: 40 EN + 29 Non-EN Outputs + 16 Non-EN Baselines)
+
+Evaluated via `api.gptzero.me/v3/ai/text` (`2026-11-04-base` for EN, `2026-11-25-multilingual` for non-EN):
+
+**English (`N = 40` held-out `v5_output` across all 7 domains & 3 length buckets):**
+
+| Slice | `N` | Human Rate | Mean AI (`cgp`) | Median AI (`cgp`) | Max AI (`cgp`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `en_arxiv_pre2022` | 5 | **5/5 (100%)** | 0.0689 | 0.0000 | 0.3443 |
+| `en_hn_pre2022` | 5 | **5/5 (100%)** | 0.0115 | 0.0002 | 0.0314 |
+| `en_ietf_rfc_pre2022` | 5 | **5/5 (100%)** | **0.0001** | **0.0000** | 0.0002 |
+| `en_wikinews_pre2022` | 5 | **5/5 (100%)** | **0.0001** | **0.0000** | 0.0003 |
+| `en_wikipedia_pre2022` | 5 | **5/5 (100%)** | 0.0009 | 0.0000 | 0.0043 |
+| `en_wikipedia_long_md_pre2022` (500–850w) | 8 | **8/8 (100%)** | 0.0175 | 0.0010 | 0.0535 |
+| `en_wikipedia_xlong_md_pre2022` (750–1,600w) | 7 | **7/7 (100%)** | 0.0284 | 0.0011 | 0.1667 |
+| **ALL 40 EN (`24` medium, `9` long, `7` xlong)** | **40** | **40/40 (100%)** | **0.0186** | **0.0001** | **0.3443** |
+
+**Non-English (`8` languages, `2026-11-25-multilingual`, `ai_input` before vs `v5_output` after):**
+
+| Language | `ai_input` Before (`n = 2`) | `v5_output` After | After Mean / Median AI (`cgp`) |
+| --- | --- | --- | ---: |
+| `ru` | 2/2 Human (mean `0.0003`) | **4/4 Human (100%)** | `0.0312` / `0.0026` |
+| `de` | 2/2 Human (mean `0.0058`) | **4/4 Human (100%)** | `0.0394` / `0.0007` |
+| `fr` | 2/2 Human (mean `0.0032`) | **4/4 Human (100%)** | `0.0016` / `0.0002` |
+| `es` | 2/2 Human (mean `0.0173`) | **4/4 Human (100%)** | `0.0003` / `0.0003` |
+| `pt` | 1/2 Human, **1/2 AI (`0.5674`)** | **4/4 Human (100%)** (flipped `0.5674 -> 0.0001`) | `0.0368` / `0.0144` |
+| `zh` | 2/2 Human (mean `0.0320`) | **2/2 Human (100%)** | `0.0019` / `0.0019` |
+| `ja` | 1/2 Human, **1/2 AI (`0.9912`)** | **3/3 Human (100%)** (flipped `0.9912 -> 0.0016`) | `0.0008` / `0.0004` |
+| `ko` | 2/2 Human (mean `0.0007`) | **4/4 Human (100%)** | `0.0003` / `0.0002` |
+| **ALL 8 Non-EN** | 14/16 Human, **2/16 AI** (mean `0.1049`, max `0.9912`) | **29/29 Human (100%)** | **`0.0153` / `0.0003`** (max `0.1561`) |
+
+Note: GPTZero's `2026-11-25-multilingual` detector is noticeably less sensitive on non-English LLM rewrites of pre-2022 encyclopedic text than its English `2026-11-04-base` model (flagging only `2/16` non-EN `ai_input` baselines as AI). On both caught non-EN baselines (`pt` `0.5674` and `ja` `0.9912`), `v5` dropped AI probability to `0.0001` and `0.0016` (`human`), and all `69/69` `v5_output` passages across all 9 languages scored **100% Human**.
+
+#### Quantized Artifacts Built on Modal Volume (`raiw-style-rewriter`)
+
+- **Merged `bf16`:** `/vol/models/qwen35-9b-v5-dpo` (~18 GB)
+- **GGUF `Q4_K_M`:** `/vol/quantized/qwen35-9b-v5-gguf/raiw-text-rewriter-9b-v5-Q4_K_M.gguf` (**5.3 GiB**)
+- **GGUF `Q8_0`:** `/vol/quantized/qwen35-9b-v5-gguf/raiw-text-rewriter-9b-v5-Q8_0.gguf` (**8.9 GiB**)

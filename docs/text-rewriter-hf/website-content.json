@@ -1,22 +1,22 @@
 {
-  "intro": "Rewrite AI-generated English and Russian drafts into natural human prose while keeping every number, date, entity, and Markdown heading intact. Open Apache 2.0 weights built on Qwen3.5-9B.",
-  "requirements": "Python 3.10 or newer with PyTorch on a CUDA GPU or Apple Silicon Mac (24 GB+ unified memory recommended for bf16).",
+  "intro": "Rewrite AI-generated prose across 9 languages (EN, RU, DE, FR, ES, PT, ZH, JA, KO) into natural human cadence while keeping concrete facts, numbers, dates, entities, and long-form Markdown intact. Open Apache 2.0 weights built on Qwen3.5-9B, with bf16, GGUF, and Apple Silicon MLX 4-bit builds.",
+  "requirements": "Python 3.10 or newer with PyTorch on a CUDA GPU or Apple Silicon Mac (24 GB+ unified memory for bf16, or 8 GB+ for GGUF Q4_K_M / MLX 4-bit).",
   "sections": [
     [
       "Preserves concrete facts and numbers",
-      "Trained with supervised fine-tuning on authentic pre-2022 human prose followed by fact-gated DPO, reaching 100% exact numeric preservation and 95% strict factual-audit pass rate across technical, news, encyclopedic, and long-form Markdown tests."
+      "Trained on 15,448 strict numeric-exact pre-2022 human pairs followed by EN-stratified fact-gated DPO, reaching 98.3% exact numeric preservation on broad English (97.2% across all 9 languages) and 100% factual pass rate on extra-long 750-1,600 word Markdown articles."
     ],
     [
-      "One-shot human cadence across five English domains",
-      "In a single generation pass without reranking, the 9B model classifies as 20/20 (100%) human on live GPTZero Model 5.0b (0.008 mean AI probability) across arXiv, Hacker News, Wikinews, Wikipedia, and 500-850 word Markdown articles."
+      "One-shot human cadence across seven English domains and long articles",
+      "In a single generation pass without reranking, the 9B model classifies as 40/40 (100%) human on live GPTZero Model 5.0b (0.0186 mean AI, 0.0001 median) across arXiv, Hacker News, Wikinews, IETF RFCs, Wikipedia, 500-850w long Markdown, and 750-1,600w extra-long Markdown."
     ],
     [
-      "English and Russian with Markdown structure",
-      "Supports both English and Russian prose up to long-form multi-section Markdown documents while keeping headings and numeric facts aligned."
+      "Nine languages plus quantized GGUF and MLX builds",
+      "Supports English, Russian, German, French, Spanish, Portuguese, Chinese, Japanese, and Korean up to 4096-token context, with bf16, GGUF (Q4_K_M 5.3 GiB, Q8_0 8.9 GiB), and MLX 4-bit weights."
     ],
     [
       "Open weights inside Remove AI Watermarks",
-      "Ships as the default local rewriter for remove-ai-watermarks text --invisible and runs standalone with Transformers or vLLM under Apache 2.0."
+      "Ships as the default local rewriter for remove-ai-watermarks text --invisible and runs standalone with Transformers, llama.cpp, MLX, or vLLM under Apache 2.0."
     ]
   ]
 }

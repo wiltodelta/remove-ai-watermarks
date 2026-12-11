@@ -1,56 +1,84 @@
 {
   "model_id": "wiltodelta/raiw-text-rewriter-9b",
-  "checkpoint_tag": "qwen35-9b-v2-dpo",
+  "checkpoint_tag": "qwen35-9b-v5-dpo",
   "base_model": "Qwen/Qwen3.5-9B",
   "license": "apache-2.0",
   "dtype": "bfloat16",
-  "languages": ["en", "ru"],
+  "languages": ["en", "ru", "de", "fr", "es", "pt", "zh", "ja", "ko"],
+  "quantized_repos": {
+    "gguf": "wiltodelta/raiw-text-rewriter-9b-GGUF",
+    "mlx_4bit": "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"
+  },
   "training": {
-    "sft_pairs_train": 8045,
-    "sft_pairs_valid": 413,
-    "sft_pairs_test": 453,
-    "sft_domains": 7,
+    "sft_pairs_train": 15448,
+    "sft_pairs_valid": 849,
+    "sft_pairs_test": 856,
+    "sft_protected_span_pairs": 234,
+    "sft_languages": 9,
     "sft_lora_r": 64,
     "sft_completion_only_loss": true,
-    "sft_max_seq_length": 3072,
+    "sft_max_seq_length": 4096,
+    "dpo_lang": "en",
+    "dpo_prompts": 1800,
     "dpo_beta": 0.08,
-    "dpo_max_new_tokens": 1600,
+    "dpo_max_new_tokens": 2000,
+    "dpo_llm_fact_judge": "gpt-4.1-mini",
     "teachers": [
       "gpt-4o-mini",
       "gpt-4.1-mini",
       "gemini-3.1-flash-lite-preview"
     ]
   },
-  "evaluation_1shot_frozen_en_20": {
-    "gptzero_5_0b_human_count": 20,
-    "gptzero_5_0b_total": 20,
-    "gptzero_5_0b_human_rate": 1.0,
-    "gptzero_5_0b_mean_ai_prob": 0.008,
-    "gptzero_5_0b_median_ai_prob": 0.0,
-    "num_exact_count": 20,
-    "num_exact_rate": 1.0,
-    "strict_llm_fact_pass_count": 19,
-    "strict_llm_fact_pass_rate": 0.95,
-    "long_markdown_fact_pass_count": 4,
-    "long_markdown_fact_pass_total": 4,
-    "by_domain_gptzero_mean_ai": {
-      "en_arxiv_pre2022": 0.003,
-      "en_hn_pre2022": 0.0,
-      "en_wikinews_pre2022": 0.0,
-      "en_wikipedia_pre2022": 0.011,
-      "en_wikipedia_long_md_pre2022": 0.028
+  "evaluation_1shot_broad_180_9lang": {
+    "total": 180,
+    "strict_llm_fact_pass_count": 148,
+    "strict_llm_fact_pass_rate": 0.822,
+    "num_exact_count": 175,
+    "num_exact_rate": 0.972,
+    "md_ok_count": 168,
+    "md_ok_rate": 0.933,
+    "by_language": {
+      "en": {"n": 60, "llm_pass": 54, "num_exact": 59, "md_ok": 52},
+      "de": {"n": 15, "llm_pass": 14, "num_exact": 15, "md_ok": 15},
+      "es": {"n": 15, "llm_pass": 14, "num_exact": 15, "md_ok": 15},
+      "pt": {"n": 15, "llm_pass": 14, "num_exact": 15, "md_ok": 15},
+      "ko": {"n": 15, "llm_pass": 13, "num_exact": 15, "md_ok": 14},
+      "ru": {"n": 15, "llm_pass": 11, "num_exact": 12, "md_ok": 12},
+      "ja": {"n": 15, "llm_pass": 10, "num_exact": 14, "md_ok": 15},
+      "fr": {"n": 15, "llm_pass": 9, "num_exact": 15, "md_ok": 15},
+      "zh": {"n": 15, "llm_pass": 9, "num_exact": 15, "md_ok": 15}
+    },
+    "by_length_bucket": {
+      "medium": {"n": 123, "llm_pass": 101, "num_exact": 120, "md_ok": 123},
+      "long": {"n": 50, "llm_pass": 40, "num_exact": 48, "md_ok": 42},
+      "xlong": {"n": 7, "llm_pass": 7, "num_exact": 7, "md_ok": 3}
     }
   },
-  "evaluation_1shot_all_28_en_ru": {
-    "strict_llm_fact_pass_count": 25,
-    "strict_llm_fact_pass_rate": 0.893,
-    "ru_strict_llm_fact_pass_count": 6,
-    "ru_strict_llm_fact_pass_total": 8,
-    "num_exact_count": 26,
-    "num_exact_rate": 0.929,
-    "surrogate_mean_desklib": 0.545,
-    "surrogate_mean_roberta": 0.432,
-    "surrogate_mean_calibrated_stack": 0.408
+  "evaluation_1shot_gptzero_broad_85": {
+    "en_human_count": 40,
+    "en_total": 40,
+    "en_human_rate": 1.0,
+    "en_mean_ai_prob": 0.0186,
+    "en_median_ai_prob": 0.0001,
+    "non_en_human_count": 29,
+    "non_en_total": 29,
+    "non_en_human_rate": 1.0,
+    "non_en_mean_ai_prob": 0.0153,
+    "non_en_median_ai_prob": 0.0003,
+    "by_domain_en_mean_ai": {
+      "en_arxiv_pre2022": 0.0689,
+      "en_hn_pre2022": 0.0115,
+      "en_ietf_rfc_pre2022": 0.0001,
+      "en_wikinews_pre2022": 0.0001,
+      "en_wikipedia_pre2022": 0.0009,
+      "en_wikipedia_long_md_pre2022": 0.0175,
+      "en_wikipedia_xlong_md_pre2022": 0.0284
+    }
+  },
+  "evaluation_1shot_85_surrogate": {
+    "surrogate_mean_calibrated_stack": 0.334,
+    "frozen_en_20_num_exact_rate": 1.0,
+    "frozen_en_20_llm_pass_rate": 0.9
   },
   "competitor_reference_en_20": {
     "model_id": "jialinyyzz/humanizer",

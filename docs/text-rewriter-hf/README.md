@@ -6,23 +6,37 @@ pipeline_tag: text-generation
 language:
   - en
   - ru
+  - de
+  - fr
+  - es
+  - pt
+  - zh
+  - ja
+  - ko
 tags:
   - text-rewriting
   - factual-style-transfer
   - ai-watermark-removal
   - dpo
   - qwen3.5
+  - multilingual
   - remove-ai-watermarks
 ---
 
-# RAIW Factual Text Rewriter 9B (`qwen35-9b-v2-dpo`)
+# RAIW Factual Text Rewriter 9B (`qwen35-9b-v5-dpo`)
 
 Open-weight (`bf16`, Apache-2.0) **Qwen3.5-9B** factual prose rewriter trained
-with SFT + fact-gated offline DPO for
+with 9-language SFT + EN-stratified fact-gated offline DPO for
 [`remove-ai-watermarks`](https://github.com/wiltodelta/remove-ai-watermarks).
-It rewrites AI-generated English and Russian prose into natural human cadence
-while preserving **100% of concrete facts, numbers, dates, entities, units, and
-Markdown structure** in a single pass (1-shot, no Best-of-K sampling required).
+It rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT,
+ZH, JA, KO`) - including long-form and extra-long (750-1,600 word) Markdown
+articles - into natural human cadence while preserving concrete facts, numbers,
+dates, entities, units, and structure in a single pass (1-shot, no Best-of-K
+sampling required).
+
+**Quantized builds:**
+- **GGUF (`Q4_K_M` 5.3 GiB, `Q8_0` 8.9 GiB):** [`wiltodelta/raiw-text-rewriter-9b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF)
+- **Apple Silicon MLX (`4-bit`):** [`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit)
 
 ## Quickstart
 
@@ -50,44 +64,59 @@ uv run https://huggingface.co/wiltodelta/raiw-text-rewriter-9b/resolve/main/infe
 
 - **Base model:** `Qwen/Qwen3.5-9B` (Apache-2.0, `bfloat16`, ~18 GB weights).
 - **Stage 1 (Supervised Fine-Tuning):** 1-epoch `bf16` LoRA (`r = 64`,
-  `alpha = 128`, `completion_only_loss = True`, `max_seq_length = 3072`) on
-  `8,045` strict numeric-exact `(AI -> authentic pre-2022 human)` pairs across
-  7 domains (English arXiv, Hacker News, Wikipedia, Wikinews, 500-850w Markdown
-  articles, and Russian Wikipedia medium + long-form Markdown) generated from
-  3 diverse teacher families (`gpt-4o-mini`, `gpt-4.1-mini`,
-  `gemini-3.1-flash-lite-preview`).
-- **Stage 2 (Fact-Gated Offline DPO):** `bf16` DPO (`beta = 0.08`,
-  `lr = 5e-6`, `max_new_tokens = 1600`) optimizing a calibrated 2-model
-  surrogate stack (`desklib/ai-text-detector-v1.01` +
-  `fakespot-ai/roberta-base-ai-text-detection-v1`, calibrated against live
-  GPTZero Model 5.0b) gated by hard exact-number, length-ratio, and Markdown
-  heading-preservation checks.
+  `alpha = 128`, `completion_only_loss = True`, `max_seq_length = 4096`) on
+  `15,448` strict numeric-exact, Markdown-exact `(AI -> authentic pre-2022 human)`
+  pairs (`17,153` total across train/valid/test, single unified system prompt,
+  `234` native `[[RAIW_SPAN_N]]` protected-span pairs) covering **9 languages**
+  (`EN, RU, DE, FR, ES, PT, ZH, JA, KO`) and formal pre-2022 corpora (arXiv,
+  Hacker News, Wikinews, IETF RFCs 7200-8104, Wikipedia medium/long/extra-long
+  750-1,600w Markdown) generated from 3 diverse teacher families (`gpt-4o-mini`,
+  `gpt-4.1-mini`, `gemini-3.1-flash-lite-preview`).
+- **Stage 2 (EN-Stratified Fact-Gated Offline DPO):** `bf16` DPO (`beta = 0.08`,
+  `lr = 5e-6`, `max_new_tokens = 2000`) stratified across all 7 English domains
+  (`1,800` prompts), optimizing a calibrated 2-model surrogate stack
+  (`desklib/ai-text-detector-v1.01` + `fakespot-ai/roberta-base-ai-text-detection-v1`,
+  calibrated against live GPTZero Model 5.0b) gated by hard exact-number,
+  length-ratio, Markdown heading-preservation, and strict `gpt-4.1-mini` LLM
+  factual-audit checks.
 - **Inference settings:** ChatML template with `enable_thinking=False`,
   `temperature=0.7`, `top_p=0.9`, `bfloat16` on CUDA/MPS.
 
 ## Evaluation
 
-Evaluated **1-shot** (no Best-of-K reranking) on a frozen 20-passage 5-domain
-English held-out test set (`4` arXiv + `4` Hacker News + `4` Wikinews + `4`
-Wikipedia + `4` long-form 500-850w Markdown) plus `8` held-out Russian passages
-(medium + long-form Markdown):
+Evaluated **1-shot** (no Best-of-K reranking) on a broad **180-passage
+9-language held-out set** (`60` EN across 7 domains incl. long 500-850w and
+extra-long 750-1,600w Markdown + IETF RFCs, plus `15` passages in each of
+`RU, DE, FR, ES, PT, ZH, JA, KO`) and **85 live GPTZero Model 5.0b scans**
+(`40` EN outputs + `29` non-EN outputs + `16` non-EN `ai_input` baselines):
 
-| Model (1-Shot, Frozen 20-Passage 5-Domain EN Test) | Parameters | Languages | Live **GPTZero 5.0b** Human Rate | Live **GPTZero 5.0b** Mean / Median AI | Exact Numbers (`num_exact`) | Strict LLM Fact Judge (`gpt-4.1-mini`) |
+| Model (1-Shot) | Parameters | Languages | Live **GPTZero 5.0b** Human Rate | Live **GPTZero 5.0b** Mean / Median AI | Exact Numbers (`num_exact`) | Strict LLM Fact Judge (`gpt-4.1-mini`) |
 | --- | ---: | --- | ---: | ---: | ---: | ---: |
-| **RAIW `qwen35-9b-v2-dpo` (this model)** | **9B** | **EN + RU** | **20/20 (100%)** | **0.008 / 0.000** | **20/20 (100.0%)** | 19/20 (95.0%) |
-| `jialinyyzz/humanizer` (`Gemma-4-12B`) | 12B | EN + ZH | 20/20 (100%) | 0.004 / 0.000 | 18/20 (90.0%) | 20/20 (100.0%) |
+| **RAIW `qwen35-9b-v5-dpo` (broad EN + long/xlong MD + RFC)** | **9B** | **9 langs** | **40/40 (100%)** | **0.019 / 0.0001** | **59/60 (98.3%)** | 54/60 (90.0%) |
+| **RAIW `qwen35-9b-v5-dpo` (all 9 languages, `N = 180`)** | **9B** | **9 langs** | **69/69 (100%)**\* | **0.017 / 0.0002** | **175/180 (97.2%)** | 148/180 (82.2%) |
+| Previous RAIW `qwen35-9b-v2-dpo` (frozen EN 20) | 9B | EN + RU | 20/20 (100%) | 0.008 / 0.000 | 20/20 (100.0%) | 19/20 (95.0%) |
+| `jialinyyzz/humanizer` (`Gemma-4-12B`, frozen EN 20) | 12B | EN + ZH | 20/20 (100%) | 0.004 / 0.000 | 18/20 (90.0%) | 20/20 (100.0%) |
 
-Per-domain live **GPTZero Model 5.0b** mean AI probability (`1 - P(human)`):
+_\*All `40/40` EN (`2026-11-04-base`) and `29/29` non-EN (`2026-11-25-multilingual`) `v5` outputs scored Human. On non-EN `ai_input` baselines, GPTZero's multilingual model flagged only `2/16` as AI (`PT` `0.567 -> 0.0001`, `JA` `0.991 -> 0.0016`)._
 
-- `en_arxiv_pre2022`: **0.003** (`4/4` Human)
-- `en_hn_pre2022`: **0.000** (`4/4` Human)
-- `en_wikinews_pre2022`: **0.000** (`4/4` Human)
-- `en_wikipedia_pre2022`: **0.011** (`4/4` Human)
-- `en_wikipedia_long_md_pre2022` (500-850w Markdown): **0.028** (`4/4` Human, `4/4` strict LLM fact pass)
+**Broad EN live GPTZero Model 5.0b (`N = 40` across 7 domains & 3 lengths):**
 
-Russian held-out evaluation (`8` passages: `4` medium + `4` long-form Markdown):
-`6/8` (`75.0%`) strict LLM fact judge, `26/28` (`92.9%`) overall 7-domain exact
-numeric fidelity.
+- `en_ietf_rfc_pre2022`: **5/5 (100%)** Human, mean AI `0.0001`
+- `en_wikinews_pre2022`: **5/5 (100%)** Human, mean AI `0.0001`
+- `en_wikipedia_pre2022`: **5/5 (100%)** Human, mean AI `0.0009`
+- `en_hn_pre2022`: **5/5 (100%)** Human, mean AI `0.0115`
+- `en_wikipedia_long_md_pre2022` (500-850w MD): **8/8 (100%)** Human, mean AI `0.0175`
+- `en_wikipedia_xlong_md_pre2022` (750-1,600w MD): **7/7 (100%)** Human, mean AI `0.0284`, **7/7 (100%)** strict LLM fact pass & exact numbers
+- `en_arxiv_pre2022`: **5/5 (100%)** Human, mean AI `0.0689`
+
+**Per-language strict audit (`N = 180`, 1-shot):**
+
+- `en` (`N = 60`): **90.0%** LLM fact pass, **98.3%** exact numbers
+- `de`, `es`, `pt` (`N = 15` each): **93.3%** LLM fact pass, **100.0%** exact numbers, **100.0%** Markdown exact
+- `ko` (`N = 15`): **86.7%** LLM fact pass, **100.0%** exact numbers
+- `ru` (`N = 15`): **73.3%** LLM fact pass, **80.0%** exact numbers
+- `ja` (`N = 15`): **66.7%** LLM fact pass, **93.3%** exact numbers
+- `fr`, `zh` (`N = 15` each): **60.0%** LLM fact pass, **100.0%** exact numbers
 
 ## Intended use and limitations
 

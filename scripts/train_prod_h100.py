@@ -326,6 +326,11 @@ def cmd_build_dpo(args: argparse.Namespace) -> int:
     rows = [
         json.loads(line) for line in Path(args.prompts_jsonl).read_text(encoding="utf-8").splitlines() if line.strip()
     ]
+    dpo_lang = str(getattr(args, "dpo_lang", "") or "").strip().lower()
+    if dpo_lang:
+        before = len(rows)
+        rows = [r for r in rows if str(r.get("lang", "en")).lower() == dpo_lang]
+        log.info("Filtered DPO prompts to lang=%s: %d -> %d", dpo_lang, before, len(rows))
     if args.limit > 0 and len(rows) > args.limit:
         # Round-robin stratified selection across all domains so DPO optimizes
         # every language, register, and long-form Markdown bucket equally.
@@ -418,7 +423,7 @@ def cmd_build_dpo(args: argparse.Namespace) -> int:
                 model.device
             )
             in_len = inputs["input_ids"].shape[1]
-            batch_max_new = min(1600, max(512, int(in_len * 1.35)))
+            batch_max_new = min(2000, max(512, int(in_len * 1.35)))
             for temp in temps:
                 with torch.no_grad():
                     out_ids = model.generate(
@@ -782,6 +787,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_bd.add_argument("--limit", type=int, default=2000)
     p_bd.add_argument("--gen-batch-size", type=int, default=32)
     p_bd.add_argument("--use-vllm", action="store_true", help="Use batched vLLM for 4-5x faster rollout generation.")
+    p_bd.add_argument(
+        "--dpo-lang",
+        default="",
+        help="Optional language filter (e.g. 'en') for DPO rollout prompts when surrogates are English-only.",
+    )
     p_bd.add_argument(
         "--llm-fact-judge-model",
         default="",

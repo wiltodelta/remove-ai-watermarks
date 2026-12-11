@@ -1,10 +1,11 @@
-name: Publish text rewriter model card to Hugging Face
+name: Publish text rewriter model to Hugging Face
 
 # Automatic on pushes to `main` touching `docs/text-rewriter-hf/**`, plus manual
-# `workflow_dispatch`. Synchronizes the public model card, metrics, website
-# copy, and standalone `infer.py` to Hugging Face
-# `wiltodelta/raiw-text-rewriter-9b`. The 18 GB bf16 safetensors weights are
-# uploaded directly from the training volume.
+# `workflow_dispatch`. Always synchronizes the public model card, metrics,
+# website copy, and standalone `infer.py` to `wiltodelta/raiw-text-rewriter-9b`
+# (and quantized repo READMEs). When `publish_weights` is true on
+# `workflow_dispatch`, invokes Modal to upload bf16, GGUF, and MLX 4-bit
+# weights directly from Modal Volume `raiw-style-rewriter` using `HF_TOKEN`.
 
 on:
   push:
@@ -13,6 +14,28 @@ on:
       - "docs/text-rewriter-hf/**"
       - ".github/workflows/publish-text-rewriter-hf.yml"
   workflow_dispatch:
+    inputs:
+      publish_weights:
+        description: "Upload bf16, GGUF, and MLX 4-bit weights from Modal Volume to Hugging Face"
+        type: boolean
+        required: false
+        default: false
+      checkpoint_tag:
+        description: "Checkpoint label for commit messages (e.g. qwen35-9b-v5-dpo)"
+        required: false
+        default: "qwen35-9b-v5-dpo"
+      bf16_path:
+        description: "Modal Volume path to merged bf16 model directory"
+        required: false
+        default: "/vol/models/qwen35-9b-v5-dpo"
+      gguf_path:
+        description: "Modal Volume path to GGUF directory (leave empty to skip)"
+        required: false
+        default: "/vol/quantized/qwen35-9b-v5-gguf"
+      mlx_path:
+        description: "Modal Volume path to MLX 4-bit directory (leave empty to skip)"
+        required: false
+        default: "/vol/quantized/qwen35-9b-v5-mlx-4bit"
 
 concurrency:
   group: publish-text-rewriter-hf
@@ -21,7 +44,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -36,6 +59,87 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Upload model weights from Modal Volume to Hugging Face
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish_weights }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          CHECKPOINT_TAG: ${{ inputs.checkpoint_tag }}
+          BF16_PATH: ${{ inputs.bf16_path }}
+          GGUF_PATH: ${{ inputs.gguf_path }}
+          MLX_PATH: ${{ inputs.mlx_path }}
+        run: |
+          set -euo pipefail
+          for var in HF_TOKEN MODAL_TOKEN_ID MODAL_TOKEN_SECRET; do
+            if [ -z "${!var:-}" ]; then
+              echo "$var secret is not set" >&2
+              exit 1
+            fi
+          done
+          cat <<'PY' > /tmp/modal_publish_text_rewriter.py
+          import json
+          import os
+          from pathlib import Path
+          import modal
+
+          app = modal.App("raiw-text-rewriter-ci-publish")
+          volume = modal.Volume.from_name("raiw-style-rewriter")
+          img = modal.Image.debian_slim(python_version="3.12").pip_install(
+              "huggingface_hub>=0.29", "hf-transfer"
+          )
+
+          @app.function(
+              image=img,
+              volumes={"/vol": volume},
+              secrets=[modal.Secret.from_local_environ(["HF_TOKEN"])],
+              timeout=2400,
+              cpu=4,
+              memory=8192,
+          )
+          def upload_all(
+              checkpoint_tag: str,
+              bf16_path: str,
+              gguf_path: str,
+              mlx_path: str,
+          ) -> dict:
+              from huggingface_hub import HfApi
+
+              os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
+              api = HfApi(token=os.environ["HF_TOKEN"])
+              results = {}
+              targets = [
+                  ("bf16", bf16_path, "wiltodelta/raiw-text-rewriter-9b"),
+                  ("gguf", gguf_path, "wiltodelta/raiw-text-rewriter-9b-GGUF"),
+                  ("mlx_4bit", mlx_path, "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"),
+              ]
+              for label, src, repo_id in targets:
+                  if not src:
+                      continue
+                  if not Path(src).exists():
+                      raise FileNotFoundError(f"{label} path not found on Modal Volume: {src}")
+                  api.create_repo(repo_id=repo_id, repo_type="model", private=False, exist_ok=True)
+                  commit = api.upload_folder(
+                      folder_path=src,
+                      repo_id=repo_id,
+                      repo_type="model",
+                      commit_message=f"Upload {label} weights ({checkpoint_tag})",
+                  )
+                  results[label] = {"repo_id": repo_id, "commit": str(commit)}
+              return results
+
+          @app.local_entrypoint()
+          def main():
+              res = upload_all.remote(
+                  os.environ["CHECKPOINT_TAG"],
+                  os.environ.get("BF16_PATH", ""),
+                  os.environ.get("GGUF_PATH", ""),
+                  os.environ.get("MLX_PATH", ""),
+              )
+              print(json.dumps(res, indent=2))
+          PY
+          uvx --from modal modal run /tmp/modal_publish_text_rewriter.py
+
       - name: Publish model card kit to Hugging Face
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
@@ -48,15 +152,36 @@ jobs:
           fi
           uv run --no-project --with huggingface-hub python - <<'PY'
           import os
+          from pathlib import Path
           from huggingface_hub import HfApi
 
           api = HfApi(token=os.environ["HF_TOKEN"])
-          repo_id = "wiltodelta/raiw-text-rewriter-9b"
-          api.create_repo(repo_id=repo_id, repo_type="model", private=False, exist_ok=True)
+          sha = os.environ["SHA"][:7]
+
+          base_repo = "wiltodelta/raiw-text-rewriter-9b"
+          api.create_repo(repo_id=base_repo, repo_type="model", private=False, exist_ok=True)
           api.upload_folder(
               folder_path="docs/text-rewriter-hf",
-              repo_id=repo_id,
+              repo_id=base_repo,
               repo_type="model",
-              commit_message=f"Text-rewriter model card sync (GitHub {os.environ['SHA'][:7]})",
+              ignore_patterns=["quantized/**"],
+              commit_message=f"Text-rewriter model card sync (GitHub {sha})",
           )
+
+          quantized_cards = [
+              ("docs/text-rewriter-hf/quantized/GGUF-README.md", "wiltodelta/raiw-text-rewriter-9b-GGUF"),
+              ("docs/text-rewriter-hf/quantized/MLX-README.md", "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"),
+          ]
+          for card_path, repo_id in quantized_cards:
+              if not Path(card_path).exists():
+                  continue
+              if not api.repo_exists(repo_id=repo_id, repo_type="model"):
+                  continue
+              api.upload_file(
+                  path_or_fileobj=card_path,
+                  path_in_repo="README.md",
+                  repo_id=repo_id,
+                  repo_type="model",
+                  commit_message=f"Quantized model card sync (GitHub {sha})",
+              )
           PY
