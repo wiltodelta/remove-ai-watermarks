@@ -10,6 +10,7 @@ license: apache-2.0
 short_description: "20 open AI detectors on FPR traps, recall, and attribution"
 models:
   - wiltodelta/raiw-source-classify
+  - wiltodelta/ai-image-detector
   - abacusai/Smaug-AI-Image-Detector
   - buildborderless/CommunityForensics-DeepfakeDet-ViT
   - TensorFold/detectra-v1

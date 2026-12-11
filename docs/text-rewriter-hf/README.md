@@ -14,19 +14,52 @@ language:
   - ja
   - ko
 tags:
+  - humanizer
+  - ai-humanizer
+  - ai-text-humanizer
   - text-rewriting
+  - rewriting
+  - paraphrase
+  - style-transfer
   - factual-style-transfer
   - ai-watermark-removal
+  - gptzero
   - dpo
   - qwen3.5
+  - gguf
+  - llama.cpp
+  - ollama
   - multilingual
   - remove-ai-watermarks
+model-index:
+  - name: wiltodelta/raiw-text-rewriter-9b
+    results:
+      - task:
+          type: text-generation
+          name: Factual AI Text Humanization (9 Languages)
+        dataset:
+          name: Broad 180-Passage 9-Language Held-Out Benchmark
+          type: raiw-text-180-9lang
+        metrics:
+          - name: Live GPTZero 5.0b Human Rate (EN + non-EN, N=69)
+            type: accuracy
+            value: 100.0
+          - name: Exact Numeric Fidelity (9 languages, N=180)
+            type: accuracy
+            value: 97.2
+          - name: Exact Numeric Fidelity (Broad EN, N=60)
+            type: accuracy
+            value: 98.3
+          - name: Markdown Structure Preservation (N=180)
+            type: accuracy
+            value: 93.3
 ---
 
-# RAIW Factual Text Rewriter 9B (`qwen35-9b-v5-dpo`)
+# RAIW Factual AI Text Humanizer & Rewriter 9B (`qwen35-9b-v5-dpo`)
 
-Open-weight (`bf16`, Apache-2.0) **Qwen3.5-9B** factual prose rewriter trained
-with 9-language SFT + EN-stratified fact-gated offline DPO for
+Open-weight (`bf16`, Apache-2.0) **Qwen3.5-9B** **AI text humanizer** and
+factual prose rewriter trained with 9-language SFT + EN-stratified fact-gated
+offline DPO for
 [`remove-ai-watermarks`](https://github.com/wiltodelta/remove-ai-watermarks).
 It rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT,
 ZH, JA, KO`) - including long-form and extra-long (750-1,600 word) Markdown
@@ -34,13 +67,50 @@ articles - into natural human cadence while preserving concrete facts, numbers,
 dates, entities, units, and structure in a single pass (1-shot, no Best-of-K
 sampling required).
 
-**Quantized builds:**
-- **GGUF (`Q4_K_M` 5.3 GiB, `Q8_0` 8.9 GiB):** [`wiltodelta/raiw-text-rewriter-9b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF)
+![RAIW Text Rewriter 9B AI text humanizer benchmark card](humanizer-card.png)
+
+**Official quantized builds (run locally on 8-16 GB laptops):**
+- **GGUF (`Q4_K_M` 5.3 GiB, `Q8_0` 8.9 GiB) for Ollama / `llama.cpp` / LM Studio:** [`wiltodelta/raiw-text-rewriter-9b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF)
 - **Apple Silicon MLX (`4-bit`):** [`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit)
 
 ## Quickstart
 
 [![Hugging Face Weights](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-wiltodelta%2Fraiw--text--rewriter--9b-yellow)](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b)
+[![GGUF](https://img.shields.io/badge/%F0%9F%A4%97%20GGUF-Ollama%20%2F%20llama.cpp-blue)](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF)
+[![MLX 4-bit](https://img.shields.io/badge/%F0%9F%A4%97%20MLX-Apple%20Silicon%204--bit-black)](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit)
+
+### 1. Local 1-command run with Ollama (GGUF, 5.3 GiB)
+
+```bash
+ollama run hf.co/wiltodelta/raiw-text-rewriter-9b-GGUF:Q4_K_M
+```
+
+Or on Apple Silicon with `mlx-lm`:
+
+```bash
+uvx --from mlx-lm mlx_lm.generate --model wiltodelta/raiw-text-rewriter-9b-mlx-4bit --prompt "Rewrite in natural human prose preserving all facts and numbers: ..."
+```
+
+### 2. Standard Hugging Face `transformers` (`bf16`)
+
+```python
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
+model_id = "wiltodelta/raiw-text-rewriter-9b"
+tok = AutoTokenizer.from_pretrained(model_id)
+model = AutoModelForCausalLM.from_pretrained(model_id, dtype=torch.bfloat16, device_map="auto")
+
+messages = [
+    {"role": "system", "content": "Rewrite the passage in natural human prose while preserving every fact, number, date, unit, entity, and Markdown heading."},
+    {"role": "user", "content": "Paste your draft here..."},
+]
+text = tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, enable_thinking=False)
+out = model.generate(**tok(text, return_tensors="pt").to(model.device), max_new_tokens=1600, do_sample=True, temperature=0.7, top_p=0.9)
+print(tok.decode(out[0][tok(text, return_tensors="pt").input_ids.shape[1]:], skip_special_tokens=True))
+```
+
+### 3. Via `remove-ai-watermarks` (adds deterministic span protection & fact verification)
 
 ```bash
 pip install "remove-ai-watermarks[text-invisible]"

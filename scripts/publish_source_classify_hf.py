@@ -34,6 +34,7 @@ from remove_ai_watermarks import source_classify as _sc  # noqa: E402
 CONFIG_FILE = _sc.CONFIG_FILE
 MODEL_FILE = _sc.MODEL_FILE
 HUB_REPO = _sc.WEIGHTS_REPO
+HUB_ALIAS_REPOS = ("wiltodelta/ai-image-detector",)
 GITHUB_REPO = _sc.GITHUB_WEIGHTS_REPO
 GITHUB_DEFAULT_RELEASE_TAG = _sc.GITHUB_WEIGHTS_TAG
 _verify_sha256 = _sc._verify_sha256
@@ -42,20 +43,30 @@ log = logging.getLogger(__name__)
 
 UPSTREAM_REPO = "wiltodelta/remove-ai-watermarks"
 GITHUB_DESCRIPTION = (
-    "Open-set 10-provider AI image source-pipeline and synthetic-image classifier "
-    "(CPU ONNX + 512-d pixel forensics, pickle-free weights). Not a SynthID detector. "
-    "By Victor Kuznetsov."
+    "AI image detector and open-set 10-provider source-pipeline classifier "
+    "(0% FPR, 61 MB CPU ONNX + 512-d pixel forensics, Apache-2.0, pickle-free). "
+    "Not a SynthID detector. By Victor Kuznetsov."
 )
 GITHUB_HOMEPAGE = f"https://huggingface.co/{HUB_REPO}"
 GITHUB_TOPICS = (
+    "ai-image-detector",
     "ai-image-detection",
+    "ai-detector",
+    "ai-generated-image-detection",
+    "synthetic-image-detection",
+    "deepfake-detection",
     "image-forensics",
     "source-attribution",
-    "synthetic-image-detection",
     "open-set-classification",
     "onnx",
     "onnxruntime",
+    "transformers",
+    "huggingface",
     "computer-vision",
+    "cpu",
+    "docker",
+    "python",
+    "c2pa",
 )
 GITHUB_GITIGNORE = "__pycache__/\n*.py[cod]\n.venv/\n*.npz\n.DS_Store\nbenchmark_cache/\n"
 RETIRED_HUB_REPOS = (
@@ -77,6 +88,7 @@ GITHUB_DOCKER_WORKFLOW_REL = ".github/workflows/docker.yml"
 GITHUB_PYPI_WORKFLOW_REL = ".github/workflows/pypi.yml"
 TRACKED_CARD_FILES = (
     "README.md",
+    "benchmark-card.png",
     "metrics.json",
     "website-content.json",
     "infer.py",
@@ -352,13 +364,14 @@ def sync_github_checkout(
 
 
 def publish(stage: Path, *, token: str, message: str, dry_run: bool = False) -> str:
-    """Upload the exact staged allowlist, delete retired weights/repos, and return the Hub revision."""
+    """Upload the exact staged allowlist to Hub repos, delete retired weights/repos, and return the primary revision."""
+    target_repos = (HUB_REPO, *HUB_ALIAS_REPOS)
     if dry_run:
         staged_files = sorted(path.name for path in stage.iterdir() if path.is_file())
         log.info(
             "dry-run: staged %s for %s (allow=%s, delete=%s)",
             staged_files,
-            HUB_REPO,
+            list(target_repos),
             list(PUBLIC_FILES),
             list(RETIRED_FILES),
         )
@@ -367,29 +380,33 @@ def publish(stage: Path, *, token: str, message: str, dry_run: bool = False) -> 
     from huggingface_hub import HfApi
 
     api = HfApi(token=token)
-    log.info("HF API request: create_repo repo_id=%s repo_type=model private=False", HUB_REPO)
-    api.create_repo(HUB_REPO, repo_type="model", exist_ok=True, private=False)
-    log.info(
-        "HF API request: upload_folder repo_id=%s allow_patterns=%s delete_patterns=%s message=%r",
-        HUB_REPO,
-        list(PUBLIC_FILES),
-        list(RETIRED_FILES),
-        message,
-    )
-    commit = api.upload_folder(
-        folder_path=str(stage),
-        repo_id=HUB_REPO,
-        repo_type="model",
-        commit_message=message,
-        allow_patterns=list(PUBLIC_FILES),
-        delete_patterns=list(RETIRED_FILES),
-    )
-    oid = getattr(commit, "oid", "") or ""
-    log.info("HF API response: upload_folder repo_id=%s oid=%s", HUB_REPO, oid or "(unchanged)")
+    primary_oid = ""
+    for repo_id in target_repos:
+        log.info("HF API request: create_repo repo_id=%s repo_type=model private=False", repo_id)
+        api.create_repo(repo_id, repo_type="model", exist_ok=True, private=False)
+        log.info(
+            "HF API request: upload_folder repo_id=%s allow_patterns=%s delete_patterns=%s message=%r",
+            repo_id,
+            list(PUBLIC_FILES),
+            list(RETIRED_FILES),
+            message,
+        )
+        commit = api.upload_folder(
+            folder_path=str(stage),
+            repo_id=repo_id,
+            repo_type="model",
+            commit_message=message,
+            allow_patterns=list(PUBLIC_FILES),
+            delete_patterns=list(RETIRED_FILES),
+        )
+        oid = getattr(commit, "oid", "") or ""
+        log.info("HF API response: upload_folder repo_id=%s oid=%s", repo_id, oid or "(unchanged)")
+        if repo_id == HUB_REPO:
+            primary_oid = oid
     for retired_repo in RETIRED_HUB_REPOS:
         log.info("HF API request: delete_repo repo_id=%s repo_type=model missing_ok=True", retired_repo)
         api.delete_repo(retired_repo, repo_type="model", missing_ok=True)
-    return oid
+    return primary_oid
 
 
 def _run_checked(
