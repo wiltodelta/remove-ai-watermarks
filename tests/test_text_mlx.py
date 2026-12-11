@@ -255,3 +255,53 @@ def test_mlx_availability_requires_the_language_model_runtime(tmp_path, monkeypa
     monkeypatch.setattr(lib.platform, "system", lambda: "Darwin")
     monkeypatch.setattr(lib.platform, "machine", lambda: "arm64")
     assert lib.is_text_invisible_available("mlx") is False
+
+
+def test_mlx_backend_defaults_automatically_to_mlx_4bit_model(monkeypatch):
+    seen_models = []
+    calls, _ = _runtime(monkeypatch, [[_response("A freshly phrased passage.")]])
+    orig_loader = lib._load_mlx_rewriter_runtime
+
+    def spy_loader(model_id, device):
+        seen_models.append(model_id)
+        return orig_loader(model_id, device)
+
+    monkeypatch.setattr(lib, "_load_mlx_rewriter_runtime", spy_loader)
+    result = lib.remove_text_invisible("An original passage.", rewriter_backend="mlx")
+    assert seen_models == [lib.DEFAULT_TEXT_REWRITER_MLX_MODEL]
+    assert result.model_id == "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"
+    assert lib.default_text_rewriter_model("transformers") == "wiltodelta/raiw-text-rewriter-9b"
+    assert lib.default_text_rewriter_model("mlx") == "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"
+    assert calls
+
+
+@pytest.mark.parametrize("command", [["text", "invisible"], ["text", "all", "--invisible"]])
+def test_cli_mlx_backend_defaults_automatically_to_mlx_4bit_model(monkeypatch, tmp_path, command):
+    from click.testing import CliRunner
+
+    from remove_ai_watermarks.cli import main
+
+    source = tmp_path / "source.txt"
+    source.write_text("Original prose.")
+    observed = []
+    result = SimpleNamespace(
+        rewritten_spans=1,
+        locked_spans=0,
+        locked_characters=0,
+        output=tmp_path / "output.txt",
+        retained_prose_spans=0,
+        removed_signals=(),
+        removed_codepoints=0,
+        remaining_markers={},
+    )
+
+    def capture(*_args, **kwargs):
+        observed.append(kwargs)
+        return result
+
+    monkeypatch.setattr(lib, "remove_text_invisible", capture)
+    monkeypatch.setattr(lib, "remove_text_all", capture)
+    res = CliRunner().invoke(main, [*command, str(source), "--rewriter-backend", "mlx"])
+    assert res.exit_code == 0, res.output
+    assert observed[0]["rewriter_backend"] == "mlx"
+    assert observed[0]["rewriter_model"] == lib.DEFAULT_TEXT_REWRITER_MLX_MODEL

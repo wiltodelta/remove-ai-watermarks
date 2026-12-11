@@ -81,7 +81,7 @@ ffmpeg is missing, or the user asked about Homebrew, pipx, or pip.
 | --- | --- |
 | Image/video/text metadata inspect and strip | no extra |
 | Text token-watermark regeneration, default Transformers backend | `text` (`diffusion` also remains compatible) |
-| Text regeneration with an explicit MLX checkpoint on Apple silicon | `text-mlx` |
+| Text regeneration with Apple silicon MLX (default `wiltodelta/raiw-text-rewriter-9b-mlx-4bit`) | `text-mlx` |
 | Image identify, `visible`, `erase` | `visible` |
 | HEIC / HEIF / AVIF pixels | add `heif` |
 | Public known-message VideoSeal/PixelSeal/ChunkySeal | `video-detect`, plus `diffusion` for VAE, ffmpeg and ffprobe |

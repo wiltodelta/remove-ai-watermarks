@@ -145,7 +145,7 @@ Default: inspect first.
 | Inspect audio | `audio identify` | use `--no-invisible` for metadata-only inspection; ffmpeg and ffprobe are required |
 | Compatible public AudioSeal, WavMark, Perth v1, or experimental SilentCipher audio patterns | `audio invisible` or `audio all --invisible` (`--scheme auto`, `audioseal`, `wavmark`, `perth`, `silentcipher`, or `all`) | install `audio-detect`, `audio-wavmark`, `audio-perth`, or `audio-silentcipher` for verification; `audio_stack` only checks the CPU processor |
 | Everything on an audio file | `audio all` (add `--invisible` for compatible waveform watermarks) | needs ffmpeg and ffprobe; add decoder extras for `--invisible` |
-| Text token watermark / full text clean | `text invisible` or `text all` | `text invisible` and `text all --invisible` need `text` for Transformers (`diffusion` remains compatible), or `text-mlx` with an explicit Apple silicon MLX checkpoint; see the Text section of `references/commands.md` |
+| Text token watermark / full text clean | `text invisible` or `text all` | `text invisible` and `text all --invisible` need `text` for Transformers (`diffusion` remains compatible), or `text-mlx` on Apple silicon (defaults to `wiltodelta/raiw-text-rewriter-9b-mlx-4bit`); see the Text section of `references/commands.md` |
 | Everything on an image | `all` | `image_all=do_not_run_writes_nothing` |
 | A directory | `batch`, `video batch`, or `audio batch` | same as the mode |
 | No signal found, user still wants a provider guess | `classify-source` | it is a guess, not provenance |

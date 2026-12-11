@@ -16,7 +16,7 @@ defaults. This page focuses on choosing the right command.
 | `metadata` and metadata-only `identify` | Default package |
 | `classify-source` | `remove-ai-watermarks[source-classify]` |
 | `text invisible` and `text all --invisible`, default backend | `remove-ai-watermarks[text]` |
-| Text regeneration with an explicit Apple silicon MLX checkpoint | `remove-ai-watermarks[text-mlx]` |
+| Text regeneration with Apple silicon MLX (default `wiltodelta/raiw-text-rewriter-9b-mlx-4bit`) | `remove-ai-watermarks[text-mlx]` |
 | Text regeneration with a locally installed model served by Ollama | `remove-ai-watermarks[text-api]` |
 | Visible signals in `identify` | `remove-ai-watermarks[visible]` (`pixels` is the minimal runtime) |
 | Open DWT-DCT signals in `identify` | `remove-ai-watermarks[detect]` |
@@ -542,7 +542,8 @@ remove-ai-watermarks text all article.md -o article_clean.md --invisible --seed 
 ```
 
 Apple silicon callers can install `remove-ai-watermarks[text-mlx]` and select
-`--rewriter-backend mlx --rewriter-model /path/to/local-mlx-checkpoint` with either
+`--rewriter-backend mlx` (defaulting to `wiltodelta/raiw-text-rewriter-9b-mlx-4bit`,
+or pass `--rewriter-model /path/to/local-mlx-checkpoint` to override) with either
 `text invisible` or `text all --invisible`. The default backend remains
 `transformers` (default model `wiltodelta/raiw-text-rewriter-9b`, `bfloat16`);
 `--rewriter-model` also accepts any Hugging Face model ID. MLX uses
