@@ -93,11 +93,16 @@ manual `workflow_dispatch`). The workflow downloads the derivative
 `multi-provider-source-v11.npz` artifact (from `wiltodelta/raiw-source-classify`
 GitHub Releases, a freeze tag in this repository, or Hugging Face Hub), verifies
 its SHA-256, uploads that file plus the tracked `README.md`, `metrics.json`,
-`website-content.json`, `infer.py`, `benchmark.py`, and `demo.ipynb` under
+`website-content.json`, `infer.py`, `benchmark.py`, `demo.ipynb`, and the
+`transformers` `trust_remote_code` wrapper files
+(`configuration_raiw_source_classify.py`,
+`image_processing_raiw_source_classify.py`,
+`modeling_raiw_source_classify.py`, `preprocessor_config.json`) under
 `docs/source-classify-hf/` and a synthesized `config.json` to Hugging Face
 (while deleting retired Hub model repositories), pushes the standalone GitHub
 repository tree (including the auto-synced `raiw_source_classify` Python
-package, `Dockerfile`, `.github/workflows/docker.yml` for GHCR, and
+package, `Dockerfile`, Replicate `cog.yaml` + `predict.py`,
+`.github/workflows/docker.yml` for GHCR, and
 `.github/workflows/pypi.yml` for PyPI Trusted Publishing) to
 `wiltodelta/raiw-source-classify` over SSH using the
 repository-scoped deploy key `RAIW_SOURCE_CLASSIFY_DEPLOY_KEY` (which in turn
