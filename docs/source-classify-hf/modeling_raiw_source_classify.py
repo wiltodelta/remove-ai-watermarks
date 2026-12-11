@@ -102,7 +102,7 @@ class RaiwSourceClassifyForImageClassification(PreTrainedModel):
                 )
 
         model = cls(config, weights_path=resolved_weights)
-        model.eval()
+        model.train(False)
         return model
 
     def classify_source(self, image: str | Path | bytes | Image.Image) -> Any:
