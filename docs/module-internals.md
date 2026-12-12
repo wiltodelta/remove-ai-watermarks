@@ -1995,13 +1995,15 @@ on Hugging Face Hub with automatic SHA-256-verified fallback to the matching
 runtime loading across eight `.npz` bundle schemas:
 
 - `multi-provider-source-v11` (`512-d` + embedded `OwensLab/commfor-model-384`
-  dual-branch split-tail `67-d` selective weight-fp16 ONNX, pinned default
-  schema used by `multi-provider-source-v11.npz`, `_SourceModelV11`):
-  extends `v10` with a 4th distillation teacher (`OpenCLIP ViT-L/14-336`),
-  a dedicated local-inpaint spatial logit (`patch_inpaint_max`, `VIT_LAYOUT_V11`,
-  `67-d`), `118-d` global detection, `42-d` `_LocalEditHeadV11` spatial anomaly
-  detection, coordinate-routed `384x384` `1:1` Pass-2 tiles, and `212-d`
-  open-set provider attribution.
+  `ViT-S/16 @ 384` dual-branch split-tail `68-d` selective weight-fp16 ONNX,
+  pinned default schema used by `multi-provider-source-v11.npz`,
+  `_SourceModelV11`): extends `v10` with 4-teacher permissive logit distillation
+  (`CommFor-MIT`, `DINOv2-Reg4-Large`, `SigLIP2-SO400M`, `ConvNeXt-Large-CLIP`),
+  `2x2 + 3x3` multi-scale spatial anomaly pooling (`VIT_LAYOUT_V11`, `68-d`),
+  `180-d` global detection, `76-d` `syn_dual_head` (`_LocalEditHeadV9`) bidirectional Pass-1/Pass-2
+  gray-zone rescue/veto, `42-d` `_LocalEditHeadV9` spatial anomaly detection,
+  coordinate-routed `384x384` `1:1` Pass-2 tiles, and `236-d` open-set provider
+  attribution.
 - `multi-provider-source-v10` (`512-d` + embedded `OwensLab/commfor-model-384`
   dual-branch split-tail `66-d` selective weight-fp16 ONNX, legacy
   schema used by `multi-provider-source-v10.npz`, `_SourceModelV10`):

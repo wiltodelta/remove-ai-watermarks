@@ -22,18 +22,19 @@ residuals + `128-d` phase-resolved modulo-8/16 sublattice and `8x8` DCT comb
 features + `144-d` Moisan periodic-plus-smooth spectral and period-comb profiles
 + `96-d` CFA/shot-noise/chromatic-aberration sensor cues + `32-d` codec and
 geometry regime features) together with an embedded selective weight-fp16
-`OwensLab/commfor-model-384` (`ViT-B/16 @ 384`) dual-branch split-tail ONNX
-visual backbone (`67-d` preserved `CommFor` `[cls, valid_patch_mean]` logits +
+`OwensLab/commfor-model-384` (`ViT-S/16 @ 384`) dual-branch split-tail ONNX
+visual backbone (`68-d` preserved `CommFor` `[cls, valid_patch_mean]` logits +
 4-layer `RINE` + 4-teacher logit distillation + `24-d` Sub-Center ArcFace +
-`24x24` `3x3` spatial patch head with `patch_inpaint_max` via `onnxruntime` CPU,
-no PyTorch required) inside a single pickle-free `.npz` bundle
-(`multi-provider-source-v11.npz`, `allow_pickle=False`). Two-tower `512-d`
-Regime-FiLM residual MLP trunks and packed `HistGradientBoosting` specialists
-drive regime-aware 10-provider acceptance and Stage-2 version attribution, a
-`212-d` 3-view open-set multimodal provider head (`10` providers vs `foreign_ai`
-and `real_non_ai`) and multimodal Stage-2 residual heads recover exact family
-and version attribution on native and transcoded outputs while keeping unseen
-generators as `unknown`, and a `118-d` global fusion head plus a `42-d`
+`24x24` `3x3` spatial patch head with `2x2 + 3x3` multi-scale anomaly pooling
+via `onnxruntime` CPU, no PyTorch required) inside a single pickle-free `.npz`
+bundle (`multi-provider-source-v11.npz`, `allow_pickle=False`). Two-tower
+`512-d` Regime-FiLM residual MLP trunks and packed `HistGradientBoosting`
+specialists drive regime-aware 10-provider acceptance and Stage-2 version
+attribution, a `236-d` 3-view open-set multimodal provider head (`10` providers
+vs `foreign_ai` and `real_non_ai`) and multimodal Stage-2 residual heads recover
+exact family and version attribution on native and transcoded outputs while
+keeping unseen generators as `unknown`, and a `180-d` global fusion head, a
+`76-d` bidirectional 2-view gray-zone head (`syn_dual_head`, `_LocalEditHeadV9`), and a `42-d`
 spatial-anomaly local-edit head (paired with coordinate-routed `1:1` unresampled
 `384x384` Pass-2 native tiles) combine the ViT visual/spatial representations,
 physics channels, regime indicators, and a `26-d` codec-invariant born-digital

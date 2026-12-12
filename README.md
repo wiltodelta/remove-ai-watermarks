@@ -32,7 +32,7 @@ regeneration for video SynthID and Seedance removal.
 > standalone model [`wiltodelta/raiw-source-classify`](https://github.com/wiltodelta/raiw-source-classify)
 > ([Hugging Face](https://huggingface.co/wiltodelta/raiw-source-classify) ·
 > [20-detector leaderboard](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard))
-> runs on CPU (`67 MB`, `Apache-2.0`, no PyTorch, Docker HTTP API included) with
+> runs on CPU (`61.4 MB`, `Apache-2.0`, no PyTorch, Docker HTTP API included) with
 > `0.0%` FPR on 200 real photos, UI screenshots, science diagrams, and scanned
 > documents.
 
