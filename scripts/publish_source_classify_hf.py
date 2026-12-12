@@ -86,6 +86,7 @@ GITHUB_WORKFLOW_TEMPLATE = REPO_ROOT / "scripts" / "templates" / "raiw-source-cl
 GITHUB_WORKFLOW_REL = ".github/workflows/sync-release.yml"
 GITHUB_DOCKER_WORKFLOW_REL = ".github/workflows/docker.yml"
 GITHUB_PYPI_WORKFLOW_REL = ".github/workflows/pypi.yml"
+GITHUB_REPLICATE_WORKFLOW_REL = ".github/workflows/replicate.yml"
 TRACKED_CARD_FILES = (
     "README.md",
     "benchmark-card.png",
@@ -106,6 +107,7 @@ STANDALONE_TEMPLATE_MAP: dict[str, Path] = {
     "predict.py": GITHUB_TEMPLATE_DIR / "predict.py",
     GITHUB_DOCKER_WORKFLOW_REL: GITHUB_TEMPLATE_DIR / "docker.yml",
     GITHUB_PYPI_WORKFLOW_REL: GITHUB_TEMPLATE_DIR / "pypi.yml",
+    GITHUB_REPLICATE_WORKFLOW_REL: GITHUB_TEMPLATE_DIR / "replicate.yml",
     "raiw_source_classify/__init__.py": GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "__init__.py",
     "raiw_source_classify/_compat.py": GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "_compat.py",
     "raiw_source_classify/cli.py": GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "cli.py",
