@@ -1,6 +1,8 @@
 name: Publish to Replicate
 
 on:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
