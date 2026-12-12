@@ -13,6 +13,7 @@ on:
     branches: [main]
     paths:
       - "docs/text-rewriter-hf/**"
+      - "docs/text-rewriter-space/**"
       - ".github/workflows/publish-text-rewriter-hf.yml"
   workflow_dispatch:
     inputs:
@@ -59,6 +60,7 @@ jobs:
           sparse-checkout: |
             /LICENSE
             /docs/text-rewriter-hf
+            /docs/text-rewriter-space
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -163,7 +165,7 @@ jobs:
           uv run --no-project --with huggingface-hub python - <<'PY'
           import os
           from pathlib import Path
-          from huggingface_hub import HfApi
+          from huggingface_hub import HfApi, SpaceHardware
 
           api = HfApi(token=os.environ["HF_TOKEN"])
           sha = os.environ["SHA"][:7]
@@ -220,4 +222,22 @@ jobs:
                       repo_type="model",
                       commit_message=f"Quantized model card visual sync (GitHub {sha})",
                   )
+
+          space_dir = Path("docs/text-rewriter-space")
+          if space_dir.is_dir():
+              space_id = "wiltodelta/ai-text-humanizer"
+              api.create_repo(
+                  repo_id=space_id,
+                  repo_type="space",
+                  space_sdk="gradio",
+                  space_hardware=SpaceHardware.ZERO_A10G,
+                  private=False,
+                  exist_ok=True,
+              )
+              api.upload_folder(
+                  folder_path=str(space_dir),
+                  repo_id=space_id,
+                  repo_type="space",
+                  commit_message=f"Sync ZeroGPU demo Space (GitHub {sha})",
+              )
           PY

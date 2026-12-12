@@ -1,0 +1,4 @@
+transformers>=5.2.0,<6
+accelerate>=1.0.0
+safetensors>=0.5.0
+huggingface-hub>=0.29.0
