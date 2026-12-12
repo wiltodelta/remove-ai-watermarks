@@ -880,3 +880,88 @@ def test_shipped_wan21_synthid_profile_matches_certified_oracle_manifest() -> No
     )
     assert shipped in matched_configs
     assert (*shipped[:2], round(wan.WAN21_SYNTHID_STRENGTH - 0.05, 2), *shipped[3:]) not in matched_configs
+
+
+@pytest.mark.parametrize("high_depth", [False, True])
+@pytest.mark.parametrize("upscale_and_restore_texture", [False, True])
+def test_torch_wan_postprocess_matches_cpu_reference(high_depth: bool, upscale_and_restore_texture: bool):
+    torch = pytest.importorskip("torch")
+    import cv2
+
+    from remove_ai_watermarks.video_seedance import _restore_texture
+    from remove_ai_watermarks.video_temporal import anchor_low_freq_color
+
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    orig_h, orig_w = 144, 256
+    peak = 65535.0 if high_depth else 255.0
+    dtype = np.uint16 if high_depth else np.uint8
+
+    yy, xx = np.mgrid[0:orig_h, 0:orig_w].astype(np.float32)
+    base = np.stack(
+        [
+            np.clip(0.15 + 0.6 * (xx / orig_w) + 0.08 * np.sin(xx / 6.0), 0.0, 1.0),
+            np.clip(0.12 + 0.55 * (yy / orig_h) + 0.09 * np.cos(yy / 8.0), 0.0, 1.0),
+            np.clip(0.25 + 0.4 * ((xx + yy) / (orig_w + orig_h)), 0.0, 1.0),
+        ],
+        axis=-1,
+    )
+    src_frames = [
+        np.clip(np.rint(np.clip(base + idx * 0.02, 0.0, 1.0) * peak), 0, peak).astype(dtype) for idx in range(3)
+    ]
+    # Simulate a slightly color-shifted diffusion output at guide or native geometry.
+    shifted = [
+        np.clip(np.rint(np.clip(base + 0.06 - idx * 0.01, 0.0, 1.0) * peak), 0, peak).astype(dtype) for idx in range(3)
+    ]
+    if upscale_and_restore_texture:
+        work_h, work_w = 72, 128
+        cropped = np.stack(
+            [cv2.resize(frame, (work_w, work_h), interpolation=cv2.INTER_AREA) for frame in shifted],
+            axis=0,
+        )
+        expected = np.stack(
+            [
+                _restore_texture(
+                    src,
+                    anchor_low_freq_color(src, cv2.resize(cand, (orig_w, orig_h), interpolation=cv2.INTER_LANCZOS4)),
+                )
+                for src, cand in zip(src_frames, cropped, strict=True)
+            ],
+            axis=0,
+        )
+    else:
+        cropped = np.stack(shifted, axis=0)
+        expected = np.stack(
+            [anchor_low_freq_color(src, cand) for src, cand in zip(src_frames, cropped, strict=True)],
+            axis=0,
+        )
+
+    got = wan._postprocess_wan_window_torch(
+        src_frames,
+        cropped,
+        upscale_and_restore_texture=upscale_and_restore_texture,
+        device=device,
+    )
+    assert got.shape == expected.shape
+    assert got.dtype == dtype
+    mae_norm = float(np.mean(np.abs(got.astype(np.float32) - expected.astype(np.float32)))) / peak
+    assert mae_norm < 0.004
+
+
+@pytest.mark.parametrize("high_depth", [False, True])
+def test_torch_wan_downscale_matches_cv2_area(high_depth: bool):
+    torch = pytest.importorskip("torch")
+    import cv2
+
+    device = "mps" if torch.backends.mps.is_available() else "cpu"
+    peak = 65535.0 if high_depth else 255.0
+    dtype = np.uint16 if high_depth else np.uint8
+    rng = np.random.default_rng(19)
+    frames = [rng.integers(0, int(peak) + 1, size=(144, 256, 3), dtype=dtype) for _ in range(3)]
+    expected = [cv2.resize(f, (128, 72), interpolation=cv2.INTER_AREA) for f in frames]
+    got = wan._downscale_wan_window_torch(frames, work_w=128, work_h=72, device=device)
+    assert len(got) == len(expected)
+    for g, e in zip(got, expected, strict=True):
+        assert g.shape == e.shape
+        assert g.dtype == dtype
+        mae_norm = float(np.mean(np.abs(g.astype(np.float32) - e.astype(np.float32)))) / peak
+        assert mae_norm < 0.003

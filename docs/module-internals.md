@@ -835,7 +835,11 @@ verifies hardware BF16 NVIDIA CUDA capability (`torch.version.hip` excluded,
 availability, uses 1080p-guided high-frequency texture restoration above
 `WAN21_NATIVE_MAX_PIXELS = 1920 * 1080` with no hard frame-area or duration cap,
 applies `anchor_low_freq_color` in CIE Lab on all native `<= 1080p` Wan 2.1 outputs
-to prevent global color/exposure drift, loads pinned Apache-2.0
+to prevent global color/exposure drift (on CUDA and MPS, `_downscale_wan_window_torch`
+and `_postprocess_wan_window_torch` run area downscaling, bicubic guide upscaling,
+CIE Lab low-frequency color anchoring, and sigma-1 texture restoration on the
+accelerator in 4-8 frame micro-batches so 4K post-processing does not stall the GPU),
+loads pinned Apache-2.0
 `Wan-AI/Wan2.1-T2V-1.3B-Diffusers@0fad780a534b6463e45facd96134c9f345acfa5b`
 (`licenses/wan/NOTICE.txt`) with a tiled/sliced `AutoencoderKLWan` (FP32 on CUDA;
 FP16 with `WAN21_MPS_VAE_TILE_SIZE = 256` / `WAN21_MPS_VAE_TILE_STRIDE = 192`

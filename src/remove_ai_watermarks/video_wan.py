@@ -14,6 +14,7 @@ import logging
 import math
 import os
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any
 
 import cv2
@@ -441,6 +442,188 @@ def _wan_guide_size(width: int, height: int) -> tuple[int, int] | None:
     return guide_w, guide_h
 
 
+@lru_cache(maxsize=16)
+def _gaussian_1d_kernels_torch(sigma_key: int, device_str: str) -> tuple[Any, Any, int]:
+    """Return cached separable 1D horizontal/vertical Gaussian kernels matching OpenCV ``ksize=(0,0)``."""
+    import torch
+
+    sigma = sigma_key / 100.0
+    radius = max(1, round(sigma * 3.0))
+    coords = torch.arange(-radius, radius + 1, device=device_str, dtype=torch.float32)
+    kernel_1d = torch.exp(-(coords * coords) / (2.0 * sigma * sigma))
+    kernel_1d = kernel_1d / kernel_1d.sum()
+    kh = kernel_1d.view(1, 1, 1, -1).expand(3, 1, 1, -1).contiguous()
+    kv = kernel_1d.view(1, 1, -1, 1).expand(3, 1, -1, 1).contiguous()
+    return kh, kv, radius
+
+
+def _gaussian_blur_torch(tensor: Any, sigma: float) -> Any:
+    """Apply separable Gaussian blur on ``(N, 3, H, W)`` float32 tensors with reflect-101 borders."""
+    import torch.nn.functional as F
+
+    sigma_key = max(1, round(sigma * 100.0))
+    kh, kv, radius = _gaussian_1d_kernels_torch(sigma_key, str(tensor.device))
+    height, width = int(tensor.shape[2]), int(tensor.shape[3])
+    mode_w = "reflect" if width > radius else "replicate"
+    mode_h = "reflect" if height > radius else "replicate"
+    blurred = F.conv2d(F.pad(tensor, (radius, radius, 0, 0), mode=mode_w), kh, groups=3)
+    return F.conv2d(F.pad(blurred, (0, 0, radius, radius), mode=mode_h), kv, groups=3)
+
+
+def _bgr_to_lab_torch(bgr: Any) -> Any:
+    """Convert ``(N, 3, H, W)`` float32 BGR in ``[0, 1]`` to CIE Lab matching OpenCV D65."""
+    import torch
+
+    clamped = bgr.clamp(0.0, 1.0)
+    lin = torch.where(clamped <= 0.04045, clamped / 12.92, torch.pow((clamped + 0.055) / 1.055, 2.4))
+    lb, lg, lr = lin[:, 0], lin[:, 1], lin[:, 2]
+    x = (0.412453 * lr + 0.357580 * lg + 0.180423 * lb) / 0.950456
+    y = 0.212671 * lr + 0.715160 * lg + 0.072169 * lb
+    z = (0.019334 * lr + 0.119193 * lg + 0.950227 * lb) / 1.088754
+    xyz = torch.stack((x, y, z), dim=1)
+    eps = 0.008856
+    f = torch.where(xyz > eps, torch.pow(xyz.clamp(min=eps), 1.0 / 3.0), 7.787 * xyz + 16.0 / 116.0)
+    lum = 116.0 * f[:, 1] - 16.0
+    a_ch = 500.0 * (f[:, 0] - f[:, 1])
+    b_ch = 200.0 * (f[:, 1] - f[:, 2])
+    return torch.stack((lum, a_ch, b_ch), dim=1)
+
+
+def _lab_to_bgr_torch(lab: Any) -> Any:
+    """Convert ``(N, 3, H, W)`` float32 CIE Lab back to BGR in ``[0, 1]`` matching OpenCV D65."""
+    import torch
+
+    lum, a_ch, b_ch = lab[:, 0], lab[:, 1], lab[:, 2]
+    fy = (lum + 16.0) / 116.0
+    fx = fy + a_ch / 500.0
+    fz = fy - b_ch / 200.0
+    f = torch.stack((fx, fy, fz), dim=1)
+    delta = 6.0 / 29.0
+    xyz = torch.where(f > delta, f * f * f, (f - 16.0 / 116.0) / 7.787)
+    x = xyz[:, 0] * 0.950456
+    y = xyz[:, 1]
+    z = xyz[:, 2] * 1.088754
+    lr = 3.240479 * x - 1.537150 * y - 0.498535 * z
+    lg = -0.969256 * x + 1.875991 * y + 0.041556 * z
+    lb = 0.055648 * x - 0.204043 * y + 1.057311 * z
+    lin = torch.stack((lb, lg, lr), dim=1).clamp(0.0, 1.0)
+    srgb = torch.where(lin <= 0.0031308, 12.92 * lin, 1.055 * torch.pow(lin.clamp(min=1e-12), 1.0 / 2.4) - 0.055)
+    return srgb.clamp(0.0, 1.0)
+
+
+def _ultra_low_freq_blur_small_torch(tensor: Any, sigma: float) -> Any:
+    """Compute the 1/4-scale ultra-low-frequency Gaussian blur matching ``video_temporal._ultra_low_freq_blur``."""
+    import torch.nn.functional as F
+
+    height, width = int(tensor.shape[2]), int(tensor.shape[3])
+    small_h, small_w = max(8, height // 4), max(8, width // 4)
+    small = F.interpolate(tensor, size=(small_h, small_w), mode="area")
+    return _gaussian_blur_torch(small, max(1.0, sigma / 4.0))
+
+
+def _numpy_bgr_batch_to_torch(frames: list[np.ndarray] | np.ndarray, *, device: str) -> Any:
+    """Upload a batch of uint8/uint16 BGR frames to ``(N, 3, H, W)`` float32 in ``[0, 1]``."""
+    import torch
+
+    stacked = np.stack(frames, axis=0) if isinstance(frames, list) else np.ascontiguousarray(frames)
+    high_depth = stacked.dtype == np.uint16
+    peak = 65535.0 if high_depth else 255.0
+    if high_depth:
+        stacked = stacked.astype(np.int32)
+    return torch.from_numpy(stacked).to(device=device, dtype=torch.float32).permute(0, 3, 1, 2) / peak
+
+
+def _torch_bgr_batch_to_numpy(tensor: Any, *, dtype: np.dtype[Any]) -> np.ndarray:
+    """Quantize ``(N, 3, H, W)`` float32 BGR in ``[0, 1]`` on device and download as uint8/uint16."""
+    import torch
+
+    if dtype == np.uint16:
+        quantized = tensor.mul(65535.0).round().clamp(0.0, 65535.0).to(torch.int32)
+        return quantized.permute(0, 2, 3, 1).cpu().numpy().astype(np.uint16)
+    quantized = tensor.mul(255.0).round().clamp(0.0, 255.0).to(torch.uint8)
+    return quantized.permute(0, 2, 3, 1).cpu().numpy()
+
+
+def _downscale_wan_window_torch(
+    bgr_window: list[np.ndarray],
+    *,
+    work_w: int,
+    work_h: int,
+    device: str,
+) -> list[np.ndarray]:
+    """Area-downscale >1080p input frames on the accelerator to avoid stalling the GPU on CPU resize."""
+    import torch
+    import torch.nn.functional as F
+
+    out_dtype = bgr_window[0].dtype
+    batch_size = 4
+    resized: list[np.ndarray] = []
+    with torch.inference_mode():
+        for start in range(0, len(bgr_window), batch_size):
+            batch_t = _numpy_bgr_batch_to_torch(bgr_window[start : start + batch_size], device=device)
+            small_t = F.interpolate(batch_t, size=(work_h, work_w), mode="area")
+            resized.extend(_torch_bgr_batch_to_numpy(small_t, dtype=out_dtype))
+            del batch_t, small_t
+    return resized
+
+
+def _postprocess_wan_window_torch(
+    bgr_window: list[np.ndarray],
+    cropped_bgr: np.ndarray,
+    *,
+    upscale_and_restore_texture: bool,
+    device: str,
+) -> np.ndarray:
+    """Run guide upscale, CIE Lab low-frequency color anchoring, and texture restore on CUDA/MPS."""
+    import torch
+    import torch.nn.functional as F
+
+    win_t = len(bgr_window)
+    orig_h, orig_w = bgr_window[0].shape[:2]
+    eff_sigma = max(32.0, max(orig_h, orig_w) / 32.0)
+    batch_size = 4 if (orig_h * orig_w) > WAN21_NATIVE_MAX_PIXELS else 8
+    out_bgr = np.empty((win_t, orig_h, orig_w, 3), dtype=cropped_bgr.dtype)
+
+    with torch.inference_mode():
+        for start in range(0, win_t, batch_size):
+            end = min(win_t, start + batch_size)
+            src_t = _numpy_bgr_batch_to_torch(bgr_window[start:end], device=device)
+            cand_t = _numpy_bgr_batch_to_torch(cropped_bgr[start:end], device=device)
+            if upscale_and_restore_texture:
+                cand_t = F.interpolate(
+                    cand_t,
+                    size=(orig_h, orig_w),
+                    mode="bicubic",
+                    align_corners=False,
+                    antialias=True,
+                ).clamp(0.0, 1.0)
+
+            delta_lab_small = _bgr_to_lab_torch(_ultra_low_freq_blur_small_torch(src_t, eff_sigma)) - _bgr_to_lab_torch(
+                _ultra_low_freq_blur_small_torch(cand_t, eff_sigma)
+            )
+            if float(delta_lab_small.abs().max().item()) >= 1e-4:
+                delta_lab = F.interpolate(delta_lab_small, size=(orig_h, orig_w), mode="bilinear", align_corners=False)
+                cand_lab = _bgr_to_lab_torch(cand_t)
+                cand_lab.add_(delta_lab)
+                cand_lab[:, 0].clamp_(0.0, 100.0)
+                cand_lab[:, 1:].clamp_(-127.0, 127.0)
+                anchored_t = _lab_to_bgr_torch(cand_lab)
+                del delta_lab, cand_lab
+            else:
+                anchored_t = cand_t
+
+            if upscale_and_restore_texture:
+                final_t = (src_t + _gaussian_blur_torch(anchored_t - src_t, 1.0)).clamp(0.0, 1.0)
+            else:
+                final_t = anchored_t
+
+            out_bgr[start:end] = _torch_bgr_batch_to_numpy(final_t, dtype=cropped_bgr.dtype)
+            del src_t, cand_t, delta_lab_small, anchored_t, final_t
+
+    empty_accelerator_cache(device, collect_gc=False)
+    return out_bgr
+
+
 def _run_wan_window(
     bgr_window: list[np.ndarray],
     runtime: VideoWanRuntime,
@@ -456,11 +639,15 @@ def _run_wan_window(
 
     guide_size = _wan_guide_size(orig_w, orig_h)
     work_w, work_h = guide_size if guide_size is not None else (orig_w, orig_h)
-    work_window = (
-        [cv2.resize(f, (work_w, work_h), interpolation=cv2.INTER_AREA) for f in bgr_window]
-        if guide_size is not None
-        else bgr_window
-    )
+    use_accel_post = runtime.resolved_device in {"cuda", "mps"}
+    if guide_size is None:
+        work_window = bgr_window
+    elif use_accel_post:
+        work_window = _downscale_wan_window_torch(
+            bgr_window, work_w=work_w, work_h=work_h, device=runtime.resolved_device
+        )
+    else:
+        work_window = [cv2.resize(f, (work_w, work_h), interpolation=cv2.INTER_AREA) for f in bgr_window]
 
     win_t = len(work_window)
     pad_h = (WAN21_SPATIAL_MULTIPLE - (work_h % WAN21_SPATIAL_MULTIPLE)) % WAN21_SPATIAL_MULTIPLE
@@ -520,12 +707,20 @@ def _run_wan_window(
     empty_accelerator_cache(runtime.resolved_device, collect_gc=False)
 
     cropped_bgr = raw_rgb[:, top : top + work_h, left : left + work_w, ::-1]
-    out_bgr = np.empty((win_t, orig_h, orig_w, 3), dtype=cropped_bgr.dtype)
-    if guide_size is not None:
+    if use_accel_post:
+        out_bgr = _postprocess_wan_window_torch(
+            bgr_window,
+            cropped_bgr,
+            upscale_and_restore_texture=guide_size is not None,
+            device=runtime.resolved_device,
+        )
+    elif guide_size is not None:
+        out_bgr = np.empty((win_t, orig_h, orig_w, 3), dtype=cropped_bgr.dtype)
         for i, (src_frame, guide_frame) in enumerate(zip(bgr_window, cropped_bgr, strict=True)):
             up_guide = cv2.resize(np.ascontiguousarray(guide_frame), (orig_w, orig_h), interpolation=cv2.INTER_LANCZOS4)
             out_bgr[i] = _restore_texture(src_frame, anchor_low_freq_color(src_frame, up_guide))
     else:
+        out_bgr = np.empty((win_t, orig_h, orig_w, 3), dtype=cropped_bgr.dtype)
         for i, (src_frame, gen_frame) in enumerate(zip(bgr_window, cropped_bgr, strict=True)):
             out_bgr[i] = anchor_low_freq_color(src_frame, gen_frame)
     if out_bgr.shape != (win_t, orig_h, orig_w, 3):
