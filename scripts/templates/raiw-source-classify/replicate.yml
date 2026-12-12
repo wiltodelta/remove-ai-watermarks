@@ -1,0 +1,37 @@
+name: Publish to Replicate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: replicate-push
+  cancel-in-progress: false
+
+jobs:
+  cog-push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Cog
+        run: |
+          set -euo pipefail
+          sudo curl -fsSL "https://github.com/replicate/cog/releases/latest/download/cog_Linux_x86_64" -o /usr/local/bin/cog
+          sudo chmod +x /usr/local/bin/cog
+          cog --version
+
+      - name: Log in to Replicate and push model
+        env:
+          COG_AUTH_TOKEN: ${{ secrets.COG_AUTH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${COG_AUTH_TOKEN:-}" ]; then
+            echo "COG_AUTH_TOKEN secret is not set" >&2
+            exit 1
+          fi
+          printf '%s' "$COG_AUTH_TOKEN" | cog login --token-stdin
+          cog push r8.im/wiltodelta/ai-image-detector

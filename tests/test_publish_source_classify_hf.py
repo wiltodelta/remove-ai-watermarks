@@ -504,6 +504,12 @@ def test_staged_github_repo_runs_standalone_without_remove_ai_watermarks(tmp_pat
     assert pypi_wf["permissions"]["id-token"] == "write"
     assert any("uv publish" in str(step.get("run", "")) for step in pypi_wf["jobs"]["publish"]["steps"])
 
+    replicate_wf = yaml.safe_load((gh_stage / ".github/workflows/replicate.yml").read_text(encoding="utf-8"))
+    assert any(
+        "cog push r8.im/wiltodelta/ai-image-detector" in str(step.get("run", ""))
+        for step in replicate_wf["jobs"]["cog-push"]["steps"]
+    )
+
     # Every staged Python file inside raiw_source_classify must be free of remove_ai_watermarks imports.
     for py_file in (gh_stage / "raiw_source_classify").rglob("*.py"):
         text = py_file.read_text(encoding="utf-8")
