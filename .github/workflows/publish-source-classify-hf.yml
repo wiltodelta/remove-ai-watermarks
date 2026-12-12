@@ -172,19 +172,20 @@ jobs:
           from huggingface_hub import HfApi
 
           api = HfApi(token=os.environ["HF_TOKEN"])
-          api.create_repo(
-              repo_id="wiltodelta/raiw-source-classify",
-              repo_type="space",
-              space_sdk="gradio",
-              exist_ok=True,
-              private=False,
-          )
-          api.upload_folder(
-              folder_path="docs/source-classify-space",
-              repo_id="wiltodelta/raiw-source-classify",
-              repo_type="space",
-              commit_message=f"Sync CPU demo Space (GitHub {os.environ['SHA'][:7]})",
-          )
+          for space_id in ("wiltodelta/raiw-source-classify", "wiltodelta/ai-image-detector"):
+              api.create_repo(
+                  repo_id=space_id,
+                  repo_type="space",
+                  space_sdk="gradio",
+                  exist_ok=True,
+                  private=False,
+              )
+              api.upload_folder(
+                  folder_path="docs/source-classify-space",
+                  repo_id=space_id,
+                  repo_type="space",
+                  commit_message=f"Sync CPU demo Space (GitHub {os.environ['SHA'][:7]})",
+              )
           PYTHON
 
       - name: Verify live GitHub repository and release asset
