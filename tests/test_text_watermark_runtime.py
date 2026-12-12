@@ -270,3 +270,65 @@ def test_fact_guard_handles_deontic_and_curly_apostrophe_negation(source, candid
 )
 def test_script_guard_rejects_new_cross_script_fragments(source, candidate):
     assert not text_module._preserves_dominant_script(source, candidate)
+
+
+def test_split_protected_text_spans_locks_hashtag_lines_only():
+    source = "Tracked #1 priority across 141 days.\n\n#ai #devtools #buildinpublic"
+    spans = text_module.split_protected_text_spans(source)
+    assert "".join(span.text for span in spans) == source
+    locked = [span for span in spans if span.text == "#ai #devtools #buildinpublic"]
+    assert len(locked) == 1
+    assert locked[0].locked is True
+    assert locked[0].kind == "markdown_structure"
+    prose = [span for span in spans if "Tracked #1 priority" in span.text]
+    assert len(prose) == 1
+    assert prose[0].locked is False
+
+
+@pytest.mark.parametrize(
+    ("model_id", "expected_temp", "expected_top_p"),
+    [
+        ("wiltodelta/raiw-text-rewriter-9b-mlx-4bit", 0.85, 0.92),
+        ("Qwen/Qwen3-8B", 0.7, 0.9),
+    ],
+)
+def test_raiw_rewriter_uses_v7_sampling_temperature(monkeypatch, model_id, expected_temp, expected_top_p):
+    captured: dict[str, float] = {}
+
+    class _FakeTokenizer:
+        chat_template = "chat"
+
+        def apply_chat_template(self, messages, **_kwargs):
+            return messages[-1]["content"]
+
+        def encode(self, text):
+            return text.split()
+
+    class _FakeMx:
+        class random:
+            @staticmethod
+            def seed(_n):
+                return None
+
+    class _Resp:
+        def __init__(self, text):
+            self.text = text
+            self.finish_reason = "stop"
+
+    def _make_sampler(*, temp, top_p):
+        captured["temp"] = temp
+        captured["top_p"] = top_p
+        return (temp, top_p)
+
+    def _stream_generate(*_args, **_kwargs):
+        yield _Resp("The archive loans books and hosts reading groups.")
+
+    monkeypatch.setattr(
+        text_module,
+        "_load_mlx_rewriter_runtime",
+        lambda *_a, **_k: (_FakeTokenizer(), object(), _FakeMx(), _stream_generate, _make_sampler),
+    )
+    monkeypatch.setattr(text_module, "_classify_text_language", lambda _text: ("en", 0.99))
+    rewrite = text_module._build_mlx_lm_rewriter(model_id, "sys", device="cpu", seed=0, validator=None)
+    rewrite("The archive lends books and holds reading groups.")
+    assert captured == {"temp": expected_temp, "top_p": expected_top_p}

@@ -768,3 +768,14 @@ Surrogate mean calibrated stack `P(AI)` (`N = 115`): **`0.3755`** (`9B-v6`), **`
 
 - **`qwen35-9b-v6-dpo`:** `bf16` (`/vol/models/qwen35-9b-v6-dpo`), `GGUF` (`Q4_K_M` **5.3 GiB**, `Q8_0` **8.9 GiB** at `/vol/quantized/qwen35-9b-v6-gguf`), `MLX 4-bit` (`/vol/quantized/qwen35-9b-v6-mlx-4bit`).
 - **`qwen35-4b-v6-dpo`:** `bf16` (`/vol/models/qwen35-4b-v6-dpo`), `GGUF` (`Q4_K_M` **2.6 GiB**, `Q8_0` **4.2 GiB** at `/vol/quantized/qwen35-4b-v6-gguf`), `MLX 4-bit` (**2.22 GiB** at `/vol/quantized/qwen35-4b-v6-mlx-4bit`).
+
+### 7.7 Generation 7 (`qwen35-9b-v7-dpo`): Anti-Copy Casual & First-Person Warm-Start
+
+Prior generations (`v1`–`v6`) trained exclusively on formal AI teacher rewrites, which caused `v6` to trigger a copy-verbatim shortcut (`trigram_jaccard = 0.51–0.68`) on casual first-person social posts (contractions, emoji, URLs, trailing hashtag lines).
+
+We warm-started **`qwen35-9b-v7-dpo`** from `/vol/models/qwen35-9b-v6-dpo` on `sft_data_prod_v7` (`4,996` train / `385` valid / `392` test: `2,773` strict anti-copy casual/first-person pairs with `trigram_jaccard < 0.45` mixed with `2,500` stratified 9-language `v6` replay pairs), followed by `500`-prompt EN DPO with `trigram_jaccard < 0.45` hard gating:
+
+- **Held-out 15-domain casual + formal eval (`eval_dpo.json`, `N = 49`):** DPO raised `gate_pass_rate` from `69.4%` (SFT) to **`75.5%`** (`num_exact = 89.8%`, `100%` on `en_arxiv`, `en_wikipedia`, `en_wikinews`, `casual_en_hn`, `casual_en_se_writing`, `casual_en_wikinews`).
+- **Live GPTZero Model 5.0b (`2026-11-04-base`) on casual first-person social post (1-pass, `temp=0.85`, `top_p=0.92`):** dropped from `100.0% AI / 0.0% Human` to **`98.91% Human / 1.09% AI`** (`high` confidence, `trigram_jaccard = 0.302`) with 100% of numbers, dates, product names, emoji, URL, and hashtags preserved.
+- **Library alignment (`v0.93.1`):** `split_protected_text_spans` now locks hashtag-only lines as `markdown_structure`, and native `raiw-text-rewriter-*` local rewriters default to `temperature=0.85, top_p=0.92`.
+- **Artifacts on Modal Volume (`raiw-style-rewriter`):** `bf16` (`/vol/models/qwen35-9b-v7-dpo`), `GGUF` (`/vol/quantized/qwen35-9b-v7-gguf`), `MLX 4-bit` (`/vol/quantized/qwen35-9b-v7-mlx-4bit`).

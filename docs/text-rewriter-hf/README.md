@@ -52,7 +52,7 @@ model-index:
             value: 95.5
 ---
 
-# RAIW Factual AI Text Humanizer 9B (`qwen35-9b-v6-dpo`)
+# RAIW Factual AI Text Humanizer 9B (`qwen35-9b-v7-dpo`)
 
 Open-weight (`bf16`, Apache-2.0) **Qwen3.5-9B** factual prose rewriter trained
 with cleaned 9-language SFT (35 domains, including business, finance, legal,
@@ -119,7 +119,7 @@ uv run https://huggingface.co/wiltodelta/raiw-text-rewriter-9b/resolve/main/infe
   factual/script checks + `gpt-4.1-mini` judge with zero English detector
   dilution).
 - **Inference settings:** ChatML template with `enable_thinking=False`,
-  `temperature=0.7`, `top_p=0.9`, `bfloat16` on CUDA/MPS.
+  `temperature=0.85`, `top_p=0.92`, `bfloat16` on CUDA/MPS.
 
 ## Evaluation
 

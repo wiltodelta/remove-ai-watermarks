@@ -23,9 +23,9 @@ on:
         required: false
         default: false
       checkpoint_tag:
-        description: "Checkpoint label for commit messages (e.g. qwen35-9b-v6-dpo)"
+        description: "Checkpoint label for commit messages (e.g. qwen35-9b-v7-dpo)"
         required: false
-        default: "qwen35-9b-v6-dpo"
+        default: "qwen35-9b-v7-dpo"
       repo_prefix:
         description: "Base Hugging Face repo prefix (e.g. wiltodelta/raiw-text-rewriter-9b or -4b)"
         required: false
@@ -33,15 +33,15 @@ on:
       bf16_path:
         description: "Modal Volume path to merged bf16 model directory"
         required: false
-        default: "/vol/models/qwen35-9b-v6-dpo"
+        default: "/vol/models/qwen35-9b-v7-dpo"
       gguf_path:
         description: "Modal Volume path to GGUF directory (leave empty to skip)"
         required: false
-        default: "/vol/quantized/qwen35-9b-v6-gguf"
+        default: "/vol/quantized/qwen35-9b-v7-gguf"
       mlx_path:
         description: "Modal Volume path to MLX 4-bit directory (leave empty to skip)"
         required: false
-        default: "/vol/quantized/qwen35-9b-v6-mlx-4bit"
+        default: "/vol/quantized/qwen35-9b-v7-mlx-4bit"
 
 concurrency:
   group: publish-text-rewriter-hf

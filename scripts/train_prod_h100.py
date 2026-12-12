@@ -150,7 +150,7 @@ def hard_fact_gate(source_text: str, candidate_text: str) -> bool:
     src_hdrs = len(re.findall(r"^#{2,4}\s+", source_text, flags=re.M))
     if src_hdrs > 0 and len(re.findall(r"^#{2,4}\s+", candidate_text, flags=re.M)) == 0:
         return False
-    return trigram_jaccard(source_text, candidate_text) < 0.55
+    return trigram_jaccard(source_text, candidate_text) < 0.45
 
 
 def cmd_sft(args: argparse.Namespace) -> int:

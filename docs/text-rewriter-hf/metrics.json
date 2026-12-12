@@ -1,7 +1,8 @@
 {
   "model_id": "wiltodelta/raiw-text-rewriter-9b",
-  "checkpoint_tag": "qwen35-9b-v6-dpo",
+  "checkpoint_tag": "qwen35-9b-v7-dpo",
   "base_model": "Qwen/Qwen3.5-9B",
+  "warm_start_from": "qwen35-9b-v6-dpo",
   "license": "apache-2.0",
   "dtype": "bfloat16",
   "languages": ["en", "ru", "de", "fr", "es", "pt", "zh", "ja", "ko"],

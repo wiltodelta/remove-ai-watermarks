@@ -4364,7 +4364,7 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   every resulting span back to its original string offsets, preserving locked code.
 - **Span-protected prose regeneration (`remove_text_invisible`)**:
   `split_protected_text_spans` locks fenced code blocks, inline code, display and
-  inline LaTeX math, URLs, file paths, HTML blocks/tags, and Markdown structure,
+  inline LaTeX math, URLs, file paths, HTML blocks/tags, hashtag-only lines, and Markdown structure,
   substituting `[[RAIW_SPAN_k]]` placeholders during paragraph rewriting.
   A leading UTF-8 BOM is kept outside the prose and first-line Markdown syntax.
   Single-dollar math requires non-whitespace at both inner edges and a closing

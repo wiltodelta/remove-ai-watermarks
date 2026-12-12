@@ -2300,7 +2300,8 @@ _BLOCK_SPAN_RE = re.compile(
     r"|(?P<html_block><(?P<block_tag>script|style|pre|code|head|svg|math)\b[^>]*>[\s\S]*?"
     r"</(?P=block_tag)\s*>)"
     r"|(?P<markdown_structure>^(?:[ \t]*#{1,6}[ \t]+[^\n]+|[ \t]*\|[^\n]+\|[ \t]*(?=\n|$)"
-    r"|[ \t]*\[[^\]]+\]:[ \t]+\S+[^\n]*))",
+    r"|[ \t]*\[[^\]]+\]:[ \t]+\S+[^\n]*"
+    r"|[ \t]*#[^\s#]+(?:[ \t]+#[^\s#]+)*[ \t]*(?=\n|$)))",
     re.IGNORECASE | re.MULTILINE,
 )
 
@@ -8290,6 +8291,11 @@ def _render_local_rewrite_prompt(tokenizer: Any, system_prompt: str, masked_pass
     return str(prompt), True
 
 
+def _local_rewrite_sampling(native_factual: bool) -> tuple[float, float]:
+    """Return ``(temperature, top_p)`` tuned for native RAIW vs generic rewriters."""
+    return (0.85, 0.92) if native_factual else (0.7, 0.9)
+
+
 def _build_mlx_lm_rewriter(
     model_id: str,
     system_prompt: str,
@@ -8301,6 +8307,7 @@ def _build_mlx_lm_rewriter(
     tokenizer, model, mx, stream_generate, make_sampler = _load_mlx_rewriter_runtime(model_id, device)
     generation_options = {"stream": mx.new_stream(mx.gpu)} if device == "mps" else {}
     native_factual = _is_raiw_rewriter_model(model_id)
+    temperature, top_p = _local_rewrite_sampling(native_factual)
 
     def rewrite(passage: str) -> str:
         masked, facts = (passage, {}) if native_factual else _mask_local_rewrite_facts(passage)
@@ -8315,7 +8322,7 @@ def _build_mlx_lm_rewriter(
                 tokenizer,
                 prompt=prompt,
                 max_tokens=max_new,
-                sampler=make_sampler(temp=0.7, top_p=0.9),
+                sampler=make_sampler(temp=temperature, top_p=top_p),
                 **generation_options,
             ):
                 pieces.append(response.text)
@@ -8351,6 +8358,8 @@ def _build_local_lm_rewriter(
     tokenizer, model, resolved_device = _load_local_rewriter_runtime(resolved_model_id, device)
     import torch
 
+    temperature, top_p = _local_rewrite_sampling(native_factual)
+
     def _rewrite(passage: str) -> str:
         masked_passage, factual_spans = (passage, {}) if native_factual else _mask_local_rewrite_facts(passage)
         prompt, uses_chat_template = _render_local_rewrite_prompt(tokenizer, system_prompt, masked_passage)
@@ -8365,8 +8374,8 @@ def _build_local_lm_rewriter(
                     **inputs,
                     max_new_tokens=max_new,
                     do_sample=True,
-                    temperature=0.7,
-                    top_p=0.9,
+                    temperature=temperature,
+                    top_p=top_p,
                     pad_token_id=tokenizer.eos_token_id,
                 )
             new_tokens = generated[0][input_len:]

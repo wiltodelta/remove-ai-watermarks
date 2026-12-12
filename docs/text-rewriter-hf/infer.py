@@ -25,7 +25,7 @@ SYSTEM_PROMPT = (
 )
 
 
-def rewrite_text(text: str, *, model_id: str = MODEL_ID, temperature: float = 0.7, max_new_tokens: int = 1600) -> str:
+def rewrite_text(text: str, *, model_id: str = MODEL_ID, temperature: float = 0.85, max_new_tokens: int = 1600) -> str:
     """Rewrite a single passage in 1-shot bfloat16."""
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
@@ -64,7 +64,7 @@ def main() -> int:
     parser.add_argument("input", nargs="?", help="Path to UTF-8 text/Markdown file (defaults to stdin).")
     parser.add_argument("-o", "--output", help="Optional output file path (defaults to stdout).")
     parser.add_argument("--model-id", default=MODEL_ID)
-    parser.add_argument("--temperature", type=float, default=0.7)
+    parser.add_argument("--temperature", type=float, default=0.85)
     parser.add_argument("--max-new-tokens", type=int, default=1600)
     args = parser.parse_args()
 
