@@ -305,3 +305,36 @@ def test_cli_mlx_backend_defaults_automatically_to_mlx_4bit_model(monkeypatch, t
     assert res.exit_code == 0, res.output
     assert observed[0]["rewriter_backend"] == "mlx"
     assert observed[0]["rewriter_model"] == lib.DEFAULT_TEXT_REWRITER_MLX_MODEL
+
+
+def test_auto_backend_selects_mlx_when_available(monkeypatch):
+    seen_models = []
+    _runtime(monkeypatch, [[_response("A freshly phrased passage.")]])
+    orig_loader = lib._load_mlx_rewriter_runtime
+
+    def spy_loader(model_id, device):
+        seen_models.append(model_id)
+        return orig_loader(model_id, device)
+
+    monkeypatch.setattr(lib, "_load_mlx_rewriter_runtime", spy_loader)
+    monkeypatch.setattr(lib, "is_text_invisible_available", lambda backend="transformers": backend == "mlx")
+    result = lib.remove_text_invisible("An original passage.", rewriter_backend="auto")
+    assert seen_models == [lib.DEFAULT_TEXT_REWRITER_MLX_MODEL]
+    assert result.model_id == lib.DEFAULT_TEXT_REWRITER_MLX_MODEL
+
+
+def test_long_single_paragraph_is_chunked_automatically():
+    sentence = "The quarterly report recorded 42 deployments across 7 regions without downtime. "
+    big_block = (sentence * 80).strip() + " Check `deploy()` now."
+    assert len(big_block) > lib._LOCAL_REWRITE_MAX_CHUNK_CHARS
+    seen_chunks = []
+
+    def fake_rewriter(chunk: str) -> str:
+        seen_chunks.append(chunk)
+        return chunk.replace("recorded", "logged")
+
+    result = lib.remove_text_invisible(big_block, rewriter=fake_rewriter)
+    assert len(seen_chunks) >= 2
+    assert all(len(c) <= lib._LOCAL_REWRITE_MAX_CHUNK_CHARS for c in seen_chunks)
+    assert "`deploy()`" in result.cleaned_text
+    assert "logged" in result.cleaned_text

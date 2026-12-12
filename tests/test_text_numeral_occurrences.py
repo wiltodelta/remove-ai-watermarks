@@ -177,5 +177,7 @@ def test_native_retry_skips_a_duplicate_number_even_when_all_markers_survive(mon
     model = SimpleNamespace(generate=lambda **_: [[1, 2, 3, 4, 0]])
     monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(manual_seed=seeds.append, no_grad=nullcontext))
     monkeypatch.setattr(lib, "_load_local_rewriter_runtime", lambda *_: (Tokenizer(), model, "cpu"))
-    assert lib._build_local_lm_rewriter()("Visitors reached two clinics.") == "Visitors arrived at two clinics."
+    assert lib._build_local_lm_rewriter("custom/model")("Visitors reached two clinics.") == (
+        "Visitors arrived at two clinics."
+    )
     assert seeds == [0, 1]

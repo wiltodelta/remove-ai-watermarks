@@ -36,42 +36,38 @@ model-index:
     results:
       - task:
           type: text-generation
-          name: Factual AI Text Humanization (9 Languages)
+          name: Factual AI Text Humanization (9 Languages, 35 Domains)
         dataset:
-          name: Broad 180-Passage 9-Language Held-Out Benchmark
-          type: raiw-text-180-9lang
+          name: Held-Out 35-Domain 9-Language Benchmark (v6)
+          type: raiw-text-115-9lang-v6
         metrics:
-          - name: Live GPTZero 5.0b Human Rate (EN + non-EN, N=69)
+          - name: Strict LLM Fact Judge Pass Rate (9 languages, N=115)
             type: accuracy
-            value: 100.0
-          - name: Exact Numeric Fidelity (9 languages, N=180)
-            type: accuracy
-            value: 97.2
-          - name: Exact Numeric Fidelity (Broad EN, N=60)
+            value: 93.9
+          - name: Exact Numeric Fidelity (9 languages, N=115)
             type: accuracy
             value: 98.3
+          - name: Live GPTZero 5.0b Human Rate (12 EN domains, N=22)
+            type: accuracy
+            value: 95.5
 ---
 
-# RAIW Factual AI Text Humanizer 9B - MLX 4-bit (`qwen35-9b-v5-dpo`)
+# RAIW Factual AI Text Humanizer 9B - MLX 4-bit (`qwen35-9b-v6-dpo`)
 
-Apple Silicon 4-bit (`q_bits=4, q_group_size=64`) MLX quantization of [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) (`Qwen/Qwen3.5-9B`, Apache-2.0) built with `mlx-lm`.
+Apple Silicon 4-bit (`q_bits=4, q_group_size=64`, **4.69 GiB**) MLX quantization of [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) (`Qwen/Qwen3.5-9B`, Apache-2.0) built with `mlx-lm`. Automatically selected by `remove-ai-watermarks text invisible --rewriter-backend mlx`.
 
-Rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT, ZH, JA, KO`) into natural human cadence in **1 shot** while preserving **97.2%** of exact numbers (`98.3%` broad EN) and scoring **69/69 (100%) Human** on live GPTZero Model 5.0b.
+Rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT, ZH, JA, KO`) and **35 domains** into natural human cadence in **1 shot** while preserving **98.3%** of exact numbers and **93.9%** strict factual fidelity.
 
 ![RAIW Text Rewriter 9B AI text humanizer benchmark card](humanizer-card.png)
 
 ## Quickstart (Apple Silicon)
 
 ```bash
-pip install mlx-lm
-python -m mlx_lm.generate \
-  --model wiltodelta/raiw-text-rewriter-9b-mlx-4bit \
-  --temp 0.7 \
-  --top-p 0.9 \
-  --max-tokens 1600 \
-  --prompt "Rewrite the passage below into natural, varied human prose while preserving every single fact, number, date, name, and technical claim."
+pip install "remove-ai-watermarks[text-mlx]"
+remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-backend mlx
 ```
 
 - **GGUF for Ollama / `llama.cpp`:** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer) / [`wiltodelta/raiw-text-rewriter-9b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF)
 - **Full `bf16` weights & 9-language benchmarks:** [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b)
+- **Compact 4B MLX 4-bit (2.22 GiB):** [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)
 - **GitHub (CLI & examples):** [`wiltodelta/ai-text-humanizer`](https://github.com/wiltodelta/ai-text-humanizer)

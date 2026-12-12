@@ -732,3 +732,39 @@ Note: GPTZero's `2026-11-25-multilingual` detector is noticeably less sensitive 
 - **Merged `bf16`:** `/vol/models/qwen35-9b-v5-dpo` (~18 GB)
 - **GGUF `Q4_K_M`:** `/vol/quantized/qwen35-9b-v5-gguf/raiw-text-rewriter-9b-v5-Q4_K_M.gguf` (**5.3 GiB**)
 - **GGUF `Q8_0`:** `/vol/quantized/qwen35-9b-v5-gguf/raiw-text-rewriter-9b-v5-Q8_0.gguf` (**8.9 GiB**)
+- **MLX `4-bit`:** `/vol/quantized/qwen35-9b-v5-mlx-4bit` (**4.69 GiB**)
+
+### 7.6 Generation 6 (`qwen35-9b-v6-dpo` & `qwen35-4b-v6-dpo`): Cleaned Corpus + Business/Web Domains + Multilingual Fact-Only DPO
+
+Auditing the `32/180` LLM-judge failures from `v5` revealed three systematic corpus defects: broken MediaWiki template holes (`1,934` rows), mid-sentence truncations (`1,651` rows), and `zh` Simplified/Traditional script drift (`19` rows). We filtered all `3,404` noisy rows from `v5` (`13,549` clean base pairs kept) and harvested `3,950` new pre-2022 everyday, business, finance, legal, policy, writing, academia, and software-engineering passages (StackExchange `workplace`, `money`, `law`, `softwareengineering`, `writing`, `academia`, `ru/es/pt/ja`, plus US Federal Register), yielding **`sft_data_prod_v6`** (`train = 13,665`, `valid = 736`, `test = 734`, `15,135` total across 35 domains and 9 languages).
+
+We trained both **`qwen35-9b-v6-dpo`** (`Qwen/Qwen3.5-9B`, `trigram_jaccard < 0.55` anti-copy gate, `1,500` EN DPO + `500` non-EN fact-only DPO) and a compact **`qwen35-4b-v6-dpo`** (`Qwen/Qwen3.5-4B`, `1,800` EN DPO + `600` non-EN fact-only DPO) on Modal 1× H100 (`max_seq_length = 4096`).
+
+#### Held-Out 35-Domain 9-Language Strict Audit (`N = 115`, 1-Shot, Zero Best-of-K)
+
+| Language | `N` | **`qwen35-9b-v6-dpo` LLM Judge** | `qwen35-4b-v6-dpo` LLM Judge | `v5 9B` LLM Judge | **`qwen35-9b-v6-dpo` Exact Numbers** |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `en` (14 domains) | 52 | **50/52 (96.2%)** | 47/52 (90.4%) | 90.0% | **51/52 (98.1%)** |
+| `ru` | 10 | **10/10 (100.0%)** | **10/10 (100.0%)** | 73.3% | **10/10 (100.0%)** |
+| `ja` | 8 | **8/8 (100.0%)** | 4/8 (50.0%) | 66.7% | **8/8 (100.0%)** |
+| `ko` | 4 | **4/4 (100.0%)** | **4/4 (100.0%)** | 86.7% | **4/4 (100.0%)** |
+| `es` | 12 | 11/12 (91.7%) | **12/12 (100.0%)** | 93.3% | **12/12 (100.0%)** |
+| `pt` | 11 | 10/11 (90.9%) | **11/11 (100.0%)** | 93.3% | **11/11 (100.0%)** |
+| `de` | 7 | 6/7 (85.7%) | **7/7 (100.0%)** | 93.3% | 6/7 (85.7%) |
+| `fr` | 7 | **6/7 (85.7%)** | **6/7 (85.7%)** | 60.0% | **7/7 (100.0%)** |
+| `zh` | 4 | **3/4 (75.0%)** | **3/4 (75.0%)** | 60.0% | **4/4 (100.0%)** |
+| **ALL 9 LANGUAGES** | **115** | **108/115 (93.9%)** | **104/115 (90.4%)** | **82.2%** | **113/115 (98.3%)** |
+
+Surrogate mean calibrated stack `P(AI)` (`N = 115`): **`0.3755`** (`9B-v6`), **`0.3809`** (`4B-v6`), both lower than `v2 9B` (`0.408`).
+
+#### Live GPTZero Model 5.0b Evaluation (`N = 34` Scored Across 12 EN Domains, Incl. Business/Law/Finance/Policy/SWE/Writing/Academia, 1-Shot)
+
+| Model (`1-Shot`, 12 EN Domains) | Human Rate | Mixed / AI | Mean AI (`cgp`) | Median AI (`cgp`) | Notes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| **`qwen35-9b-v6-dpo`** (`N = 22`) | **21/22 (95.5%)** | `0` / `1` | **0.0727** | **0.0001** | **100% Human** across all 11 business/law/finance/policy/SWE/writing/academia/RFC/HN/Wikinews/Long-MD domains (`1/2` on arXiv) |
+| **`qwen35-4b-v6-dpo`** (`N = 12`, **2.22 GiB** MLX 4-bit) | **11/12 (91.7%)** | `1` / **`0`** | **0.1097** | **0.0005** | **Zero AI flags** across all 12 domains (`1` borderline `0.500` mixed on SWE) |
+
+#### Quantized `v6` Artifacts on Modal Volume (`raiw-style-rewriter`)
+
+- **`qwen35-9b-v6-dpo`:** `bf16` (`/vol/models/qwen35-9b-v6-dpo`), `GGUF` (`Q4_K_M` **5.3 GiB**, `Q8_0` **8.9 GiB** at `/vol/quantized/qwen35-9b-v6-gguf`), `MLX 4-bit` (`/vol/quantized/qwen35-9b-v6-mlx-4bit`).
+- **`qwen35-4b-v6-dpo`:** `bf16` (`/vol/models/qwen35-4b-v6-dpo`), `GGUF` (`Q4_K_M` **2.6 GiB**, `Q8_0` **4.2 GiB** at `/vol/quantized/qwen35-4b-v6-gguf`), `MLX 4-bit` (**2.22 GiB** at `/vol/quantized/qwen35-4b-v6-mlx-4bit`).

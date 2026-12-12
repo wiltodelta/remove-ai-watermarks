@@ -3,7 +3,8 @@ name: Publish text rewriter model to Hugging Face
 # Automatic on pushes to `main` touching `docs/text-rewriter-hf/**`, plus manual
 # `workflow_dispatch`. Always synchronizes the public model card, metrics,
 # website copy, and standalone `infer.py` to `wiltodelta/raiw-text-rewriter-9b`
-# (and quantized repo READMEs). When `publish_weights` is true on
+# (plus `4b`, GGUF alias `wiltodelta/ai-text-humanizer`, quantized READMEs,
+# Modelfiles, and visual card). When `publish_weights` is true on
 # `workflow_dispatch`, invokes Modal to upload bf16, GGUF, and MLX 4-bit
 # weights directly from Modal Volume `raiw-style-rewriter` using `HF_TOKEN`.
 
@@ -21,21 +22,25 @@ on:
         required: false
         default: false
       checkpoint_tag:
-        description: "Checkpoint label for commit messages (e.g. qwen35-9b-v5-dpo)"
+        description: "Checkpoint label for commit messages (e.g. qwen35-9b-v6-dpo)"
         required: false
-        default: "qwen35-9b-v5-dpo"
+        default: "qwen35-9b-v6-dpo"
+      repo_prefix:
+        description: "Base Hugging Face repo prefix (e.g. wiltodelta/raiw-text-rewriter-9b or -4b)"
+        required: false
+        default: "wiltodelta/raiw-text-rewriter-9b"
       bf16_path:
         description: "Modal Volume path to merged bf16 model directory"
         required: false
-        default: "/vol/models/qwen35-9b-v5-dpo"
+        default: "/vol/models/qwen35-9b-v6-dpo"
       gguf_path:
         description: "Modal Volume path to GGUF directory (leave empty to skip)"
         required: false
-        default: "/vol/quantized/qwen35-9b-v5-gguf"
+        default: "/vol/quantized/qwen35-9b-v6-gguf"
       mlx_path:
         description: "Modal Volume path to MLX 4-bit directory (leave empty to skip)"
         required: false
-        default: "/vol/quantized/qwen35-9b-v5-mlx-4bit"
+        default: "/vol/quantized/qwen35-9b-v6-mlx-4bit"
 
 concurrency:
   group: publish-text-rewriter-hf
@@ -66,6 +71,7 @@ jobs:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
           CHECKPOINT_TAG: ${{ inputs.checkpoint_tag }}
+          REPO_PREFIX: ${{ inputs.repo_prefix }}
           BF16_PATH: ${{ inputs.bf16_path }}
           GGUF_PATH: ${{ inputs.gguf_path }}
           MLX_PATH: ${{ inputs.mlx_path }}
@@ -99,6 +105,7 @@ jobs:
           )
           def upload_all(
               checkpoint_tag: str,
+              repo_prefix: str,
               bf16_path: str,
               gguf_path: str,
               mlx_path: str,
@@ -109,11 +116,12 @@ jobs:
               api = HfApi(token=os.environ["HF_TOKEN"])
               results = {}
               targets = [
-                  ("bf16", bf16_path, "wiltodelta/raiw-text-rewriter-9b"),
-                  ("gguf", gguf_path, "wiltodelta/raiw-text-rewriter-9b-GGUF"),
-                  ("gguf_alias", gguf_path, "wiltodelta/ai-text-humanizer"),
-                  ("mlx_4bit", mlx_path, "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"),
+                  ("bf16", bf16_path, repo_prefix),
+                  ("gguf", gguf_path, f"{repo_prefix}-GGUF"),
+                  ("mlx_4bit", mlx_path, f"{repo_prefix}-mlx-4bit"),
               ]
+              if repo_prefix == "wiltodelta/raiw-text-rewriter-9b":
+                  targets.append(("gguf_alias", gguf_path, "wiltodelta/ai-text-humanizer"))
               for label, src, repo_id in targets:
                   if not src:
                       continue
@@ -133,6 +141,7 @@ jobs:
           def main():
               res = upload_all.remote(
                   os.environ["CHECKPOINT_TAG"],
+                  os.environ.get("REPO_PREFIX", "wiltodelta/raiw-text-rewriter-9b"),
                   os.environ.get("BF16_PATH", ""),
                   os.environ.get("GGUF_PATH", ""),
                   os.environ.get("MLX_PATH", ""),
@@ -165,29 +174,45 @@ jobs:
               folder_path="docs/text-rewriter-hf",
               repo_id=base_repo,
               repo_type="model",
-              ignore_patterns=["quantized/**"],
+              ignore_patterns=["quantized/**", "4b/**"],
               commit_message=f"Text-rewriter model card sync (GitHub {sha})",
           )
 
-          quantized_cards = [
-              ("docs/text-rewriter-hf/quantized/GGUF-README.md", "wiltodelta/raiw-text-rewriter-9b-GGUF"),
-              ("docs/text-rewriter-hf/quantized/GGUF-README.md", "wiltodelta/ai-text-humanizer"),
-              ("docs/text-rewriter-hf/quantized/MLX-README.md", "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"),
+          if api.repo_exists(repo_id="wiltodelta/raiw-text-rewriter-4b", repo_type="model"):
+              api.upload_folder(
+                  folder_path="docs/text-rewriter-hf/4b",
+                  repo_id="wiltodelta/raiw-text-rewriter-4b",
+                  repo_type="model",
+                  ignore_patterns=["quantized/**"],
+                  commit_message=f"Text-rewriter 4B model card sync (GitHub {sha})",
+              )
+
+          quantized_files = [
+              ("docs/text-rewriter-hf/quantized/GGUF-README.md", "README.md", "wiltodelta/raiw-text-rewriter-9b-GGUF"),
+              ("docs/text-rewriter-hf/quantized/Modelfile", "Modelfile", "wiltodelta/raiw-text-rewriter-9b-GGUF"),
+              ("docs/text-rewriter-hf/quantized/GGUF-README.md", "README.md", "wiltodelta/ai-text-humanizer"),
+              ("docs/text-rewriter-hf/quantized/Modelfile", "Modelfile", "wiltodelta/ai-text-humanizer"),
+              ("docs/text-rewriter-hf/quantized/MLX-README.md", "README.md", "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"),
+              ("docs/text-rewriter-hf/4b/quantized/GGUF-README.md", "README.md", "wiltodelta/raiw-text-rewriter-4b-GGUF"),
+              ("docs/text-rewriter-hf/4b/quantized/Modelfile", "Modelfile", "wiltodelta/raiw-text-rewriter-4b-GGUF"),
+              ("docs/text-rewriter-hf/4b/quantized/MLX-README.md", "README.md", "wiltodelta/raiw-text-rewriter-4b-mlx-4bit"),
           ]
           card_png = Path("docs/text-rewriter-hf/humanizer-card.png")
-          for card_path, repo_id in quantized_cards:
-              if not Path(card_path).exists():
+          synced_visuals = set()
+          for src_path, dst_name, repo_id in quantized_files:
+              if not Path(src_path).exists():
                   continue
               if not api.repo_exists(repo_id=repo_id, repo_type="model"):
                   continue
               api.upload_file(
-                  path_or_fileobj=card_path,
-                  path_in_repo="README.md",
+                  path_or_fileobj=src_path,
+                  path_in_repo=dst_name,
                   repo_id=repo_id,
                   repo_type="model",
-                  commit_message=f"Quantized model card sync (GitHub {sha})",
+                  commit_message=f"Quantized artifact sync (GitHub {sha})",
               )
-              if card_png.exists():
+              if card_png.exists() and repo_id not in synced_visuals and "9b" in repo_id or repo_id == "wiltodelta/ai-text-humanizer":
+                  synced_visuals.add(repo_id)
                   api.upload_file(
                       path_or_fileobj=str(card_png),
                       path_in_repo="humanizer-card.png",

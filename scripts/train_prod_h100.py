@@ -150,7 +150,7 @@ def hard_fact_gate(source_text: str, candidate_text: str) -> bool:
     src_hdrs = len(re.findall(r"^#{2,4}\s+", source_text, flags=re.M))
     if src_hdrs > 0 and len(re.findall(r"^#{2,4}\s+", candidate_text, flags=re.M)) == 0:
         return False
-    return trigram_jaccard(source_text, candidate_text) < 0.75
+    return trigram_jaccard(source_text, candidate_text) < 0.55
 
 
 def cmd_sft(args: argparse.Namespace) -> int:
@@ -327,38 +327,52 @@ def cmd_build_dpo(args: argparse.Namespace) -> int:
         json.loads(line) for line in Path(args.prompts_jsonl).read_text(encoding="utf-8").splitlines() if line.strip()
     ]
     dpo_lang = str(getattr(args, "dpo_lang", "") or "").strip().lower()
+    non_en_fact_limit = int(getattr(args, "non_en_fact_dpo_limit", 0) or 0)
+    non_en_rows: list[dict[str, Any]] = []
     if dpo_lang:
         before = len(rows)
+        if non_en_fact_limit > 0:
+            non_en_rows = [r for r in rows if str(r.get("lang", "en")).lower() != dpo_lang]
         rows = [r for r in rows if str(r.get("lang", "en")).lower() == dpo_lang]
         log.info("Filtered DPO prompts to lang=%s: %d -> %d", dpo_lang, before, len(rows))
-    if args.limit > 0 and len(rows) > args.limit:
-        # Round-robin stratified selection across all domains so DPO optimizes
-        # every language, register, and long-form Markdown bucket equally.
+
+    def _stratify(pool_rows: list[dict[str, Any]], cap: int) -> list[dict[str, Any]]:
+        if cap <= 0 or len(pool_rows) <= cap:
+            return pool_rows
         by_dom: dict[str, list[dict[str, Any]]] = {}
-        for row in rows:
+        for row in pool_rows:
             by_dom.setdefault(str(row.get("domain", "general")), []).append(row)
         dom_names = sorted(by_dom.keys())
         selected: list[dict[str, Any]] = []
         idx = 0
-        while len(selected) < args.limit:
+        while len(selected) < cap:
             added_any = False
             for dom in dom_names:
                 bucket = by_dom[dom]
                 if idx < len(bucket):
                     selected.append(bucket[idx])
                     added_any = True
-                    if len(selected) >= args.limit:
+                    if len(selected) >= cap:
                         break
             if not added_any:
                 break
             idx += 1
-        rows = selected
-        log.info(
-            "Stratified DPO prompt selection (%d total across %d domains): %s",
-            len(rows),
-            len(dom_names),
-            {d: sum(1 for r in rows if str(r.get("domain", "general")) == d) for d in dom_names},
-        )
+        return selected
+
+    rows = _stratify(rows, args.limit)
+    if non_en_fact_limit > 0 and non_en_rows:
+        non_en_selected = _stratify(non_en_rows, non_en_fact_limit)
+        log.info("Appending %d stratified non-%s fact-only DPO prompts", len(non_en_selected), dpo_lang)
+        rows = rows + non_en_selected
+    log.info(
+        "Stratified DPO prompt selection (%d total across %d domains): %s",
+        len(rows),
+        len({str(r.get("domain", "general")) for r in rows}),
+        {
+            d: sum(1 for r in rows if str(r.get("domain", "general")) == d)
+            for d in sorted({str(r.get("domain", "general")) for r in rows})
+        },
+    )
 
     tokenizer = AutoTokenizer.from_pretrained(args.sft_model)
     desklib = _SurrogateClassifier(model_name="desklib/ai-text-detector-v1.01", device="cuda")
@@ -456,19 +470,25 @@ def cmd_build_dpo(args: argparse.Namespace) -> int:
             "LLM fact judge %s requested but OPENAI_API_KEY is unset; using hard_fact_gate only.", llm_judge_model
         )
 
-    # First pass: score every candidate with hard_fact_gate + calibrated Desklib/RoBERTa stack.
-    row_scored: list[tuple[list[dict[str, str]], str, list[tuple[float, bool, str]]]] = []
+    # First pass: score EN candidates with hard_fact_gate + calibrated Desklib/RoBERTa stack,
+    # and non-EN fact-only candidates with hard_fact_gate only (no English detector dilution).
+    row_scored: list[tuple[list[dict[str, str]], str, str, list[tuple[float, bool, str]]]] = []
     for row, cands in zip(rows, candidates_per_row, strict=True):
         msgs = row["messages"][:2]
         source_text = str(msgs[1]["content"])
+        row_lang = str(row.get("lang", "en")).lower()
+        fact_only = bool(dpo_lang and non_en_fact_limit > 0 and row_lang != dpo_lang)
         scored: list[tuple[float, bool, str]] = []
         for cand in cands:
             gate_ok = hard_fact_gate(source_text, cand)
-            ai_prob = calibrated_stack_ai_prob(desklib.score_ai_prob(cand), roberta.score_ai_prob(cand))
-            reward = (1.0 - ai_prob) if gate_ok else 0.0
+            if fact_only:
+                reward = 1.0 if gate_ok else 0.0
+            else:
+                ai_prob = calibrated_stack_ai_prob(desklib.score_ai_prob(cand), roberta.score_ai_prob(cand))
+                reward = (1.0 - ai_prob) if gate_ok else 0.0
             scored.append((reward, gate_ok, cand))
         scored.sort(key=lambda item: item[0], reverse=True)
-        row_scored.append((msgs, source_text, scored))
+        row_scored.append((msgs, source_text, row_lang, scored))
 
     llm_checked = 0
     llm_passed = 0
@@ -478,10 +498,12 @@ def cmd_build_dpo(args: argparse.Namespace) -> int:
         from openai import OpenAI
 
         judge_client = OpenAI(api_key=openai_api_key)
-        # Verify the top-2 hard_fact_gate-passing candidates per prompt in parallel.
+        # Verify top-2 gate-passing candidates for EN, and all gate-passing candidates for non-EN fact-only DPO.
         to_verify: list[tuple[int, int, str, str]] = []
-        for r_idx, (_, src, scored) in enumerate(row_scored):
-            passing_indices = [c_idx for c_idx, (_, ok, _) in enumerate(scored) if ok][:2]
+        for r_idx, (_, src, row_lang, scored) in enumerate(row_scored):
+            fact_only = bool(dpo_lang and non_en_fact_limit > 0 and row_lang != dpo_lang)
+            cap_verify = len(scored) if fact_only else 2
+            passing_indices = [c_idx for c_idx, (_, ok, _) in enumerate(scored) if ok][:cap_verify]
             for c_idx in passing_indices:
                 to_verify.append((r_idx, c_idx, src, scored[c_idx][2]))
 
@@ -504,7 +526,7 @@ def cmd_build_dpo(args: argparse.Namespace) -> int:
                 if ok:
                     llm_passed += 1
 
-        for r_idx, (msgs, _, scored) in enumerate(row_scored):
+        for r_idx, (msgs, _, _, scored) in enumerate(row_scored):
             updated: list[tuple[float, bool, str]] = []
             top_was_rejected = False
             for c_idx, (reward, ok, cand) in enumerate(scored):
@@ -533,7 +555,7 @@ def cmd_build_dpo(args: argparse.Namespace) -> int:
                     }
                 )
     else:
-        for msgs, _, scored in row_scored:
+        for msgs, _, _, scored in row_scored:
             best_r, best_ok, best_txt = scored[0]
             worst_r, _, worst_txt = scored[-1]
             if best_ok and (best_r - worst_r) >= args.min_margin:
@@ -791,6 +813,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--dpo-lang",
         default="",
         help="Optional language filter (e.g. 'en') for DPO rollout prompts when surrogates are English-only.",
+    )
+    p_bd.add_argument(
+        "--non-en-fact-dpo-limit",
+        type=int,
+        default=0,
+        help="Stratified non-dpo-lang prompts for fact-only DPO (LLM fact judge + hard gate, no EN detector).",
     )
     p_bd.add_argument(
         "--llm-fact-judge-model",

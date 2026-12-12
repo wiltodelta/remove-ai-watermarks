@@ -721,7 +721,7 @@ def test_default_rewriter_model_and_thinking_disabled(monkeypatch: pytest.Monkey
 
         def decode(self, _tokens: object, skip_special_tokens: bool = True) -> str:
             assert skip_special_tokens is True
-            return "The fresh release keeps [[RAIW_SPAN_0]] items intact with natural wording."
+            return "The fresh release keeps 42 items intact with natural wording."
 
     class _FakeModel:
         generation_config = None

@@ -98,13 +98,23 @@ DEFAULT_TEXT_REWRITER_MODEL = "wiltodelta/raiw-text-rewriter-9b"
 DEFAULT_TEXT_REWRITER_MLX_MODEL = "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"
 
 
-def default_text_rewriter_model(backend: Literal["transformers", "mlx"] = "transformers") -> str:
-    """Return the default Hugging Face model ID for the selected local backend."""
-    if backend == "mlx":
-        return DEFAULT_TEXT_REWRITER_MLX_MODEL
-    if backend == "transformers":
-        return DEFAULT_TEXT_REWRITER_MODEL
+def resolve_text_rewriter_backend(
+    backend: Literal["transformers", "mlx", "auto"] = "transformers",
+) -> Literal["transformers", "mlx"]:
+    """Resolve ``'auto'`` to ``'mlx'`` on Apple silicon when available, else ``'transformers'``."""
+    if backend == "auto":
+        return "mlx" if is_text_invisible_available("mlx") else "transformers"
+    if backend in {"transformers", "mlx"}:
+        return backend
     raise ValueError(f"Unknown text rewriter backend: {backend}")
+
+
+def default_text_rewriter_model(backend: Literal["transformers", "mlx", "auto"] = "transformers") -> str:
+    """Return the default Hugging Face model ID for the selected local backend."""
+    resolved = resolve_text_rewriter_backend(backend)
+    if resolved == "mlx":
+        return DEFAULT_TEXT_REWRITER_MLX_MODEL
+    return DEFAULT_TEXT_REWRITER_MODEL
 
 
 _TEXT_REWRITE_SYSTEM_PROMPT = (
@@ -114,6 +124,19 @@ _TEXT_REWRITE_SYSTEM_PROMPT = (
     "add claims, or correct the source. Preserve existing protected-span tokens exactly once, "
     "in their appropriate positions. Do not invent protected-span tokens. Output only the rewritten passage."
 )
+_TEXT_REWRITE_RAIW_SYSTEM_PROMPT = (
+    "Rewrite the user's passage into natural, authentic human prose in the same language. "
+    "Preserve every concrete fact, number, date, percentage, proper noun, technical identifier, "
+    "polarity, causal claim, and Markdown structure with 100% fidelity. "
+    "Do not add new facts, omit existing facts, or include preamble."
+)
+
+
+def _is_raiw_rewriter_model(model_id: str) -> bool:
+    """Return True when ``model_id`` targets a fine-tuned RAIW factual text rewriter."""
+    return "raiw-text-rewriter" in model_id.lower()
+
+
 DEFAULT_ALPHA_001_Z = 2.3263478740408408
 
 _ZERO_WIDTH_CODEPOINTS: frozenset[int] = frozenset(
@@ -8223,6 +8246,33 @@ def build_text_api_rewriter(
 
 
 _LOCAL_REWRITE_MAX_NEW_TOKENS = 2000
+_LOCAL_REWRITE_MAX_CHUNK_CHARS = 4500
+
+
+def _split_long_passage_chunks(text: str, max_chars: int = _LOCAL_REWRITE_MAX_CHUNK_CHARS) -> list[str]:
+    """Split an oversized single-cluster passage on newline or sentence boundaries."""
+    stripped = text.strip()
+    if len(stripped) <= max_chars:
+        return [stripped]
+    # Split into sentence-like segments while keeping separators attached to the left.
+    segments = [seg for seg in re.split(r"(?<=[.!?\u3002\uff01\uff1f])\s+|(?<=\n)", stripped) if seg]
+    if len(segments) <= 1:
+        return [stripped]
+    chunks: list[str] = []
+    buf: list[str] = []
+    buf_len = 0
+    for seg in segments:
+        seg_len = len(seg)
+        if buf and buf_len + seg_len + 1 > max_chars:
+            chunks.append(" ".join(buf).strip())
+            buf = [seg]
+            buf_len = seg_len
+        else:
+            buf.append(seg)
+            buf_len += seg_len + (1 if buf else 0)
+    if buf:
+        chunks.append(" ".join(buf).strip())
+    return [c for c in chunks if c]
 
 
 def _render_local_rewrite_prompt(tokenizer: Any, system_prompt: str, masked_passage: str) -> tuple[str, bool]:
@@ -8250,9 +8300,10 @@ def _build_mlx_lm_rewriter(
 ) -> Callable[[str], str]:
     tokenizer, model, mx, stream_generate, make_sampler = _load_mlx_rewriter_runtime(model_id, device)
     generation_options = {"stream": mx.new_stream(mx.gpu)} if device == "mps" else {}
+    native_factual = _is_raiw_rewriter_model(model_id)
 
     def rewrite(passage: str) -> str:
-        masked, facts = _mask_local_rewrite_facts(passage)
+        masked, facts = (passage, {}) if native_factual else _mask_local_rewrite_facts(passage)
         prompt, _ = _render_local_rewrite_prompt(tokenizer, system_prompt, masked)
         max_new = max(64, min(_LOCAL_REWRITE_MAX_NEW_TOKENS, len(tokenizer.encode(prompt)) * 2))
         for attempt in range(3):
@@ -8289,8 +8340,9 @@ def _build_local_lm_rewriter(
 ) -> Callable[[str], str]:
     """Create a guarded local prose rewriter using the selected generation backend."""
 
-    system_prompt = _TEXT_REWRITE_SYSTEM_PROMPT
     resolved_model_id = default_text_rewriter_model(backend) if model_id is None else model_id
+    native_factual = _is_raiw_rewriter_model(resolved_model_id)
+    system_prompt = _TEXT_REWRITE_RAIW_SYSTEM_PROMPT if native_factual else _TEXT_REWRITE_SYSTEM_PROMPT
 
     if backend == "mlx":
         return _build_mlx_lm_rewriter(resolved_model_id, system_prompt, device=device, seed=seed, validator=validator)
@@ -8300,7 +8352,7 @@ def _build_local_lm_rewriter(
     import torch
 
     def _rewrite(passage: str) -> str:
-        masked_passage, factual_spans = _mask_local_rewrite_facts(passage)
+        masked_passage, factual_spans = (passage, {}) if native_factual else _mask_local_rewrite_facts(passage)
         prompt, uses_chat_template = _render_local_rewrite_prompt(tokenizer, system_prompt, masked_passage)
         # Rendered chat templates already contain their native special tokens.
         inputs = tokenizer(prompt, return_tensors="pt", add_special_tokens=not uses_chat_template).to(resolved_device)
@@ -8378,7 +8430,15 @@ def _rewrite_paragraph_cluster(
     templated = "".join(templated_parts)
     leading_ws = templated[: len(templated) - len(templated.lstrip())]
     trailing_ws = templated[len(templated.rstrip()) :]
-    rewritten_core = rewriter(templated.strip()).strip()
+    core_text = templated.strip()
+    if len(core_text) > _LOCAL_REWRITE_MAX_CHUNK_CHARS:
+        sub_chunks = _split_long_passage_chunks(core_text)
+        rewritten_pieces = [rewriter(chunk).strip() for chunk in sub_chunks]
+        if any(not piece for piece in rewritten_pieces):
+            raise RuntimeError("Text rewriter returned empty prose.")
+        rewritten_core = " ".join(rewritten_pieces)
+    else:
+        rewritten_core = rewriter(core_text).strip()
     if not rewritten_core:
         raise RuntimeError("Text rewriter returned empty prose.")
 
@@ -8460,7 +8520,7 @@ def remove_text_invisible(
     document_repairer: _DocumentRepairer | None = None,
     document_refiner: _DocumentRepairer | None = None,
     rewriter_model: str | None = None,
-    rewriter_backend: Literal["transformers", "mlx"] = "transformers",
+    rewriter_backend: Literal["transformers", "mlx", "auto"] = "transformers",
     device: str = "auto",
     seed: int = 0,
     allow_partial: bool = False,
@@ -8490,7 +8550,7 @@ def remove_text_invisible(
     structural and document checks run on any refinement. If no prose has
     changed after refinement, the operation fails before writing.
     """
-    if rewriter_backend not in {"transformers", "mlx"}:
+    if rewriter_backend not in {"transformers", "mlx", "auto"}:
         raise ValueError(f"Unknown text rewriter backend: {rewriter_backend}")
     if rewriter is not None and rewriter_backend != "transformers":
         raise ValueError("rewriter_backend cannot select a backend for a custom rewriter")
@@ -8551,11 +8611,12 @@ def remove_text_invisible(
         visible_validator = validate_visible_text
 
     active_rewriter: Callable[[str], str] | None = rewriter
-    resolved_model = default_text_rewriter_model(rewriter_backend) if rewriter_model is None else rewriter_model
+    effective_backend = resolve_text_rewriter_backend(rewriter_backend)
+    resolved_model = default_text_rewriter_model(effective_backend) if rewriter_model is None else rewriter_model
     model_label = "custom_rewriter" if rewriter is not None else resolved_model
     if has_prose and active_rewriter is None:
         active_rewriter = _build_local_lm_rewriter(
-            resolved_model, device=device, seed=seed, validator=visible_validator, backend=rewriter_backend
+            resolved_model, device=device, seed=seed, validator=visible_validator, backend=effective_backend
         )
     elif active_rewriter is not None and visible_validator is not None:
         custom_rewriter = active_rewriter
@@ -8662,7 +8723,7 @@ def remove_text_all(
     document_repairer: _DocumentRepairer | None = None,
     document_refiner: _DocumentRepairer | None = None,
     rewriter_model: str | None = None,
-    rewriter_backend: Literal["transformers", "mlx"] = "transformers",
+    rewriter_backend: Literal["transformers", "mlx", "auto"] = "transformers",
     device: str = "auto",
     seed: int = 0,
     allow_partial: bool = False,
@@ -8678,7 +8739,7 @@ def remove_text_all(
         raise ValueError("document_rewriter, document_validator and document_repairer require include_invisible=True")
     if document_refiner is not None and not include_invisible:
         raise ValueError("document_refiner requires include_invisible=True")
-    if rewriter_backend not in {"transformers", "mlx"}:
+    if rewriter_backend not in {"transformers", "mlx", "auto"}:
         raise ValueError(f"Unknown text rewriter backend: {rewriter_backend}")
     if rewriter_backend != "transformers" and not include_invisible:
         raise ValueError("rewriter_backend requires include_invisible=True")
