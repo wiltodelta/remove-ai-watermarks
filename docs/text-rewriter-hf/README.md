@@ -70,19 +70,20 @@ sampling required).
 ![RAIW Text Rewriter 9B AI text humanizer benchmark card](humanizer-card.png)
 
 **Official quantized builds (run locally on 8-16 GB laptops):**
-- **GGUF (`Q4_K_M` 5.3 GiB, `Q8_0` 8.9 GiB) for Ollama / `llama.cpp` / LM Studio:** [`wiltodelta/raiw-text-rewriter-9b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF)
+- **GGUF (`Q4_K_M` 5.3 GiB, `Q8_0` 8.9 GiB) for Ollama / `llama.cpp` / LM Studio:** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer) / [`wiltodelta/raiw-text-rewriter-9b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF)
 - **Apple Silicon MLX (`4-bit`):** [`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit)
+- **Standalone GitHub repo:** [`wiltodelta/ai-text-humanizer`](https://github.com/wiltodelta/ai-text-humanizer)
 
 ## Quickstart
 
 [![Hugging Face Weights](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-wiltodelta%2Fraiw--text--rewriter--9b-yellow)](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b)
-[![GGUF](https://img.shields.io/badge/%F0%9F%A4%97%20GGUF-Ollama%20%2F%20llama.cpp-blue)](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF)
+[![GGUF](https://img.shields.io/badge/%F0%9F%A4%97%20GGUF-Ollama%20%2F%20llama.cpp-blue)](https://huggingface.co/wiltodelta/ai-text-humanizer)
 [![MLX 4-bit](https://img.shields.io/badge/%F0%9F%A4%97%20MLX-Apple%20Silicon%204--bit-black)](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit)
 
 ### 1. Local 1-command run with Ollama (GGUF, 5.3 GiB)
 
 ```bash
-ollama run hf.co/wiltodelta/raiw-text-rewriter-9b-GGUF:Q4_K_M
+ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M
 ```
 
 Or on Apple Silicon with `mlx-lm`:

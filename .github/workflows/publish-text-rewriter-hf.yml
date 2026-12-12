@@ -111,6 +111,7 @@ jobs:
               targets = [
                   ("bf16", bf16_path, "wiltodelta/raiw-text-rewriter-9b"),
                   ("gguf", gguf_path, "wiltodelta/raiw-text-rewriter-9b-GGUF"),
+                  ("gguf_alias", gguf_path, "wiltodelta/ai-text-humanizer"),
                   ("mlx_4bit", mlx_path, "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"),
               ]
               for label, src, repo_id in targets:
@@ -170,8 +171,10 @@ jobs:
 
           quantized_cards = [
               ("docs/text-rewriter-hf/quantized/GGUF-README.md", "wiltodelta/raiw-text-rewriter-9b-GGUF"),
+              ("docs/text-rewriter-hf/quantized/GGUF-README.md", "wiltodelta/ai-text-humanizer"),
               ("docs/text-rewriter-hf/quantized/MLX-README.md", "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"),
           ]
+          card_png = Path("docs/text-rewriter-hf/humanizer-card.png")
           for card_path, repo_id in quantized_cards:
               if not Path(card_path).exists():
                   continue
@@ -184,4 +187,12 @@ jobs:
                   repo_type="model",
                   commit_message=f"Quantized model card sync (GitHub {sha})",
               )
+              if card_png.exists():
+                  api.upload_file(
+                      path_or_fileobj=str(card_png),
+                      path_in_repo="humanizer-card.png",
+                      repo_id=repo_id,
+                      repo_type="model",
+                      commit_message=f"Quantized model card visual sync (GitHub {sha})",
+                  )
           PY
