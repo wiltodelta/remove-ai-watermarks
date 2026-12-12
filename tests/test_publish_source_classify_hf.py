@@ -505,6 +505,8 @@ def test_staged_github_repo_runs_standalone_without_remove_ai_watermarks(tmp_pat
     assert any("uv publish" in str(step.get("run", "")) for step in pypi_wf["jobs"]["publish"]["steps"])
 
     replicate_wf = yaml.safe_load((gh_stage / ".github/workflows/replicate.yml").read_text(encoding="utf-8"))
+    replicate_on = replicate_wf.get("on", replicate_wf.get(True))
+    assert replicate_on["release"]["types"] == ["published"]
     assert any(
         "cog push r8.im/wiltodelta/ai-image-detector" in str(step.get("run", ""))
         for step in replicate_wf["jobs"]["cog-push"]["steps"]

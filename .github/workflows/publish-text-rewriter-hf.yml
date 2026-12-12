@@ -241,3 +241,57 @@ jobs:
                   commit_message=f"Sync ZeroGPU demo Space (GitHub {sha})",
               )
           PY
+
+      - name: Sync standalone GitHub repository (wiltodelta/ai-text-humanizer)
+        env:
+          DEPLOY_KEY: ${{ secrets.RAIW_TEXT_HUMANIZER_DEPLOY_KEY }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_KEY:-}" ]; then
+            echo "RAIW_TEXT_HUMANIZER_DEPLOY_KEY secret is not set; skipping GitHub mirror sync." >&2
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/ai_text_humanizer_key
+          chmod 600 ~/.ssh/ai_text_humanizer_key
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i ~/.ssh/ai_text_humanizer_key -o IdentitiesOnly=yes"
+
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir" ~/.ssh/ai_text_humanizer_key' EXIT
+          git clone --depth 1 git@github.com:wiltodelta/ai-text-humanizer.git "$tmpdir/repo"
+
+          python3 - "$tmpdir/repo" <<'PY'
+          import re
+          import shutil
+          import sys
+          from pathlib import Path
+
+          dst = Path(sys.argv[1])
+          readme = Path("docs/text-rewriter-hf/README.md").read_text(encoding="utf-8")
+          readme = re.sub(r"\A---\n.*?\n---\n+", "", readme, count=1, flags=re.DOTALL)
+          (dst / "README.md").write_text(readme, encoding="utf-8")
+
+          for src, name in (
+              ("LICENSE", "LICENSE"),
+              ("docs/text-rewriter-hf/infer.py", "infer.py"),
+              ("docs/text-rewriter-hf/metrics.json", "metrics.json"),
+              ("docs/text-rewriter-hf/humanizer-card.png", "humanizer-card.png"),
+          ):
+              p = Path(src)
+              if p.exists():
+                  shutil.copy2(p, dst / name)
+          PY
+
+          cd "$tmpdir/repo"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md LICENSE infer.py metrics.json humanizer-card.png
+          if git diff --cached --quiet; then
+            echo "wiltodelta/ai-text-humanizer is already up to date."
+          else
+            git commit -m "Sync model card and artifacts (GitHub ${SHA:0:7})"
+            git push origin HEAD:main
+          fi
