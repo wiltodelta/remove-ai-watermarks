@@ -28,13 +28,18 @@ regeneration for video SynthID and Seedance removal.
 > output up to 12 MP are free there; original resolution above 12 MP and invisible
 > watermark removal are paid. [Project page](https://wiltodelta.com/projects/raiw/) · by [Victor Kuznetsov](https://wiltodelta.com/).
 
-> **Looking only for AI image detection & generator attribution?** The companion
-> standalone model [`wiltodelta/raiw-source-classify`](https://github.com/wiltodelta/raiw-source-classify)
-> ([Hugging Face](https://huggingface.co/wiltodelta/raiw-source-classify) ·
-> [20-detector leaderboard](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard))
-> runs on CPU (`61.4 MB`, `Apache-2.0`, no PyTorch, Docker HTTP API included) with
-> `0.0%` FPR on 200 real photos, UI screenshots, science diagrams, and scanned
-> documents.
+> **Standalone open-weight models (Apache-2.0, usable without this library):**
+> - **AI Image Detector & 10-Provider Classifier (`61.4 MB` CPU, no PyTorch, `0.0%` FPR on 200 non-AI traps, `86.2%` AI recall / `95.2%` native):**
+>   [GitHub (`wiltodelta/raiw-source-classify`)](https://github.com/wiltodelta/raiw-source-classify) ·
+>   [Hugging Face](https://huggingface.co/wiltodelta/ai-image-detector) ·
+>   [CPU Demo Space](https://huggingface.co/spaces/wiltodelta/ai-image-detector) ·
+>   [Replicate API](https://replicate.com/wiltodelta/ai-image-detector) ·
+>   [20-Detector Leaderboard](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard)
+> - **AI Text Humanizer (`Qwen3.5-9B`, 9 languages, `100%` GPTZero 5.0b Human, `97.2%` numeric fidelity, Ollama GGUF & Apple Silicon MLX):**
+>   [GitHub (`wiltodelta/ai-text-humanizer`)](https://github.com/wiltodelta/ai-text-humanizer) ·
+>   [Hugging Face GGUF](https://huggingface.co/wiltodelta/ai-text-humanizer) ·
+>   [ZeroGPU Demo Space](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer) ·
+>   `ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M`
 
 [![PyPI](https://img.shields.io/pypi/v/remove-ai-watermarks?logo=pypi&logoColor=white)](https://pypi.org/project/remove-ai-watermarks/)
 [![Python](https://img.shields.io/pypi/pyversions/remove-ai-watermarks?logo=python&logoColor=white)](https://pypi.org/project/remove-ai-watermarks/)
