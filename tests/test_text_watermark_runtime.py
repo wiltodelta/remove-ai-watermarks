@@ -332,3 +332,116 @@ def test_raiw_rewriter_uses_v7_sampling_temperature(monkeypatch, model_id, expec
     rewrite = text_module._build_mlx_lm_rewriter(model_id, "sys", device="cpu", seed=0, validator=None)
     rewrite("The archive lends books and holds reading groups.")
     assert captured == {"temp": expected_temp, "top_p": expected_top_p}
+
+
+def test_raiw_rewriter_retries_high_overlap_copy_and_falls_back_cleanly(monkeypatch):
+    passage = (
+        "The regional archive lends rare books, organizes evening reading groups, maintains climate-controlled "
+        "storage vaults, preserves local newspapers on microfilm, trains volunteer catalogers each autumn, "
+        "publishes annual acquisition summaries, and hosts open restoration workshops for students across the "
+        "district every spring."
+    )
+    high_overlap = passage.replace("organizes evening", "runs evening")
+    fresh_rewrite = (
+        "Every spring, students from across the district attend public restoration workshops at the regional "
+        "archive. Staff members maintain climate-controlled vaults for rare book loans, keep neighborhood "
+        "newspapers archived on microfilm, run evening reading circles, issue yearly acquisition reports, and "
+        "train new volunteer catalogers every autumn."
+    )
+    temps: list[float] = []
+
+    class _FakeTokenizer:
+        chat_template = "chat"
+
+        def apply_chat_template(self, messages, **_kwargs):
+            return messages[-1]["content"]
+
+        def encode(self, text):
+            return text.split()
+
+    class _FakeMx:
+        class random:
+            @staticmethod
+            def seed(_n):
+                return None
+
+    class _Resp:
+        def __init__(self, text):
+            self.text = text
+            self.finish_reason = "stop"
+
+    def _make_sampler(*, temp, top_p):
+        temps.append(temp)
+        return (temp, top_p)
+
+    # Case 1: attempt 0 copies closely -> retries with bumped temp -> accepts attempt 1
+    outputs = iter([high_overlap, fresh_rewrite])
+
+    def _stream_generate(*_args, **_kwargs):
+        yield _Resp(next(outputs))
+
+    monkeypatch.setattr(
+        text_module,
+        "_load_mlx_rewriter_runtime",
+        lambda *_a, **_k: (_FakeTokenizer(), object(), _FakeMx(), _stream_generate, _make_sampler),
+    )
+    monkeypatch.setattr(text_module, "_classify_text_language", lambda _text: ("en", 0.99))
+    rewrite = text_module._build_mlx_lm_rewriter(
+        "wiltodelta/raiw-text-rewriter-9b-mlx-4bit", "sys", device="cpu", seed=0, validator=None
+    )
+    assert rewrite(passage) == fresh_rewrite
+    assert temps == [0.85, 0.9]
+
+    # Case 2: all 3 attempts stay high-overlap -> gracefully returns lowest-overlap fallback
+    slightly_less_overlap = high_overlap.replace("maintains climate-controlled", "operates temperature-controlled")
+    outputs = iter([high_overlap, slightly_less_overlap, high_overlap])
+    assert rewrite(passage) == slightly_less_overlap
+
+
+@pytest.mark.parametrize(
+    ("source", "candidate", "expected"),
+    [
+        (
+            "typing faster inside one repo across five CLI harnesses.",
+            "typing faster in a single repo across 5 CLI harnesses.",
+            True,
+        ),
+        ("small ideas stop sitting in a notes folder.", "small ideas don't just sit in a notes folder.", True),
+        ("running agents across more than one repo.", "running agents across multiple repos.", True),
+        ("averaged 1.66x over 30 days on Nov 25.", "averaged 1.50x over 30 days on Nov 25.", False),
+        ("zero hours on Nov 25 with RAIW.", "zero hours on 25 with RAIW.", False),
+        (
+            "shipped RAIW at https://wiltodelta.com/projects/.",
+            "shipped the tool at https://wiltodelta.com/projects/.",
+            False,
+        ),
+        ("shipped RAIW at https://wiltodelta.com/projects/.", "shipped RAIW at https://example.com/.", False),
+        ("tracked 141 days of coding.", "tracked 141 days and 99 nights of coding.", False),
+    ],
+)
+def test_native_raiw_fact_guard_allows_paraphrases_and_blocks_fact_drift(source, candidate, expected):
+    assert text_module._verify_native_raiw_facts(source, candidate) is expected
+
+
+def test_remove_text_invisible_merges_paragraphs_for_native_raiw(monkeypatch):
+    seen_passages: list[str] = []
+
+    def _fake_builder(*_args, **_kwargs):
+        def _rw(passage: str) -> str:
+            seen_passages.append(passage)
+            return passage.replace("First paragraph.", "Opening paragraph.").replace(
+                "Final question?", "Closing question?"
+            )
+
+        return _rw
+
+    monkeypatch.setattr(text_module, "_build_local_lm_rewriter", _fake_builder)
+    source = "First paragraph.\n\nFinal question?\n\n#ai #devtools"
+    result = text_module.remove_text_invisible(
+        source,
+        rewriter_model="wiltodelta/raiw-text-rewriter-9b-mlx-4bit",
+        rewriter_backend="mlx",
+    )
+    assert len(seen_passages) == 1
+    assert seen_passages[0] == "First paragraph.\n\nFinal question?"
+    assert result.cleaned_text == "Opening paragraph.\n\nClosing question?\n\n#ai #devtools"

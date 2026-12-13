@@ -43,6 +43,7 @@ import statistics
 import struct
 import unicodedata
 import zlib
+from collections import Counter
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
@@ -8177,12 +8178,60 @@ def _load_mlx_rewriter_runtime(model_id: str, device: str) -> tuple[Any, Any, An
     return tokenizer, model, mx, mlx_lm.stream_generate, sample_utils.make_sampler
 
 
+_NATIVE_DIGIT_RE = re.compile(r"(?<![A-Za-z0-9_.])\d+(?:,\d{3})*(?:\.\d+)?(?![0-9.])")
+_NATIVE_MONTH_RE = re.compile(
+    r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
+    r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b",
+    re.IGNORECASE,
+)
+_NATIVE_URL_RE = re.compile(r"https?://[^\s<>)\]]+")
+_NATIVE_ALL_CAPS_RE = re.compile(r"\b[A-Z]{2,}\b")
+_NATIVE_WRITTEN_NUM_RE = re.compile(
+    r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
+    r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
+    r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)\b",
+    re.IGNORECASE,
+)
+
+
+def _normalize_native_digits(text: str) -> Counter[str]:
+    return Counter(m.replace(",", "") for m in _NATIVE_DIGIT_RE.findall(text))
+
+
+def _verify_native_raiw_facts(source_text: str, candidate_text: str) -> bool:
+    """Verify concrete facts (digits, dates, URLs, ALL-CAPS terms) for trained RAIW models.
+
+    Unlike ``verify_text_rewrite_facts`` (built for untrusted generic models), this allows
+    natural paraphrases such as ``one repo -> a single repo`` or ``stop sitting -> don't sit``
+    while still rejecting dropped or hallucinated numerals, dates, URLs, or ALL-CAPS tokens.
+    """
+    src_digits = _normalize_native_digits(source_text)
+    cand_digits = _normalize_native_digits(candidate_text)
+    if any(cand_digits[num] < count for num, count in src_digits.items()):
+        return False
+    extra_digits = sum((cand_digits - src_digits).values())
+    if extra_digits > len(_NATIVE_WRITTEN_NUM_RE.findall(source_text)):
+        return False
+    src_months = {m[:3].lower() for m in _NATIVE_MONTH_RE.findall(source_text)}
+    if src_months:
+        cand_months = {m[:3].lower() for m in _NATIVE_MONTH_RE.findall(candidate_text)}
+        if not src_months.issubset(cand_months):
+            return False
+    src_urls = set(_NATIVE_URL_RE.findall(source_text))
+    if src_urls and not src_urls.issubset(set(_NATIVE_URL_RE.findall(candidate_text))):
+        return False
+    src_caps = set(_NATIVE_ALL_CAPS_RE.findall(source_text))
+    return not src_caps or src_caps.issubset(set(_NATIVE_ALL_CAPS_RE.findall(candidate_text)))
+
+
 def _guard_local_rewrite_candidate(
     passage: str,
     masked_passage: str,
     factual_spans: dict[str, str],
     candidate: str,
     validator: Callable[[str, str], bool] | None,
+    *,
+    native_factual: bool = False,
 ) -> str | None:
     """Apply the same fact, placeholder and acceptance policy to each backend."""
     decoded = candidate.strip()
@@ -8192,16 +8241,39 @@ def _guard_local_rewrite_candidate(
         return None
     for token, literal in factual_spans.items():
         decoded = decoded.replace(token, literal)
+    facts_ok = (
+        _verify_native_raiw_facts(passage, decoded) if native_factual else verify_text_rewrite_facts(passage, decoded)
+    )
     if (
         decoded != passage.strip()
         and _preserves_dominant_script(passage, decoded)
         and _preserves_rewrite_extent(passage, decoded)
-        and verify_text_rewrite_facts(passage, decoded)
+        and facts_ok
         and _preserves_rewrite_language(masked_passage, candidate)
         and (validator is None or _passes_rewrite_validator(passage, decoded, validator))
     ):
         return decoded
     return None
+
+
+_DEFAULT_LOCAL_REWRITE_GUARD = _guard_local_rewrite_candidate
+
+
+def _apply_local_rewrite_guard(
+    passage: str,
+    masked_passage: str,
+    factual_spans: dict[str, str],
+    candidate: str,
+    validator: Callable[[str, str], bool] | None,
+    *,
+    native_factual: bool,
+) -> str | None:
+    """Invoke ``_guard_local_rewrite_candidate`` while keeping 5-arg monkeypatches compatible."""
+    if native_factual and _guard_local_rewrite_candidate is _DEFAULT_LOCAL_REWRITE_GUARD:
+        return _DEFAULT_LOCAL_REWRITE_GUARD(
+            passage, masked_passage, factual_spans, candidate, validator, native_factual=True
+        )
+    return _guard_local_rewrite_candidate(passage, masked_passage, factual_spans, candidate, validator)
 
 
 def build_text_api_rewriter(
@@ -8291,9 +8363,43 @@ def _render_local_rewrite_prompt(tokenizer: Any, system_prompt: str, masked_pass
     return str(prompt), True
 
 
+_RAIW_ANTICOPY_MIN_WORDS = 40
+_RAIW_ANTICOPY_MAX_TRIGRAM_JACCARD = 0.42
+
+
 def _local_rewrite_sampling(native_factual: bool) -> tuple[float, float]:
     """Return ``(temperature, top_p)`` tuned for native RAIW vs generic rewriters."""
     return (0.85, 0.92) if native_factual else (0.7, 0.9)
+
+
+def _rewrite_trigram_jaccard(source: str, candidate: str) -> float:
+    """Return word-level 3-gram Jaccard similarity between ``source`` and ``candidate``."""
+    src_words = source.lower().split()
+    cand_words = candidate.lower().split()
+    if len(src_words) < 3 or len(cand_words) < 3:
+        return 0.0
+    src_trigrams = set(zip(src_words, src_words[1:], src_words[2:], strict=False))
+    cand_trigrams = set(zip(cand_words, cand_words[1:], cand_words[2:], strict=False))
+    union = src_trigrams | cand_trigrams
+    return len(src_trigrams & cand_trigrams) / len(union) if union else 0.0
+
+
+def _accept_or_record_anticopy(
+    passage: str,
+    checked: str,
+    *,
+    native_factual: bool,
+    best_fallback: tuple[float, str] | None,
+) -> tuple[str | None, tuple[float, str] | None]:
+    """Return ``(accepted, best_fallback)``; retry native RAIW rewrites that copy too closely."""
+    if not native_factual or len(passage.split()) < _RAIW_ANTICOPY_MIN_WORDS:
+        return checked, best_fallback
+    jaccard = _rewrite_trigram_jaccard(passage, checked)
+    if jaccard < _RAIW_ANTICOPY_MAX_TRIGRAM_JACCARD:
+        return checked, best_fallback
+    if best_fallback is None or jaccard < best_fallback[0]:
+        best_fallback = (jaccard, checked)
+    return None, best_fallback
 
 
 def _build_mlx_lm_rewriter(
@@ -8313,8 +8419,10 @@ def _build_mlx_lm_rewriter(
         masked, facts = (passage, {}) if native_factual else _mask_local_rewrite_facts(passage)
         prompt, _ = _render_local_rewrite_prompt(tokenizer, system_prompt, masked)
         max_new = max(64, min(_LOCAL_REWRITE_MAX_NEW_TOKENS, len(tokenizer.encode(prompt)) * 2))
+        best_fallback: tuple[float, str] | None = None
         for attempt in range(3):
             mx.random.seed(seed + attempt)
+            attempt_temp = min(1.0, temperature + 0.05 * attempt) if best_fallback is not None else temperature
             pieces: list[str] = []
             finish_reason = None
             for response in stream_generate(
@@ -8322,16 +8430,24 @@ def _build_mlx_lm_rewriter(
                 tokenizer,
                 prompt=prompt,
                 max_tokens=max_new,
-                sampler=make_sampler(temp=temperature, top_p=top_p),
+                sampler=make_sampler(temp=attempt_temp, top_p=top_p),
                 **generation_options,
             ):
                 pieces.append(response.text)
                 finish_reason = response.finish_reason
             if finish_reason != "stop":
                 continue
-            checked = _guard_local_rewrite_candidate(passage, masked, facts, "".join(pieces), validator)
+            checked = _apply_local_rewrite_guard(
+                passage, masked, facts, "".join(pieces), validator, native_factual=native_factual
+            )
             if checked is not None:
-                return checked
+                accepted, best_fallback = _accept_or_record_anticopy(
+                    passage, checked, native_factual=native_factual, best_fallback=best_fallback
+                )
+                if accepted is not None:
+                    return accepted
+        if best_fallback is not None:
+            return best_fallback[1]
         raise RuntimeError("Text rewrite failed completion, language or acceptance checks after 3 MLX attempts.")
 
     return rewrite
@@ -8367,14 +8483,16 @@ def _build_local_lm_rewriter(
         inputs = tokenizer(prompt, return_tensors="pt", add_special_tokens=not uses_chat_template).to(resolved_device)
         input_len = int(inputs["input_ids"].shape[1])
         max_new = max(64, min(_LOCAL_REWRITE_MAX_NEW_TOKENS, input_len * 2))
+        best_fallback: tuple[float, str] | None = None
         for attempt in range(3):
             cast("Any", torch).manual_seed(seed + attempt)
+            attempt_temp = min(1.0, temperature + 0.05 * attempt) if best_fallback is not None else temperature
             with torch.no_grad():
                 generated = model.generate(
                     **inputs,
                     max_new_tokens=max_new,
                     do_sample=True,
-                    temperature=temperature,
+                    temperature=attempt_temp,
                     top_p=top_p,
                     pad_token_id=tokenizer.eos_token_id,
                 )
@@ -8386,9 +8504,17 @@ def _build_local_lm_rewriter(
             if len(new_tokens) >= max_new and int(new_tokens[-1]) not in stop_ids:
                 continue
             decoded = str(tokenizer.decode(new_tokens, skip_special_tokens=True)).strip()
-            checked = _guard_local_rewrite_candidate(passage, masked_passage, factual_spans, decoded, validator)
+            checked = _apply_local_rewrite_guard(
+                passage, masked_passage, factual_spans, decoded, validator, native_factual=native_factual
+            )
             if checked is not None:
-                return checked
+                accepted, best_fallback = _accept_or_record_anticopy(
+                    passage, checked, native_factual=native_factual, best_fallback=best_fallback
+                )
+                if accepted is not None:
+                    return accepted
+        if best_fallback is not None:
+            return best_fallback[1]
         raise RuntimeError(
             "Text rewrite failed completeness, extent, fact, script, language, placeholder, "
             "non-identity or validator checks after 3 attempts."
@@ -8652,6 +8778,8 @@ def remove_text_invisible(
     rewritten_characters = 0
 
     block_kinds = {"fenced_code", "math_block", "html_block", "markdown_structure", "whitespace"}
+    merge_para_ws = rewriter is None and not allow_partial and _is_raiw_rewriter_model(resolved_model)
+    pending_ws: list[TextSpan] = []
 
     def _flush_cluster() -> None:
         nonlocal rewritten_spans, retained_prose_spans, locked_spans, locked_characters, rewritten_characters
@@ -8679,16 +8807,36 @@ def remove_text_invisible(
             out_chunks.append("".join(sp.text for sp in current_cluster))
         current_cluster.clear()
 
+    def _flush_pending_ws() -> None:
+        for ws in pending_ws:
+            out_chunks.append(ws.text)
+        pending_ws.clear()
+
     for span in spans:
+        if merge_para_ws and span.kind == "whitespace" and current_cluster:
+            pending_ws.append(span)
+            continue
         if span.kind in block_kinds:
             _flush_cluster()
+            _flush_pending_ws()
             out_chunks.append(span.text)
             if span.kind != "whitespace":
                 locked_spans += 1
                 locked_characters += len(span.text)
         else:
+            if pending_ws:
+                cluster_len = sum(len(s.text) for s in current_cluster)
+                ws_len = sum(len(s.text) for s in pending_ws)
+                if cluster_len + ws_len + len(span.text) <= _LOCAL_REWRITE_MAX_CHUNK_CHARS:
+                    for ws in pending_ws:
+                        current_cluster.append(TextSpan(kind="prose", text=ws.text, locked=False))
+                    pending_ws.clear()
+                else:
+                    _flush_cluster()
+                    _flush_pending_ws()
             current_cluster.append(span)
     _flush_cluster()
+    _flush_pending_ws()
 
     if allow_partial and has_prose and rewritten_spans == 0:
         raise RuntimeError("Text regeneration rejected every prose cluster; no output was written.")

@@ -4366,6 +4366,12 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   `split_protected_text_spans` locks fenced code blocks, inline code, display and
   inline LaTeX math, URLs, file paths, HTML blocks/tags, hashtag-only lines, and Markdown structure,
   substituting `[[RAIW_SPAN_k]]` placeholders during paragraph rewriting.
+  Native `raiw-text-rewriter-*` backends sample at `temperature=0.85, top_p=0.92`,
+  group consecutive prose paragraphs up to `_LOCAL_REWRITE_MAX_CHUNK_CHARS` to preserve
+  cross-paragraph context and closing questions, verify concrete facts via `_verify_native_raiw_facts`
+  (exact digits, months/dates, URLs, ALL-CAPS terms, script, length), and retry passages of at least
+  40 words whose candidate trigram Jaccard overlap stays at or above `0.42`
+  (bumping temperature by `+0.05` per retry and falling back to the lowest-overlap valid candidate).
   A leading UTF-8 BOM is kept outside the prose and first-line Markdown syntax.
   Single-dollar math requires non-whitespace at both inner edges and a closing
   dollar not followed by a digit, so separate currency amounts do not lock the
