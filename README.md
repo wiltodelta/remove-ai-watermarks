@@ -1,5 +1,7 @@
 # Remove AI Watermarks
 
+By [Victor Kuznetsov](https://wiltodelta.com/) · [project page](https://wiltodelta.com/projects/remove-ai-watermarks/) · hosted at [raiw.cc](https://raiw.cc).
+
 Remove AI provenance marks from images, video, and audio you generated yourself:
 
 - known visible labels such as the Google Gemini sparkle watermark and vendor text marks;

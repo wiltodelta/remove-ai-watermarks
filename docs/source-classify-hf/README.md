@@ -70,6 +70,8 @@ model-index:
 
 # RAIW multi-provider source-pipeline classifier (`multi-provider-source-v11`)
 
+By [Victor Kuznetsov](https://wiltodelta.com/) · [project page](https://wiltodelta.com/projects/raiw-source-classify/) · part of [remove-ai-watermarks](https://github.com/wiltodelta/remove-ai-watermarks) and [raiw.cc](https://raiw.cc).
+
 This repository contains the unified (`61.38 MB`), CPU-only, Apache-2.0, pickle-free (`allow_pickle=False`) **AI image detector** and open-set **10-provider source-pipeline classifier** (`openai`, `google`, `bytedance`, `flux`, `stable_diffusion`, `meta`, `midjourney`, `ideogram`, `firefly`, `xai` plus `unknown`, also mirrored at [`wiltodelta/ai-image-detector`](https://huggingface.co/wiltodelta/ai-image-detector)). It combines a `512-d` unresampled pixel-forensics branch with a dual-branch ONNX `ViT-S/16@384` for Stage-2 model/export version attribution (`version_subfamily`) and calibrated binary synthetic detection (`synthetic_detected`, `synthetic_probability`) under foreign resize, social recompression, localized inpainting, and container transcoding.
 
 ![20-detector AI image detector benchmark card](benchmark-card.png)
