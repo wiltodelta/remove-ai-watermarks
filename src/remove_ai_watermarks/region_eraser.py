@@ -191,6 +191,40 @@ def _padded_crop_box(
     return x0, y0, x1, y1
 
 
+def _inpaint_alpha_plane(
+    alpha: NDArray[Any],
+    mask: NDArray[Any],
+    *,
+    radius: int = 6,
+    flag: int = cv2.INPAINT_TELEA,
+) -> NDArray[Any]:
+    """Inpaint a BGRA alpha plane across ``mask`` when the mask borders transparency.
+
+    Opaque or non-transparent alpha planes (including smooth gradients) stay
+    bit-exact unchanged; a mark stamped onto a transparent region (``alpha == 0``
+    in the immediate border around ``mask``, ``alpha > 0`` inside ``mask``) has
+    its alpha inpainted from the surrounding transparency so no dark silhouette
+    survives in the output PNG.
+    """
+    h, w = alpha.shape[:2]
+    box = _padded_crop_box(mask, h, w, pad_frac=0.05, pad_min=max(16, int(radius) * 3))
+    if box is None:
+        return alpha
+    x0, y0, x1, y1 = box
+    crop_alpha = alpha[y0:y1, x0:x1]
+    crop_mask = mask[y0:y1, x0:x1]
+    hole = crop_mask > 0
+    if not hole.any() or not np.any(crop_alpha[hole] > 0):
+        return alpha
+    ring = (cv2.dilate(hole.astype(np.uint8), np.ones((5, 5), np.uint8)) > 0) & (~hole)
+    if not ring.any() or not np.any(crop_alpha[ring] == 0):
+        return alpha
+    filled = cv2.inpaint(np.ascontiguousarray(crop_alpha), crop_mask, radius, flag)
+    out = alpha.copy()
+    out[y0:y1, x0:x1][hole] = filled[hole]
+    return out
+
+
 def erase_cv2(
     image_bgr: NDArray[Any],
     mask: NDArray[Any],
@@ -201,8 +235,9 @@ def erase_cv2(
     """Inpaint ``mask`` with classical cv2 inpainting (CPU, no extra deps).
 
     Accepts 1-/3-channel BGR (passed straight to ``cv2.inpaint``) and 4-channel
-    BGRA: ``cv2.inpaint`` rejects 4 channels, so the alpha plane is split off,
-    the BGR is inpainted, and alpha is re-attached unchanged.
+    BGRA: ``cv2.inpaint`` rejects 4 channels, so BGR and alpha are inpainted
+    separately (uniform alpha planes stay untouched; marks stamped over
+    transparent pixels clear to their surrounding alpha).
 
     A deeper-than-8-bit source is filled through :func:`_erase_via_uint8`: OpenCV's
     inpaint takes 16-bit only as a single channel, so 16-bit colour would otherwise
@@ -223,7 +258,8 @@ def erase_cv2(
         filled = cv2.inpaint(work_img, work_mask, radius, flag)
     elif work_img.ndim == 3 and work_img.shape[2] == 4:
         bgr = cv2.inpaint(work_img[:, :, :3], work_mask, radius, flag)
-        filled = np.dstack([bgr, work_img[:, :, 3]])
+        alpha = _inpaint_alpha_plane(work_img[:, :, 3], work_mask, radius=radius, flag=flag)
+        filled = np.dstack([bgr, alpha])
     else:
         filled = cv2.inpaint(work_img, work_mask, radius, flag)
     if not use_crop:
@@ -375,7 +411,8 @@ def erase_lama(image_bgr: NDArray[Any], mask: NDArray[Any]) -> NDArray[Any]:
 
     Like ``erase_cv2``, accepts 1-channel (grayscale) and 4-channel (BGRA) input:
     LaMa runs on 3-channel BGR, so grayscale is promoted to BGR (result demoted
-    back) and a BGRA alpha plane is split off and re-attached unchanged. Without
+    back) and a BGRA alpha plane is split off, inpainted when the mask borders
+    transparency, and re-attached. Without
     this the ``cv2.cvtColor(..., BGR2RGB)`` below would crash on grayscale and
     silently drop alpha on BGRA.
 
@@ -391,7 +428,8 @@ def erase_lama(image_bgr: NDArray[Any], mask: NDArray[Any]) -> NDArray[Any]:
         return cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
     if image_bgr.ndim == 3 and image_bgr.shape[2] == 4:
         bgr = erase_lama(np.ascontiguousarray(image_bgr[:, :, :3]), mask)
-        return np.dstack([bgr, image_bgr[:, :, 3]])
+        alpha = _inpaint_alpha_plane(image_bgr[:, :, 3], mask)
+        return np.dstack([bgr, alpha])
     session = _get_lama_session()
     inp = session.get_inputs()  # type: ignore[attr-defined]
     img_name, mask_name = inp[0].name, inp[1].name
@@ -478,6 +516,8 @@ def _apply_migan_crop(
         destination[hole] = filled[hole]
     else:
         _paste_scaled_uint8_fill(destination, filled, crop_mask, scale, image_bgr.dtype)
+    if image_bgr.ndim == 3 and image_bgr.shape[2] == 4:
+        region[..., 3] = _inpaint_alpha_plane(region[..., 3], crop_mask)
     return result
 
 

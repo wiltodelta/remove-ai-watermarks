@@ -32,6 +32,7 @@ endpoint contract or supply a compatible waveform/pixel decoder.
 | `com.ottxp.koltheia.photonote.1` | fingerprint | `koltheia.ottxp.com/api/softbinding/v1` | request contract unverified | ? | ? |
 | `com.art-koffee.phash.1` | fingerprint | `www.art-koffee.com/c2pa/v1` | request contract unverified | ? | ? |
 | `no.incremental.jeevo.videoseal-1.0` / `.audioseal-0.2` | watermark | `api.jeevo.ai/v1/softbinding` | request contract unverified | ? | ? |
+| `com.widar.watermark.1` | watermark | `api.widar.com/c2pa/softbinding` | request contract unverified | ? | ? |
 
 The Etchv, KolTheia, and ArtKoffee endpoints are declared in the [upstream registry revision that introduced them](https://github.com/c2pa-org/softbinding-algorithm-list/blob/529093be86d6b6dad6f0fb912a138740f2b5d2b4/softbinding-algorithm-list.json).
 The registry records their URLs; the providers' request and privacy contracts have not
@@ -60,7 +61,9 @@ add `com.etchv.watermark.1` (`https://api.etchv.com/c2pa/v1`),
 `com.art-koffee.phash.1` (`https://www.art-koffee.com/c2pa/v1`) for images, and
 `no.incremental.jeevo.videoseal-1.0` / `no.incremental.jeevo.audioseal-0.2`
 (`https://api.jeevo.ai/v1/softbinding`) for Jeevo (Incremental AS) deployments
-of Meta FAIR Video Seal 1.0 and AudioSeal 0.2.1.
+of Meta FAIR Video Seal 1.0 and AudioSeal 0.2.1, and `com.widar.watermark.1`
+(`https://api.widar.com/c2pa/softbinding`) for widar's invisible watermark across
+audio, image, text, and video.
 These are registry declarations, not measured
 resolution contracts. No endpoint request was made; their required inputs and
 content/digest exposure remain unknown. No decoder or resolver is integrated.

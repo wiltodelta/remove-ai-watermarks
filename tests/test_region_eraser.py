@@ -113,8 +113,19 @@ class TestNonBgrInputs:
         bgra[..., 3] = 200  # opaque-ish alpha plane
         out = erase(bgra, boxes=[(40, 40, 20, 20)], backend="cv2", dilate=0)
         assert out.shape == bgra.shape
-        # alpha plane is carried through unchanged
+        # uniform alpha plane stays unchanged
         assert np.array_equal(out[..., 3], bgra[..., 3])
+
+    def test_bgra_inpaints_opaque_mark_over_transparent_background(self):
+        bgra = np.zeros((100, 100, 4), np.uint8)
+        bgra[10:30, 10:30, :3] = 180
+        bgra[10:30, 10:30, 3] = 255  # unmasked artwork stays opaque
+        bgra[50:70, 50:70, :3] = 240
+        bgra[50:70, 50:70, 3] = 200  # opaque mark stamped over transparent background
+        out = erase(bgra, boxes=[(50, 50, 20, 20)], backend="cv2", dilate=2)
+        assert out.shape == bgra.shape
+        assert np.all(out[50:70, 50:70, 3] == 0)
+        assert np.array_equal(out[10:30, 10:30], bgra[10:30, 10:30])
 
 
 class TestBackendTable:
@@ -207,7 +218,18 @@ class TestLamaChannelHandling:
         bgra[..., 3] = 200  # opaque-ish alpha plane
         out = erase(bgra, boxes=[(40, 40, 20, 20)], backend="lama")
         assert out.shape == bgra.shape
-        assert np.array_equal(out[..., 3], bgra[..., 3])  # alpha carried through unchanged
+        assert np.array_equal(out[..., 3], bgra[..., 3])  # uniform alpha stays unchanged
+
+    @pytest.mark.usefixtures("_fake_lama")
+    def test_bgra_inpaints_opaque_mark_over_transparent_background(self):
+        bgra = np.zeros((100, 100, 4), np.uint8)
+        bgra[10:30, 10:30, 3] = 255
+        bgra[50:70, 50:70, :3] = 240
+        bgra[50:70, 50:70, 3] = 200
+        out = erase(bgra, boxes=[(50, 50, 20, 20)], backend="lama", dilate=2)
+        assert out.shape == bgra.shape
+        assert np.all(out[50:70, 50:70, 3] == 0)
+        assert np.all(out[10:30, 10:30, 3] == 255)
 
 
 class TestMiganBackend:
@@ -278,6 +300,17 @@ class TestMiganWrapper:
         hole = self.captured["mask"][0, 0] == 0
         assert hole.any()
         assert int(fed[:, hole].max()) < 120
+
+    @pytest.mark.usefixtures("_fake_migan")
+    def test_bgra_inpaints_opaque_mark_over_transparent_background(self):
+        bgra = np.zeros((100, 100, 4), np.uint8)
+        bgra[10:30, 10:30, 3] = 255
+        bgra[50:70, 50:70, :3] = 240
+        bgra[50:70, 50:70, 3] = 200
+        out = erase(bgra, boxes=[(50, 50, 20, 20)], backend="migan", dilate=2)
+        assert out.shape == bgra.shape
+        assert np.all(out[50:70, 50:70, 3] == 0)
+        assert np.all(out[10:30, 10:30, 3] == 255)
 
     @pytest.mark.usefixtures("_fake_migan")
     def test_crops_around_mask_so_onnx_input_is_bounded(self):

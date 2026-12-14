@@ -107,6 +107,7 @@ def test_packaged_snapshot_preserves_published_resolution_apis():
         "com.art-koffee.phash.1": ("https://www.art-koffee.com/c2pa/v1",),
         "no.incremental.jeevo.videoseal-1.0": ("https://api.jeevo.ai/v1/softbinding",),
         "no.incremental.jeevo.audioseal-0.2": ("https://api.jeevo.ai/v1/softbinding",),
+        "com.widar.watermark.1": ("https://api.widar.com/c2pa/softbinding",),
     }
     packaged = {entry.algorithm: entry.resolution_apis for entry in C2PA_SOFT_BINDING_REGISTRY}
 
