@@ -221,6 +221,38 @@ def remove_visible(
     return report.image, report.labels
 
 
+def _run_auto_marks_with_alpha(
+    loaded: _VisibleInput,
+    *,
+    sensitivity: Sensitivity,
+    backend: Backend,
+) -> tuple[VisibleRemovalResult, NDArray[Any] | None]:
+    """Run auto visible-mark removal while letting transparent BGRA alpha planes clean too."""
+    import numpy as np
+
+    from remove_ai_watermarks import watermark_registry
+
+    work_image = (
+        np.dstack([loaded.bgr, loaded.alpha])
+        if loaded.alpha is not None and loaded.bgr.ndim == 3 and loaded.bgr.shape[2] == 3
+        else loaded.bgr
+    )
+    report = watermark_registry.remove_auto_marks_detailed(
+        work_image,
+        sensitivity=sensitivity,
+        provenance=loaded.provenance,
+        vetoed_marks=loaded.vetoed_marks,
+        backend=backend,
+    )
+    out_alpha = loaded.alpha
+    if loaded.alpha is not None and report.image.ndim == 3 and report.image.shape[2] == 4:
+        from dataclasses import replace
+
+        out_alpha = report.image[:, :, 3]
+        report = replace(report, image=report.image[:, :, :3])
+    return report, out_alpha
+
+
 def remove_visible_detailed(
     source: str | Path | NDArray[Any],
     output: str | Path | None = None,
@@ -245,16 +277,16 @@ def remove_visible_detailed(
 
     watermark_registry.validate_sensitivity(sensitivity)
     loaded = _load_visible_input(source)
-    report = watermark_registry.remove_auto_marks_detailed(
-        loaded.bgr,
-        sensitivity=sensitivity,
-        provenance=loaded.provenance,
-        vetoed_marks=loaded.vetoed_marks,
-        backend=backend,
-    )
+    report, out_alpha = _run_auto_marks_with_alpha(loaded, sensitivity=sensitivity, backend=backend)
     if output is not None:
         _write_visible_result(
-            loaded,
+            _VisibleInput(
+                bgr=loaded.bgr,
+                alpha=out_alpha,
+                path=loaded.path,
+                provenance=loaded.provenance,
+                vetoed_marks=loaded.vetoed_marks,
+            ),
             report.image,
             report.labels,
             output,
@@ -838,17 +870,9 @@ def _run_batch_one(
         # output directory once produced zero files and still exited 0 (Tier E).
         # Always read the ORIGINAL: a stale out_path from a previous run must not be
         # re-processed as if it were the input.
-        from remove_ai_watermarks import watermark_registry
-
         loaded = _load_visible_input(img_path)
-        visible = watermark_registry.remove_auto_marks_detailed(
-            loaded.bgr,
-            sensitivity=sensitivity,
-            provenance=loaded.provenance,
-            vetoed_marks=loaded.vetoed_marks,
-            backend=backend,
-        )
-        if not _publish_image(out_path, visible.image, loaded.alpha, display_tags_from=img_path):
+        visible, out_alpha = _run_auto_marks_with_alpha(loaded, sensitivity=sensitivity, backend=backend)
+        if not _publish_image(out_path, visible.image, out_alpha, display_tags_from=img_path):
             raise OSError(f"failed to write output (is the destination writable?): {out_path}")
         return BatchItemResult(img_path, out_path, mode, visible.status, visible.marks)
 

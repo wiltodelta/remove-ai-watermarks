@@ -569,6 +569,51 @@ class TestRemoveBatchLibrary:
         assert [p.name for p, _ in summary.errors] == ["broken.png"]
         assert (out / "good.png").exists()
 
+    def test_remove_visible_clears_alpha_over_transparent_background(self, tmp_path, monkeypatch):
+        """A visible mark stamped onto transparent RGBA pixels must clear alpha too."""
+        from remove_ai_watermarks import api, image_io, region_eraser, watermark_registry
+        from remove_ai_watermarks.watermark_registry import MarkRemovalResult, VisibleRemovalResult
+
+        src = tmp_path / "logo.png"
+        dst = tmp_path / "clean.png"
+        bgra = np.zeros((100, 100, 4), np.uint8)
+        bgra[10:30, 10:30, :3] = 180
+        bgra[10:30, 10:30, 3] = 255
+        bgra[60:80, 60:80, :3] = 240
+        bgra[60:80, 60:80, 3] = 200
+        assert image_io.imwrite(src, bgra)
+
+        def _fake_remove(image, **_kwargs):
+            out = region_eraser.erase(image, boxes=[(60, 60, 20, 20)], backend="cv2", dilate=2)
+            return VisibleRemovalResult(
+                image=out,
+                marks=(
+                    MarkRemovalResult(
+                        key="synthetic",
+                        label="Synthetic mark",
+                        location="bottom-right",
+                        region=(60, 60, 20, 20),
+                        mask_bbox=(60, 60, 20, 20),
+                        backend="cv2",
+                        confidence_before=0.9,
+                        confidence_after=0.0,
+                        status="cleaned",
+                    ),
+                ),
+            )
+
+        monkeypatch.setattr(watermark_registry, "remove_auto_marks_detailed", _fake_remove)
+
+        result_bgr, labels = api.remove_visible(src, dst, backend="cv2", strip_metadata=False)
+
+        assert result_bgr.shape == (100, 100, 3)
+        assert labels == ["Synthetic mark"]
+        written_bgr, written_alpha = image_io.read_bgr_and_alpha(dst)
+        assert written_bgr is not None
+        assert written_alpha is not None
+        assert np.all(written_alpha[60:80, 60:80] == 0)
+        assert np.all(written_alpha[10:30, 10:30] == 255)
+
     def test_a_failed_write_is_counted_not_swallowed(self, tmp_path, monkeypatch):
         """Tier E: a read-only output directory once produced zero files and exit 0."""
         from remove_ai_watermarks import api, image_io
