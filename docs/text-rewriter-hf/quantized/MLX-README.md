@@ -52,7 +52,7 @@ model-index:
             value: 95.5
 ---
 
-# RAIW Factual AI Text Humanizer 9B - MLX 4-bit (`qwen35-9b-v7-dpo`)
+# RAIW Factual AI Text Humanizer 9B - MLX 4-bit (`qwen35-9b-v9-dpo`)
 
 Apple Silicon 4-bit (`q_bits=4, q_group_size=64`, **4.69 GiB**) MLX quantization of [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) (`Qwen/Qwen3.5-9B`, Apache-2.0) built with `mlx-lm`. Automatically selected by `remove-ai-watermarks text invisible --rewriter-backend mlx`.
 

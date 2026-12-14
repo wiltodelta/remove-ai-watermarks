@@ -288,7 +288,7 @@ def test_split_protected_text_spans_locks_hashtag_lines_only():
 @pytest.mark.parametrize(
     ("model_id", "expected_temp", "expected_top_p"),
     [
-        ("wiltodelta/raiw-text-rewriter-9b-mlx-4bit", 0.85, 0.92),
+        ("wiltodelta/raiw-text-rewriter-9b-mlx-4bit", 1.0, 0.95),
         ("Qwen/Qwen3-8B", 0.7, 0.9),
     ],
 )
@@ -390,7 +390,7 @@ def test_raiw_rewriter_retries_high_overlap_copy_and_falls_back_cleanly(monkeypa
         "wiltodelta/raiw-text-rewriter-9b-mlx-4bit", "sys", device="cpu", seed=0, validator=None
     )
     assert rewrite(passage) == fresh_rewrite
-    assert temps == [0.85, 0.9]
+    assert temps == [1.0, 1.04]
 
     # Case 2: all 3 attempts stay high-overlap -> gracefully returns lowest-overlap fallback
     slightly_less_overlap = high_overlap.replace("maintains climate-controlled", "operates temperature-controlled")

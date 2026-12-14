@@ -8369,7 +8369,12 @@ _RAIW_ANTICOPY_MAX_TRIGRAM_JACCARD = 0.42
 
 def _local_rewrite_sampling(native_factual: bool) -> tuple[float, float]:
     """Return ``(temperature, top_p)`` tuned for native RAIW vs generic rewriters."""
-    return (0.85, 0.92) if native_factual else (0.7, 0.9)
+    return (1.0, 0.95) if native_factual else (0.7, 0.9)
+
+
+def _local_rewrite_attempt_temperature(temperature: float, attempt: int, *, has_fallback: bool) -> float:
+    """Bump sampling temperature slightly on anti-copy retries while capping at 1.08."""
+    return min(1.08, round(temperature + 0.04 * attempt, 4)) if has_fallback else temperature
 
 
 def _rewrite_trigram_jaccard(source: str, candidate: str) -> float:
@@ -8422,7 +8427,9 @@ def _build_mlx_lm_rewriter(
         best_fallback: tuple[float, str] | None = None
         for attempt in range(3):
             mx.random.seed(seed + attempt)
-            attempt_temp = min(1.0, temperature + 0.05 * attempt) if best_fallback is not None else temperature
+            attempt_temp = _local_rewrite_attempt_temperature(
+                temperature, attempt, has_fallback=best_fallback is not None
+            )
             pieces: list[str] = []
             finish_reason = None
             for response in stream_generate(
@@ -8486,7 +8493,9 @@ def _build_local_lm_rewriter(
         best_fallback: tuple[float, str] | None = None
         for attempt in range(3):
             cast("Any", torch).manual_seed(seed + attempt)
-            attempt_temp = min(1.0, temperature + 0.05 * attempt) if best_fallback is not None else temperature
+            attempt_temp = _local_rewrite_attempt_temperature(
+                temperature, attempt, has_fallback=best_fallback is not None
+            )
             with torch.no_grad():
                 generated = model.generate(
                     **inputs,

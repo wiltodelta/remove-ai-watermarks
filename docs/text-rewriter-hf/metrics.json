@@ -1,8 +1,8 @@
 {
   "model_id": "wiltodelta/raiw-text-rewriter-9b",
-  "checkpoint_tag": "qwen35-9b-v7-dpo",
+  "checkpoint_tag": "qwen35-9b-v9-dpo",
   "base_model": "Qwen/Qwen3.5-9B",
-  "warm_start_from": "qwen35-9b-v6-dpo",
+  "warm_start_from": "qwen35-9b-v8-dpo",
   "license": "apache-2.0",
   "dtype": "bfloat16",
   "languages": ["en", "ru", "de", "fr", "es", "pt", "zh", "ja", "ko"],
@@ -60,6 +60,13 @@
     "ai_count": 1,
     "mean_ai_prob": 0.0727,
     "median_ai_prob": 0.0001
+  },
+  "evaluation_1shot_v9_180_9lang": {
+    "total": 180,
+    "num_exact_count": 177,
+    "num_exact_rate": 0.983,
+    "md_ok_count": 174,
+    "md_ok_rate": 0.967
   },
   "compact_4b_reference_v6": {
     "model_id": "wiltodelta/raiw-text-rewriter-4b",
