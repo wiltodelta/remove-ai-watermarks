@@ -46,13 +46,13 @@ model-index:
             value: 100.0
           - name: Overall AI Recall (378)
             type: recall
-            value: 86.2
+            value: 84.9
           - name: Native AI Recall (125)
             type: recall
-            value: 95.2
+            value: 96.0
           - name: Transcoded Arena AI Recall (253)
             type: recall
-            value: 81.8
+            value: 79.4
       - task:
           type: image-classification
           name: Open-Set AI Image Detection (Sealed Test)
@@ -65,14 +65,14 @@ model-index:
             value: 0.9996
           - name: Native Synthetic Recall
             type: recall
-            value: 97.25
+            value: 97.16
 ---
 
-# RAIW multi-provider source-pipeline classifier (`multi-provider-source-v11`)
+# RAIW multi-provider source-pipeline classifier (`multi-provider-source-v12`)
 
 By [Victor Kuznetsov](https://wiltodelta.com/) · [project page](https://wiltodelta.com/projects/raiw-source-classify/) · part of [remove-ai-watermarks](https://github.com/wiltodelta/remove-ai-watermarks) and [raiw.cc](https://raiw.cc).
 
-This repository contains the unified (`61.38 MB`), CPU-only, Apache-2.0, pickle-free (`allow_pickle=False`) **AI image detector** and open-set **10-provider source-pipeline classifier** (`openai`, `google`, `bytedance`, `flux`, `stable_diffusion`, `meta`, `midjourney`, `ideogram`, `firefly`, `xai` plus `unknown`, also mirrored at [`wiltodelta/ai-image-detector`](https://huggingface.co/wiltodelta/ai-image-detector)). It combines a `512-d` unresampled pixel-forensics branch with a dual-branch ONNX `ViT-S/16@384` for Stage-2 model/export version attribution (`version_subfamily`) and calibrated binary synthetic detection (`synthetic_detected`, `synthetic_probability`) under foreign resize, social recompression, localized inpainting, and container transcoding.
+This repository contains the unified (`61.34 MB`), CPU-only, Apache-2.0, pickle-free (`allow_pickle=False`) **AI image detector** and open-set **10-provider source-pipeline classifier** (`openai`, `google`, `bytedance`, `flux`, `stable_diffusion`, `meta`, `midjourney`, `ideogram`, `firefly`, `xai` plus `unknown`, also mirrored at [`wiltodelta/ai-image-detector`](https://huggingface.co/wiltodelta/ai-image-detector)). It combines a `512-d` unresampled pixel-forensics branch with a dual-branch ONNX `ViT-S/16@384` for Stage-2 model/export version attribution (`version_subfamily`) and calibrated binary synthetic detection (`synthetic_detected`, `synthetic_probability`) under foreign resize, social recompression, localized inpainting, and container transcoding.
 
 ![20-detector AI image detector benchmark card](benchmark-card.png)
 
@@ -90,7 +90,7 @@ Evaluated on the reproducible 578-image open benchmark (`200` non-AI false-posit
 
 | Model | License | Weights | CPU ms | Non-AI FPR (200 traps) | AI Recall (378) | Provider + version |
 |---|---|---:|---:|---:|---:|---|
-| **`wiltodelta/raiw-source-classify`** | **Apache-2.0** | **61.4 MB** | **336 ms** | **0.0%** | **86.2%** (95.2% native) | **10 families + version** |
+| **`wiltodelta/raiw-source-classify`** | **Apache-2.0** | **61.3 MB** | **354 ms** | **0.0%** | **84.9%** (96.0% native) | **10 families + version** |
 | `s-gehring/detectra-openfake` | CC-BY-NC-4.0 (non-commercial) | 29 MB | 305 ms | 0.0% | 91.5% | No |
 | `OwensLab/commfor-model-384` | MIT | 83 MB | 260 ms | 0.0% | 57.1% | No |
 | `abacusai/Smaug-AI-Image-Detector` | Apache-2.0 | 837 MB | 29,473 ms | 3.5% | 85.2% | No |
@@ -174,7 +174,7 @@ uv run https://raw.githubusercontent.com/wiltodelta/raiw-source-classify/main/be
 uv run https://huggingface.co/wiltodelta/raiw-source-classify/resolve/main/benchmark.py --tier frontier
 ```
 
-The verified `multi-provider-source-v11.npz` bundle is published identically on [Hugging Face](https://huggingface.co/wiltodelta/raiw-source-classify) and [GitHub Releases](https://github.com/wiltodelta/raiw-source-classify/releases) (automatic SHA-256-verified fallback when Hugging Face is unreachable). Try it in your browser on the [Remove AI Watermarks Hugging Face Space](https://huggingface.co/spaces/wiltodelta/remove-ai-watermarks) or at [raiw.cc](https://raiw.cc). Set `RAIW_SOURCE_CLASSIFY_WEIGHTS` to `multi-provider-source-v11.npz` or its parent directory for air-gapped deployments.
+The verified `multi-provider-source-v12.npz` bundle is published identically on [Hugging Face](https://huggingface.co/wiltodelta/raiw-source-classify) and [GitHub Releases](https://github.com/wiltodelta/raiw-source-classify/releases) (automatic SHA-256-verified fallback when Hugging Face is unreachable). Try it in your browser on the [Remove AI Watermarks Hugging Face Space](https://huggingface.co/spaces/wiltodelta/remove-ai-watermarks) or at [raiw.cc](https://raiw.cc). Set `RAIW_SOURCE_CLASSIFY_WEIGHTS` to `multi-provider-source-v12.npz` or its parent directory for air-gapped deployments.
 
 ## Model architecture
 
@@ -191,8 +191,8 @@ The verified `multi-provider-source-v11.npz` bundle is published identically on 
   - Anchored `180-d -> 96-d -> 1` global synthetic fusion head (incorporating `57-d` Block-D camera sensor physics), a `76-d -> 48-d -> 1` bidirectional 2-view Pass-1/Pass-2 gray-zone rescue/veto head (`_SynDualHeadV11`), and a `42-d -> 40-d -> 1` `_LocalEditHeadV9` spatial-anomaly head combining the `68-d` dual-branch ViT output, Pass-2 tile contrast, bounded `11`-channel Stage-1.5 physics acceptance vector, the `26-d` codec-invariant born-digital graphics score, and the `32-d` regime block.
 - **Stage 2 (`9` stacked blended + multimodal residual version heads, `666-d` + ArcFace/ViT residual):**
   - Vectorized `HistGradientBoosting` tree ensembles blended with standardized linear heads (`666-d`) and multimodal `_MMStage2HeadV8` residual version heads (`SubCenterArcFace` + ViT + regime) to predict the canonical model/export subfamily (`version_subfamily`).
-- **Artifact:** `multi-provider-source-v11.npz` (`allow_pickle=False`, `61.38 MB`)
-- **SHA-256:** `ff53f60e648ec7501a53f32c4332ac8c1a4d4d2a55fa30fc9be6a9f4d4a31a8b`
+- **Artifact:** `multi-provider-source-v12.npz` (`allow_pickle=False`, `61.34 MB`)
+- **SHA-256:** `ea7cae972b4bd300653692a9a2ace5a88e6bd896a473c2424bf70cfdf2d53a77`
 
 The artifact contains only learned parameters, weight-fp16 ONNX graph bytes, normalization constants, tree arrays, labels, and calibrated thresholds. It does not contain training images, paths, image hashes, embeddings, or a training catalog.
 
@@ -205,19 +205,19 @@ Interactive 20-model comparison matrix: [`wiltodelta/ai-image-detector-leaderboa
 Evaluated end-to-end via `classify_source` on `200` non-AI false-positive traps (`50` camera photos, `50` UI screenshots, `50` science diagrams, `50` scanned documents), `125` untouched native AI exports (`25` each across FLUX.1-dev, GPT-Image-1, Gemini Nano Banana Pro, SDXL, Midjourney v6.1), and `253` square-resized/transcoded crowd-arena AI images (`Rapidata` and `bitmind` `1024x1024` JPEG/WebP/PNG):
 
 - **Non-AI false-positive rate (`200` traps):** **`0.0%` (`0 / 200`)** across all four slices (`0%` camera photo, `0%` UI screenshot, `0%` science diagram, `0%` scanned document) and **`100.0%` precision**.
-- **Overall AI detection (`378`):** **`86.2%` binary synthetic recall** (`326 / 378`) and **`38.1%` exact generator attribution** (`44.2%` when classified).
-- **Native AI exports (`125`):** **`95.2%` binary synthetic recall** (`119 / 125`) and **`72.0%` exact generator attribution** (`90 / 125`; `75.6%` when classified).
-- **Transcoded crowd-arena AI (`253`):** **`81.8%` binary synthetic recall** (`207 / 253`) and **`21.3%` exact generator attribution** (`54 / 253`, keeping honest `unknown` abstention when provider identity is unrecoverable; **`336.4 ms`** median single-image CPU latency).
+- **Overall AI detection (`378`):** **`84.9%` binary synthetic recall** (`321 / 378`) and **`41.0%` exact generator attribution** (`48.3%` when classified).
+- **Native AI exports (`125`):** **`96.0%` binary synthetic recall** (`120 / 125`) and **`73.6%` exact generator attribution** (`92 / 125`; `76.7%` when classified).
+- **Transcoded crowd-arena AI (`253`):** **`79.4%` binary synthetic recall** (`201 / 253`) and **`24.9%` exact generator attribution** (`63 / 253`, keeping honest `unknown` abstention when provider identity is unrecoverable).
 
 ### Internal locked test & external blind multi-variety verification
 
 The operating point was selected strictly on parent-disjoint calibration partitions (`parent_sha256` grouped). Across sealed held-out benchmarks:
 
-- **End-to-end RGB + ViT on `4,421` resolved `locked_test` parents (`2,074` supported AI + `2,347` real non-AI across 15 real varieties):** **`0.30%` real synthetic FPR** (`7 / 2,347` false positives; **`0.00%` real provider FPR**, `0 / 2,347`), **`97.25%` native synthetic recall** (**`94.21%` exact provider recall**; **`0.9996` ROC-AUC / `0.9996` PR-AUC**), and **`83.70%` synthetic recall** (**`57.47%` exact provider recall**) after forced `1024x1024` JPEG/WebP arena transcoding across all 10 provider families (`0.51%` transcoded real FPR, `0 / 2,347` transcoded real provider FPR, `0.9897` ROC-AUC).
-- **Sealed 12-unseen-family open-world generator benchmark (`480` native + transcoded views across 12 unseen generator families):** **`85.83%` binary synthetic recall** with **`96.04%` honest `label="unknown"` abstention** (and `60.71%` recall / `96.43%` abstention on the `84`-view historical foreign-generator panel).
-- **External `AI Detector Arena v0.1` (`2,038` images across 17 generators + 6 studio/real categories):** **`3.92%` real FPR** (`40 / 1,020`), **`92.59%` pixels-only F1** (`93.04` combined score; **`93.50` full combined score** with provenance/visible marks, `0.9692` ROC-AUC).
-- **External blind `selective-v8` end-to-end RGB + ViT (`1,512` untouched real-variety parents):** **`0 / 965` (`0.00%` FPR)** across all camera photo (`0 / 25`), `diagram` (`0 / 305`), `document` (`0 / 308`), and `interface` (`0 / 327`) parents, `1 / 332` on `vector`, and `4 / 215` on `game_art` (`5 / 1,512 = 0.33%` overall synthetic FPR; **`0 / 1,512` provider FPR**; `1 / 2,267 = 0.04%` across all `2,267` `512-d` rows; `0 / 60` on real phone scanned documents).
-- **External in-the-wild social/news benchmark (`WildAIGC-Bench V3`, `1,238` images):** **`1.72%` real FPR** (`11 / 638` real posts) with **`19.00%` pixels-only processed AI recall** (`19.67%` full processed recall, `20.67%` raw recall, `0.7042` ROC-AUC).
+- **End-to-end RGB + ViT on `4,421` resolved `locked_test` parents (`2,074` supported AI + `2,347` real non-AI across 15 real varieties):** **`0.26%` real synthetic FPR** (`6 / 2,347` false positives; **`0.00%` real provider FPR**, `0 / 2,347`), **`97.16%` native synthetic recall** (**`93.54%` exact provider recall**; **`0.9996` ROC-AUC / `0.9995` PR-AUC**), and **`83.12%` synthetic recall** (**`56.56%` exact provider recall**) after forced `1024x1024` JPEG/WebP arena transcoding across all 10 provider families (`0.26%` transcoded real FPR, `6 / 2,347`, `0 / 2,347` transcoded real provider FPR, `0.9900` ROC-AUC).
+- **Sealed 12-unseen-family open-world generator benchmark (`480` native + transcoded views across 12 unseen generator families):** **`82.92%` binary synthetic recall** with **`93.33%` honest `label="unknown"` abstention** (and `60.71%` recall / `96.43%` abstention on the `84`-view historical foreign-generator panel).
+- **External `AI Detector Arena v0.1` (`2,038` images across 17 generators + 6 studio/real categories):** **`2.45%` real FPR** (`25 / 1,020`), **`93.24%` pixels-only F1** (**`93.78` combined score**; **`94.25` full combined score** with provenance/visible marks, **`0.9773` ROC-AUC**).
+- **External blind `selective-v8` end-to-end RGB + ViT (`1,512` untouched real-variety parents):** **`0 / 965` (`0.00%` FPR)** across all camera photo (`0 / 25`), `diagram` (`0 / 305`), `document` (`0 / 308`), and `interface` (`0 / 327`) parents, `1 / 332` on `vector`, and **`1 / 215` on `game_art`** (**`2 / 1,512 = 0.13%` overall synthetic FPR**; **`0 / 1,512` provider FPR**; `1 / 2,267 = 0.04%` across all `2,267` `512-d` rows; `0 / 60` on real phone scanned documents).
+- **External in-the-wild social/news benchmark (`WildAIGC-Bench V3`, `1,238` images):** **`1.41%` real FPR** (`9 / 638` real posts) with **`17.50%` pixels-only processed AI recall** (`18.17%` full processed recall, `19.17%` raw recall, **`0.7225` ROC-AUC**).
 - **Full `10,585`-row `locked_test` `512-d` provider router:** `99.93%` `unknown` specificity (`3 / 4,538` false positives, `0.07%` FPR), `83.28%` exact provider recall (`92.45%` native, `92.95%` resized, `77.06%` social-recompressed), `99.94%` any-AI precision, and `95.93%` Stage-2 version accuracy given exact provider.
 
 | Provider | Test count | Standalone ROC AUC | Router recall | Router precision | Stage-2 version accuracy |
@@ -242,7 +242,7 @@ Use the standalone `raiw_source_classify` package, the Docker HTTP microservice 
 ```bibtex
 @misc{kuznetsov2026raiwsourceclassify,
   author       = {Victor Kuznetsov},
-  title        = {RAIW Multi-Provider Source-Pipeline and Synthetic-Image Classifier (v11)},
+  title        = {RAIW Multi-Provider Source-Pipeline and Synthetic-Image Classifier (v12)},
   year         = {2026},
   howpublished = {\url{https://huggingface.co/wiltodelta/raiw-source-classify}},
   note         = {Open-set 10-provider CPU ONNX + 512-d pixel-forensics classifier, Apache-2.0}

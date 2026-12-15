@@ -27,7 +27,7 @@ visual backbone (`68-d` preserved `CommFor` `[cls, valid_patch_mean]` logits +
 4-layer `RINE` + 4-teacher logit distillation + `24-d` Sub-Center ArcFace +
 `24x24` `3x3` spatial patch head with `2x2 + 3x3` multi-scale anomaly pooling
 via `onnxruntime` CPU, no PyTorch required) inside a single pickle-free `.npz`
-bundle (`multi-provider-source-v11.npz`, `allow_pickle=False`). Two-tower
+bundle (`multi-provider-source-v12.npz`, `allow_pickle=False`). Two-tower
 `512-d` Regime-FiLM residual MLP trunks and packed `HistGradientBoosting`
 specialists drive regime-aware 10-provider acceptance and Stage-2 version
 attribution, a `236-d` 3-view open-set multimodal provider head (`10` providers
@@ -96,7 +96,7 @@ multimodal synthetic head still evaluates `synthetic_detected` and
 
 The first call downloads the exact pinned revision of
 [`wiltodelta/raiw-source-classify`](https://huggingface.co/wiltodelta/raiw-source-classify)
-(`multi-provider-source-v11.npz`, verified by SHA-256), falling back
+(`multi-provider-source-v12.npz`, verified by SHA-256), falling back
 automatically to the matching [GitHub Release](https://github.com/wiltodelta/raiw-source-classify/releases)
 if Hugging Face Hub is unreachable. Set
 `RAIW_SOURCE_CLASSIFY_WEIGHTS` to the `.npz` file itself or its parent directory

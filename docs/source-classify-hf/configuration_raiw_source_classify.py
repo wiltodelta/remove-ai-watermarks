@@ -15,7 +15,7 @@ class RaiwSourceClassifyConfig(PretrainedConfig):
     def __init__(
         self,
         schema: str = "multi-provider-source-v11",
-        artifact_file: str = "multi-provider-source-v11.npz",
+        artifact_file: str = "multi-provider-source-v12.npz",
         artifact_sha256: str = "",
         feature_dimension: int = 512,
         stacked_stage2_dimension: int = 666,

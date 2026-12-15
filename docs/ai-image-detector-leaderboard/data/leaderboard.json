@@ -77,7 +77,7 @@
       "tier": "raiw",
       "revision": "78d4d49c261b6ded6421cdb8a2723e6560549978",
       "license": "apache-2.0",
-      "weights_mb": 61.38,
+      "weights_mb": 61.34,
       "runtime": "NumPy + ONNX Runtime (CPU)",
       "median_cpu_ms": 354.0,
       "non_ai_total": 200,
@@ -90,97 +90,97 @@
         "scanned_document": 0.0
       },
       "ai_total": 378,
-      "ai_tp": 326,
-      "ai_recall_pct": 86.2,
+      "ai_tp": 321,
+      "ai_recall_pct": 84.9,
       "precision_pct": 100.0,
-      "provider_attribution_pct": 38.1,
-      "provider_attribution_when_classified_pct": 44.2,
+      "provider_attribution_pct": 41.0,
+      "provider_attribution_when_classified_pct": 48.3,
       "per_provider": {
         "bytedance": {
           "count": 6,
-          "detected_ai": 3,
+          "detected_ai": 2,
           "exact_provider": 0,
-          "recall_pct": 50.0,
+          "recall_pct": 33.3,
           "attribution_pct": 0.0
         },
         "flux": {
           "count": 60,
           "detected_ai": 50,
-          "exact_provider": 42,
+          "exact_provider": 36,
           "recall_pct": 83.3,
-          "attribution_pct": 70.0
+          "attribution_pct": 60.0
         },
         "google": {
           "count": 82,
           "detected_ai": 76,
-          "exact_provider": 21,
+          "exact_provider": 25,
           "recall_pct": 92.7,
-          "attribution_pct": 25.6
+          "attribution_pct": 30.5
         },
         "ideogram": {
           "count": 27,
           "detected_ai": 26,
-          "exact_provider": 9,
+          "exact_provider": 20,
           "recall_pct": 96.3,
-          "attribution_pct": 33.3
+          "attribution_pct": 74.1
         },
         "midjourney": {
           "count": 54,
-          "detected_ai": 45,
-          "exact_provider": 21,
-          "recall_pct": 83.3,
-          "attribution_pct": 38.9
+          "detected_ai": 47,
+          "exact_provider": 20,
+          "recall_pct": 87.0,
+          "attribution_pct": 37.0
         },
         "openai": {
           "count": 60,
           "detected_ai": 52,
-          "exact_provider": 24,
+          "exact_provider": 25,
           "recall_pct": 86.7,
-          "attribution_pct": 40.0
+          "attribution_pct": 41.7
         },
         "stable_diffusion": {
           "count": 58,
-          "detected_ai": 54,
-          "exact_provider": 27,
-          "recall_pct": 93.1,
-          "attribution_pct": 46.6
+          "detected_ai": 52,
+          "exact_provider": 29,
+          "recall_pct": 89.7,
+          "attribution_pct": 50.0
         },
         "xai": {
           "count": 31,
-          "detected_ai": 20,
+          "detected_ai": 16,
           "exact_provider": 0,
-          "recall_pct": 64.5,
+          "recall_pct": 51.6,
           "attribution_pct": 0.0
         }
       },
       "native_ai": {
         "total": 125,
-        "tp": 119,
-        "recall_pct": 95.2,
+        "tp": 120,
+        "recall_pct": 96.0,
         "precision_pct": 100.0,
-        "provider_attribution_pct": 72.0,
-        "provider_attribution_when_classified_pct": 75.6,
+        "provider_attribution_pct": 73.6,
+        "provider_attribution_when_classified_pct": 76.7,
         "per_provider": {
           "flux": {
             "count": 25,
-            "detected_ai": 25,
-            "exact_provider": 23,
-            "recall_pct": 100.0,
-            "attribution_pct": 92.0
+            "detected_ai": 24,
+            "exact_provider": 18,
+            "recall_pct": 96.0,
+            "attribution_pct": 72.0
           },
           "google": {
             "count": 25,
-            "detected_ai": 21,
-            "exact_provider": 11,
-            "recall_pct": 84.0,
-            "attribution_pct": 44.0
+            "detected_ai": 24,
+            "exact_provider": 17,
+            "recall_pct": 96.0,
+            "attribution_pct": 68.0
           },
           "midjourney": {
             "count": 25,
-            "detected_ai": 23,
-            "exact_provider": 16,
-            "recall_pct": 92.0,
-            "attribution_pct": 64.0
+            "detected_ai": 22,
+            "exact_provider": 14,
+            "recall_pct": 88.0,
+            "attribution_pct": 56.0
           },
           "openai": {
             "count": 25,
@@ -192,74 +192,74 @@
           "stable_diffusion": {
             "count": 25,
             "detected_ai": 25,
-            "exact_provider": 22,
+            "exact_provider": 25,
             "recall_pct": 100.0,
-            "attribution_pct": 88.0
+            "attribution_pct": 100.0
           }
         }
       },
       "arena_ai": {
         "total": 253,
-        "tp": 207,
-        "recall_pct": 81.8,
+        "tp": 201,
+        "recall_pct": 79.4,
         "precision_pct": 100.0,
-        "provider_attribution_pct": 21.3,
-        "provider_attribution_when_classified_pct": 26.1,
+        "provider_attribution_pct": 24.9,
+        "provider_attribution_when_classified_pct": 31.3,
         "per_provider": {
           "bytedance": {
             "count": 6,
-            "detected_ai": 3,
+            "detected_ai": 2,
             "exact_provider": 0,
-            "recall_pct": 50.0,
+            "recall_pct": 33.3,
             "attribution_pct": 0.0
           },
           "flux": {
             "count": 35,
-            "detected_ai": 25,
-            "exact_provider": 19,
-            "recall_pct": 71.4,
-            "attribution_pct": 54.3
+            "detected_ai": 26,
+            "exact_provider": 18,
+            "recall_pct": 74.3,
+            "attribution_pct": 51.4
           },
           "google": {
             "count": 57,
-            "detected_ai": 55,
-            "exact_provider": 10,
-            "recall_pct": 96.5,
-            "attribution_pct": 17.5
+            "detected_ai": 52,
+            "exact_provider": 8,
+            "recall_pct": 91.2,
+            "attribution_pct": 14.0
           },
           "ideogram": {
             "count": 27,
             "detected_ai": 26,
-            "exact_provider": 9,
+            "exact_provider": 20,
             "recall_pct": 96.3,
-            "attribution_pct": 33.3
+            "attribution_pct": 74.1
           },
           "midjourney": {
             "count": 29,
-            "detected_ai": 22,
-            "exact_provider": 5,
-            "recall_pct": 75.9,
-            "attribution_pct": 17.2
+            "detected_ai": 25,
+            "exact_provider": 6,
+            "recall_pct": 86.2,
+            "attribution_pct": 20.7
           },
           "openai": {
             "count": 35,
             "detected_ai": 27,
-            "exact_provider": 6,
+            "exact_provider": 7,
             "recall_pct": 77.1,
-            "attribution_pct": 17.1
+            "attribution_pct": 20.0
           },
           "stable_diffusion": {
             "count": 33,
-            "detected_ai": 29,
-            "exact_provider": 5,
-            "recall_pct": 87.9,
-            "attribution_pct": 15.2
+            "detected_ai": 27,
+            "exact_provider": 4,
+            "recall_pct": 81.8,
+            "attribution_pct": 12.1
           },
           "xai": {
             "count": 31,
-            "detected_ai": 20,
+            "detected_ai": 16,
             "exact_provider": 0,
-            "recall_pct": 64.5,
+            "recall_pct": 51.6,
             "attribution_pct": 0.0
           }
         }

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "raiw-source-classify"
-version = "0.12.0"
+version = "0.13.0"
 description = "AI image detector and 10-provider source-pipeline classifier (0% FPR, 61 MB CPU ONNX, Apache-2.0, pickle-free, no PyTorch required)."
 readme = "README.md"
 license = "Apache-2.0"

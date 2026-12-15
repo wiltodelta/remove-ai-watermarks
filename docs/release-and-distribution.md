@@ -90,7 +90,7 @@ fan-out. They are published automatically together with
 `.github/workflows/publish-source-classify-hf.yml` whenever a push to `main`
 changes `docs/source-classify-hf/**` or the publisher workflow/scripts (and on
 manual `workflow_dispatch`). The workflow downloads the derivative
-`multi-provider-source-v11.npz` artifact (from `wiltodelta/raiw-source-classify`
+`multi-provider-source-v12.npz` artifact (from `wiltodelta/raiw-source-classify`
 GitHub Releases, a freeze tag in this repository, or Hugging Face Hub), verifies
 its SHA-256, uploads that file plus the tracked `README.md`, `benchmark-card.png`, `metrics.json`,
 `website-content.json`, `infer.py`, `benchmark.py`, `demo.ipynb`, and the

@@ -1987,7 +1987,7 @@ derived results influence detection.
 the opt-in 10-provider source-pipeline and synthetic-image classifier
 (`classify_source`, `resolve_weights_path`, and CLI command `classify-source`).
 By default it downloads `config.json` (for Hub download telemetry) and
-`multi-provider-source-v11.npz`
+`multi-provider-source-v12.npz`
 (`allow_pickle=False`, verified by SHA-256 from `wiltodelta/raiw-source-classify`
 on Hugging Face Hub with automatic SHA-256-verified fallback to the matching
 `wiltodelta/raiw-source-classify` GitHub Release, or overridden via
@@ -1996,7 +1996,7 @@ runtime loading across eight `.npz` bundle schemas:
 
 - `multi-provider-source-v11` (`512-d` + embedded `OwensLab/commfor-model-384`
   `ViT-S/16 @ 384` dual-branch split-tail `68-d` selective weight-fp16 ONNX,
-  pinned default schema used by `multi-provider-source-v11.npz`,
+  pinned default schema used by `multi-provider-source-v12.npz` and `v11`,
   `_SourceModelV11`): extends `v10` with 4-teacher permissive logit distillation
   (`CommFor-MIT`, `DINOv2-Reg4-Large`, `SigLIP2-SO400M`, `ConvNeXt-Large-CLIP`),
   `2x2 + 3x3` multi-scale spatial anomaly pooling (`VIT_LAYOUT_V11`, `68-d`),
