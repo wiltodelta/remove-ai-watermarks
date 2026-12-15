@@ -353,6 +353,10 @@ C2PA_AI_VENDORS: tuple[C2paAiVendor, ...] = (
     # unnamed model. Its claim generator "Nova" would also name Amazon Nova, so only
     # the signer names the platform.
     _vendor(b"ScaleUp", "ScaleUp", "Nova (ScaleUp)", "ScaleUp", generator_names_platform=False),
+    # Runware API signs generated media under "Runware Ltd" (common_name "Runware")
+    # over multiple underlying models; kept with the re-signing services so a
+    # generating vendor in the chain still wins.
+    _vendor(b"Runware", "Runware", "Runware", "Runware", generator_names_platform=False),
     _vendor(b"Truepic", "Truepic", None, None),
 )
 

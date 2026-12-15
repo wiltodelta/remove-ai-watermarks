@@ -1333,7 +1333,7 @@ surfaced (4 private-corpus files signed "Ideogram, Inc", 2026-08-08) before its
 vendor row was added on 2026-08-27.
 
 Services that re-sign other vendors' model output (Picsart, Magnific, Perfect
-Corp., Lumo) are registered with `generator_names_platform=False`. Magnific, for
+Corp., Lumo, Runware) are registered with `generator_names_platform=False`. Magnific, for
 example, signs edits made with Imagen, GPT Image or Seedream, and its manifest
 chain can still carry the Google or OpenAI signature. Their name in a claim
 generator therefore does not name the platform. They are listed last among the
