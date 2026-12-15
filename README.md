@@ -31,13 +31,13 @@ regeneration for video SynthID and Seedance removal.
 > watermark removal are paid. [Project page](https://wiltodelta.com/projects/raiw/) · by [Victor Kuznetsov](https://wiltodelta.com/).
 
 > **Standalone open-weight models (Apache-2.0, usable without this library):**
-> - **AI Image Detector & 10-Provider Classifier (`61.4 MB` CPU, no PyTorch, `0.0%` FPR on 200 non-AI traps, `86.2%` AI recall / `95.2%` native):**
+> - **AI Image Detector & 10-Provider Classifier (CPU ONNX, no PyTorch, open-set 10-provider + version attribution; current benchmarks on the model card & leaderboard):**
 >   [GitHub (`wiltodelta/raiw-source-classify`)](https://github.com/wiltodelta/raiw-source-classify) ·
 >   [Hugging Face](https://huggingface.co/wiltodelta/ai-image-detector) ·
 >   [CPU Demo Space](https://huggingface.co/spaces/wiltodelta/ai-image-detector) ·
 >   [Replicate API](https://replicate.com/wiltodelta/ai-image-detector) ·
 >   [20-Detector Leaderboard](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard)
-> - **AI Text Humanizer (`Qwen3.5-9B`, 9 languages, `100%` GPTZero 5.0b Human, `97.2%` numeric fidelity, Ollama GGUF & Apple Silicon MLX):**
+> - **AI Text Humanizer (`Qwen3.5-9B`, 9-language factual prose rewriter, Ollama GGUF & Apple Silicon MLX; current benchmarks on the model card):**
 >   [GitHub (`wiltodelta/ai-text-humanizer`)](https://github.com/wiltodelta/ai-text-humanizer) ·
 >   [Hugging Face GGUF](https://huggingface.co/wiltodelta/ai-text-humanizer) ·
 >   [ZeroGPU Demo Space](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer) ·

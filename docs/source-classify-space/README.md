@@ -16,7 +16,7 @@ models:
 
 # RAIW Source Classify (`wiltodelta/raiw-source-classify`)
 
-Interactive CPU demo for the Apache-2.0, pickle-free (`61.4 MB`, no PyTorch) AI image detector and 10-provider generator/version classifier.
+Interactive CPU demo for the compact, Apache-2.0, pickle-free (ONNX, no PyTorch) AI image detector and 10-provider generator/version classifier.
 
 - **PyPI:** `pip install raiw-source-classify`
 - **Docker HTTP API:** `docker run -p 8000:8000 ghcr.io/wiltodelta/raiw-source-classify:latest`

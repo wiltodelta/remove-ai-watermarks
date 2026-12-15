@@ -3,7 +3,7 @@
 
 Example::
 
-    pip install "raiw-source-classify>=0.12.0" fiftyone
+    pip install raiw-source-classify fiftyone
     python examples/fiftyone_tagger.py --dataset my-images --workers 4 --heatmap
 """
 
