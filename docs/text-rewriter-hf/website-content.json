@@ -7,8 +7,8 @@
       "Trained on 13,665 strictly cleaned pre-2022 human pairs across 35 domains followed by EN-stratified and multilingual fact-only DPO, reaching 96.2% strict factual pass rate on English (50/52), 100% on Russian, Japanese, and Korean, and 98.3% exact numeric preservation overall."
     ],
     [
-      "One-shot human cadence across business, legal, technical, and long-form domains",
-      "In a single generation pass without reranking, 9B-v6 classifies as 21/22 (95.5%) human on live GPTZero Model 5.0b (0.0001 median AI probability), with 100% human scores across workplace, finance, law, policy, software engineering, writing, academia, RFCs, HN, Wikinews, and long Markdown."
+      "One-shot human cadence across classic and modern real-world domains",
+      "In a single generation pass without reranking, 9B-v9 reaches 177/180 (98.3%) exact numbers and 174/180 (96.7%) Markdown preservation across 9 languages, and lifts live GPTZero Model 5.0b human classification on held-out modern social, clinical, landing-page, and developer prose to 16/24 (66.7% human, 0.320 mean AI, up from 12.5% on v7)."
     ],
     [
       "9B flagship and compact 4B builds in bf16, GGUF, and MLX 4-bit",

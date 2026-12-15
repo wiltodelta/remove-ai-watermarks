@@ -118,21 +118,37 @@ uv run https://huggingface.co/wiltodelta/raiw-text-rewriter-9b/resolve/main/infe
   DPO prompts across `RU, DE, FR, ES, PT, ZH, JA, KO` gated solely by hard
   factual/script checks + `gpt-4.1-mini` judge with zero English detector
   dilution).
+- **Stage 3 (`v7 -> v9` On-Policy Live GPTZero 5.0b Oracle DPO):** warm-started
+  through anti-copy casual/first-person alignment (`v7`) and two on-policy
+  live **GPTZero Model 5.0b** oracle-in-the-loop SFT + DPO rounds (`v8` -> `v9`:
+  `1,243` SFT examples + `436` on-policy DPO pairs combining `231` direct live
+  GPTZero 5.0b pairs, `54` high-margin style pairs, and `151` explicit
+  fact-guard negative pairs) to generalize beyond pre-2022 benchmarks onto
+  modern social, clinical/health, landing-page, and developer prose.
 - **Inference settings:** ChatML template with `enable_thinking=False`,
   `temperature=1.0`, `top_p=0.95`, `bfloat16` on CUDA/MPS.
 
 ## Evaluation
 
-Evaluated **1-shot** (no Best-of-K reranking) on **115 held-out passages across
-all 35 domains & 9 languages** plus live **GPTZero Model 5.0b** across 12 EN
-domains (business, law, finance, policy, SWE, writing, academia, arXiv, RFC,
-HN, Wikinews, long Markdown):
+Evaluated **1-shot** (no Best-of-K reranking) across:
+1. **Broad 9-language regression benchmark (`N = 180`):** **`177/180 (98.3%)`**
+   exact numbers and **`174/180 (96.7%)`** Markdown preservation (`100%` exact
+   numbers on `de, es, fr, ja, ko, pt, zh`; `59/60 = 98.3%` on `en`;
+   `13/15 = 86.7%` on `ru`), improving over `v5` (`97.2%` / `93.3%`).
+2. **Held-out modern real-world prose (`N = 24`, social posts, clinical/health
+   blogs, landing pages, developer portfolio prose, live GPTZero Model 5.0b):**
+   **`16/24 (66.7% Human)`**, `1` Mixed, `7` AI (`meanAI = 0.320`, `0` missing
+   digits across all `24/24` passages), up from `12.5%` on `v7` and `41.7%` on
+   `v8`.
+3. **Prior 35-domain 9-language baseline (`N = 115`) & 12-domain EN live
+   GPTZero 5.0b reference:**
 
-| Model (1-Shot) | Parameters | Live **GPTZero 5.0b** Human Rate | Live **GPTZero 5.0b** Mean / Median AI | Strict LLM Fact Judge (`N = 115`, 9 langs) | Exact Numbers (`N = 115`, 9 langs) |
+| Model (1-Shot) | Parameters | Live **GPTZero 5.0b** Human Rate | Live **GPTZero 5.0b** Mean / Median AI | Strict LLM Fact Judge / MD Check | Exact Numbers |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| **RAIW `qwen35-9b-v6-dpo` (this model)** | **9B** | **21/22 (95.5%)**\* | **0.0727 / 0.0001** | **108/115 (93.9%)** | **113/115 (98.3%)** |
-| **RAIW `qwen35-4b-v6-dpo` (compact 4B)** | **4B** | **11/12 (91.7%)** (`0` AI) | **0.1097 / 0.0005** | **104/115 (90.4%)** | **112/115 (97.4%)** |
-| Previous RAIW `qwen35-9b-v5-dpo` (`N = 180`) | 9B | 40/40 (100%) | 0.0186 / 0.0001 | 148/180 (82.2%) | 175/180 (97.2%) |
+| **RAIW `qwen35-9b-v9-dpo` (this model)** | **9B** | **16/24 (66.7%)** modern real-world | **0.320** (modern real-world) | **174/180 (96.7%)** MD (`9 langs`) | **177/180 (98.3%)** (`N = 180`, 9 langs) |
+| Prior RAIW `qwen35-9b-v6-dpo` | 9B | 21/22 (95.5%)\* (`12 EN domains`) | 0.0727 / 0.0001 | 108/115 (93.9%) LLM (`9 langs`) | 113/115 (98.3%) (`N = 115`, 9 langs) |
+| **RAIW `qwen35-4b-v6-dpo` (compact 4B)** | **4B** | **11/12 (91.7%)** (`0` AI) | **0.1097 / 0.0005** | **104/115 (90.4%)** LLM (`9 langs`) | **112/115 (97.4%)** (`N = 115`, 9 langs) |
+| Prior RAIW `qwen35-9b-v5-dpo` (`N = 180`) | 9B | 40/40 (100%) | 0.0186 / 0.0001 | 148/180 (82.2%) LLM / 93.3% MD | 175/180 (97.2%) (`N = 180`, 9 langs) |
 
 _\*`9B-v6` scored **100% Human** on all 11 business/law/finance/policy/SWE/writing/academia/RFC/HN/Wikinews/Long-MD domains (`1/2` on arXiv)._
 

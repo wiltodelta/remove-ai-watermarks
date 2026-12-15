@@ -68,6 +68,14 @@
     "md_ok_count": 174,
     "md_ok_rate": 0.967
   },
+  "evaluation_1shot_gptzero_v9_24_modern_real_world": {
+    "human_count": 16,
+    "mixed_count": 1,
+    "ai_count": 7,
+    "total": 24,
+    "human_rate": 0.667,
+    "mean_ai_prob": 0.320
+  },
   "compact_4b_reference_v6": {
     "model_id": "wiltodelta/raiw-text-rewriter-4b",
     "checkpoint_tag": "qwen35-4b-v6-dpo",
