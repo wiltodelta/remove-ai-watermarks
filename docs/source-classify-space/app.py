@@ -65,10 +65,10 @@ with gr.Blocks(title="RAIW Source Classify - AI Image Detector & 10-Provider Att
         """
 # AI Image Detector & 10-Provider Classifier (`raiw-source-classify`)
 
-CPU-only, **Apache-2.0**, pickle-free (`61.4 MB`, no PyTorch) synthetic-image detector and
-10-provider generator/version classifier (`0.0%` FPR across 200 real photos, UI screenshots,
-science diagrams, and scanned documents on the
-[20-detector open benchmark](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard)).
+CPU-only, **Apache-2.0**, pickle-free ONNX (no PyTorch) synthetic-image detector and
+10-provider generator/version classifier. See current benchmark numbers across 200 real photos,
+UI screenshots, science diagrams, and scanned documents on the
+[20-detector open benchmark](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard).
 """
     )
     with gr.Row():

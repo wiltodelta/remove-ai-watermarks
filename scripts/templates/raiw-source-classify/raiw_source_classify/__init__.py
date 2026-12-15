@@ -6,6 +6,8 @@ Requires only NumPy, Pillow, OpenCV, ONNX Runtime, and Hugging Face Hub (no PyTo
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from importlib.metadata import PackageNotFoundError
+from importlib.metadata import version as _package_version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -163,4 +165,7 @@ __all__ = [
     "resolve_weights_path",
     "source_classify",
 ]
-__version__ = "0.12.0"
+try:
+    __version__ = _package_version("raiw-source-classify")
+except PackageNotFoundError:
+    __version__ = "0.13.0"

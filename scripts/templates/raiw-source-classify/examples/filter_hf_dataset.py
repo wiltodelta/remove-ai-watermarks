@@ -3,7 +3,7 @@
 
 Example::
 
-    pip install "raiw-source-classify>=0.12.0" datasets
+    pip install raiw-source-classify datasets
     python examples/filter_hf_dataset.py --dataset visual-layer/imagenet-1k-vl-enriched --split validation --limit 200
 """
 
