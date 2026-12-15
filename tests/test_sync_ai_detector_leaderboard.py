@@ -179,6 +179,37 @@ def test_check_external_arenas_flags_stale_owned_surfaces(
     assert "DFBench/Leaderboard-Image-2025" in md
 
 
+def test_http_get_text_sends_github_token_only_to_github_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen_headers: list[dict[str, str]] = []
+
+    class FakeResponse:
+        status = 200
+
+        def read(self) -> bytes:
+            return b"{}"
+
+        def __enter__(self) -> FakeResponse:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+    def fake_urlopen(req: object, *, timeout: int = 20) -> FakeResponse:
+        del timeout
+        seen_headers.append(dict(req.header_items()))  # type: ignore[attr-defined]
+        return FakeResponse()
+
+    monkeypatch.setenv("GH_TOKEN", "test-gh-secret")
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.setattr(sync_lb.urllib.request, "urlopen", fake_urlopen)
+
+    sync_lb._http_get_text("https://api.github.com/repos/AI-Detect-Arena/benchmark-dataset/issues/1")
+    sync_lb._http_get_text("https://aidetectarena.com/")
+
+    assert seen_headers[0].get("Authorization") == "Bearer test-gh-secret"
+    assert "Authorization" not in seen_headers[1]
+
+
 def _make_stub_weights(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     tests_dir = str(Path(__file__).resolve().parent)
     if tests_dir not in sys.path:

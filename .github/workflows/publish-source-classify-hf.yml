@@ -137,6 +137,7 @@ jobs:
       - name: Sync Open AI Image Detector Leaderboard and audit external arenas
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
           RECOMPUTE: ${{ inputs.recompute_leaderboard }}
         run: |
