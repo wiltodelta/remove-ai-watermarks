@@ -2789,6 +2789,26 @@ class TestSignalDiscovery20261027Gaps:
                 "Nova (ScaleUp)",
             ),
             (
+                {
+                    "has_c2pa": True,
+                    "issuer": "Runware",
+                    "claim_generator": "Runware API",
+                    "source_type": "trainedAlgorithmicMedia (AI-generated)",
+                    "ai_source_kind": "generated",
+                },
+                "Runware",
+            ),
+            (
+                {
+                    "has_c2pa": True,
+                    "issuer": "Runware, OpenAI",
+                    "claim_generator": "Runware API",
+                    "source_type": "trainedAlgorithmicMedia (AI-generated)",
+                    "ai_source_kind": "generated",
+                },
+                "OpenAI (ChatGPT / GPT Image / DALL·E / Sora)",
+            ),
+            (
                 # A Lightroom photo edit under a Magnific Seedream edit: only
                 # Magnific's manifest declares the AI step.
                 {
