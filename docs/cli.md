@@ -514,7 +514,8 @@ and explicit Saurashtra conjuncts. The cleaner also
 preserves isolated `U+200B` between Thai word characters or within recognized
 inline and fenced code, contextual `U+00AD` discretionary hyphens within words,
 paired `U+2060` word joiners around multiplication or division signs between
-decimal digits, and `U+034F` combining grapheme joiners that block canonical
+decimal digits, a single `U+2060` right after a hyphen between letters or
+digits, and `U+034F` combining grapheme joiners that block canonical
 mark reordering. The complete Windows AI watermark sequence is removed before
 classifying its neighbors. Recognized binary and StegCloak streams take
 precedence over the contextual rules for `U+200B`, `U+00AD` and `U+2060`.

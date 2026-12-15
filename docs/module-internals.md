@@ -4350,7 +4350,9 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   between Thai word characters or inside recognized inline and fenced code,
   contextual `U+00AD` soft hyphens between letter clusters (including the
   `U+00AD U+2011` pairing from [UAX #14](https://www.unicode.org/reports/tr14/#SoftHyphen)),
-  and paired `U+2060` around `U+00D7` or `U+00F7` between decimal digits.
+  paired `U+2060` around `U+00D7` or `U+00F7` between decimal digits, and a
+  single `U+2060` right after `-` or `U+2010` between letters or digits, the
+  typesetting that keeps a hyphenated word on one line (`menopause-\u2060trained`).
   These exceptions do not extend to neighboring zero-width controls. A
   recognized StegCloak or binary payload takes precedence across the input.
   The known Windows AI sequence is removed in an earlier pass.
@@ -4546,7 +4548,12 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   candidate. A generation that fills its token budget without ending on a
   configured EOS token is rejected as potentially truncated. The prompt treats
   source text as data rather than instructions; a coarse extent check rejects
-  severe collapse/expansion of long prose, without claiming semantic verification. Invented, dropped or duplicated service placeholders also reject a
+  severe collapse/expansion of long prose, without claiming semantic verification.
+  A paragraph cluster keeps its locked spans in source order, and one that opens
+  or closes the cluster still does (`_keeps_placeholder_layout`); otherwise the
+  cluster falls back to per-span rewriting, so a list marker cannot move inside
+  its line (`- Bueno et al., British Journal` -> `Bueno et al., British - of Journal`).
+  Invented, dropped or duplicated service placeholders also reject a
   local candidate. Verbatim paragraph echoes are refused before output publication,
   including for caller-supplied rewriters. `_titled_name_phrases` reads selected
   `Mr.`, `Mrs.`, `Ms.`, `Dr.` and `Prof.` phrases with capitalized name words and

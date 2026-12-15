@@ -357,6 +357,53 @@ def test_span_protected_regeneration_locks_technical_spans_verbatim(tmp_path: Pa
         assert locked_literal in res2.cleaned_text
 
 
+@pytest.mark.parametrize(
+    ("source", "cluster_rewrite", "fallback", "expected"),
+    [
+        pytest.param(
+            "- Bueno et al., British Journal of Nutrition.",
+            "[[RAIW_SPAN_0]]Bueno et al., British Journal of Nutrition.",
+            {"Bueno et al., British Journal of Nutrition.": "Bueno and colleagues, British Journal of Nutrition."},
+            "- Bueno et al., British Journal of Nutrition.",
+            id="marker-stays-first",
+        ),
+        pytest.param(
+            "- Bueno et al., British Journal of Nutrition.",
+            "Bueno et al., British [[RAIW_SPAN_0]] of Journal of Nutrition.",
+            {"Bueno et al., British Journal of Nutrition.": "Bueno and colleagues, British Journal of Nutrition."},
+            "- Bueno and colleagues, British Journal of Nutrition.",
+            id="marker-moved-inside-falls-back",
+        ),
+        pytest.param(
+            "Compare `alpha` with `beta`.",
+            "Compare [[RAIW_SPAN_1]] with [[RAIW_SPAN_0]].",
+            {"Compare": "Contrast", "with": "against"},
+            "Contrast `alpha` against `beta`.",
+            id="reordered-placeholders-fall-back",
+        ),
+        pytest.param(
+            "Check `alpha`",
+            "[[RAIW_SPAN_0]] is checked",
+            {"Check": "Inspect"},
+            "Inspect `alpha`",
+            id="closing-placeholder-unanchored-falls-back",
+        ),
+    ],
+)
+def test_paragraph_cluster_keeps_placeholder_layout(
+    source: str, cluster_rewrite: str, fallback: dict[str, str], expected: str
+) -> None:
+    """Reordered or unanchored placeholders fall back to per-span rewriting."""
+    cluster = split_protected_text_spans(source)
+
+    def rewriter(passage: str) -> str:
+        if "[[RAIW_SPAN_0]]" in passage:
+            return cluster_rewrite
+        return fallback.get(passage, passage)
+
+    assert text_module._rewrite_paragraph_cluster(cluster, rewriter)[0] == expected
+
+
 def test_keyed_statistical_watermark_scorers_detect_and_clear_after_regeneration() -> None:
     pytest.importorskip("torch")
     pytest.importorskip("transformers")

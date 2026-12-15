@@ -1350,7 +1350,8 @@ fixtures; actual Windows AI output has not been generated in this environment.
 
 The metadata cleaner preserves isolated `U+200B` between Thai word characters
 and inside recognized inline and fenced code. It also preserves paired
-`U+2060` word joiners around `U+00D7` or `U+00F7` between decimal digits.
+`U+2060` word joiners around `U+00D7` or `U+00F7` between decimal digits, and a
+single `U+2060` right after a hyphen between letters or digits (`LC-\u2060MS`).
 Recognized zero-width payloads take precedence over these context rules.
 The cleaner preserves ordinary non-breaking spaces (`U+00A0`), leading em,
 en and ideographic indentation, and ideographic spaces next to East Asian text.

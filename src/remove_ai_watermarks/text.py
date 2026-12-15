@@ -1843,6 +1843,17 @@ def _has_discretionary_hyphen_context(text: str, index: int) -> bool:
     return all(ord(char) not in _ZERO_WIDTH_CODEPOINTS or char == "\u00ad" for char in neighbors)
 
 
+def _has_hyphen_word_joiner_context(text: str, index: int) -> bool:
+    """Recognize a single word joiner right after a hyphen between letters or digits."""
+    return (
+        index >= 2
+        and index + 1 < len(text)
+        and text[index - 1] in ("-", "\u2010")
+        and text[index - 2].isalnum()
+        and text[index + 1].isalnum()
+    )
+
+
 def _blocks_canonical_mark_reordering(text: str, index: int) -> bool:
     """Recognize a CGJ barrier between marks that would otherwise cross it in NFD."""
     left = index - 1
@@ -1892,7 +1903,8 @@ def _extract_and_strip_stego_codepoints(
     forms, legacy Malayalam chillus, and explicit Saurashtra conjuncts. Preserves isolated Thai word breaks
     and code-literal zero-width spaces, discretionary soft hyphens within words,
     and paired word joiners around multiplication or division between decimal
-    digits, unless a recognized zero-width payload takes precedence. Combining
+    digits, and a single word joiner after a hyphen between letters or digits,
+    unless a recognized zero-width payload takes precedence. Combining
     grapheme joiners that block canonical mark reordering are also preserved.
     """
     original_length = len(text)
@@ -1948,6 +1960,9 @@ def _extract_and_strip_stego_codepoints(
                 out.append(ch)
                 continue
             if cp == 0x00AD and preserve_contextual_controls and _has_discretionary_hyphen_context(text, idx):
+                out.append(ch)
+                continue
+            if cp == 0x2060 and preserve_contextual_controls and _has_hyphen_word_joiner_context(text, idx):
                 out.append(ch)
                 continue
             if cp in (0x202A, 0x202B, 0x202C, 0x2066, 0x2067, 0x2068, 0x2069, 0x200E, 0x200F, 0x061C):
@@ -8572,6 +8587,26 @@ def _rewrite_preserving_ws(text: str, rewriter: Callable[[str], str]) -> str:
     return lead + rewritten + trail
 
 
+def _keeps_placeholder_layout(templated: str, rewritten: str, tokens: Sequence[str]) -> bool:
+    """Require every placeholder once, in source order, still opening or closing the passage.
+
+    ``tokens`` must be ordered by first appearance in ``templated``. A locked list marker
+    that opens a passage and moves inside it garbles the line
+    ("- Bueno et al., British Journal" -> "Bueno et al., British - of Journal").
+    """
+    if not tokens:
+        return True
+    prev_pos = -1
+    for token in tokens:
+        pos = rewritten.find(token)
+        if pos <= prev_pos or rewritten.find(token, pos + len(token)) != -1:
+            return False
+        prev_pos = pos
+    return templated.startswith(tokens[0]) == rewritten.startswith(tokens[0]) and templated.endswith(
+        tokens[-1]
+    ) == rewritten.endswith(tokens[-1])
+
+
 def _rewrite_paragraph_cluster(
     cluster: Sequence[TextSpan],
     rewriter: Callable[[str], str],
@@ -8580,8 +8615,9 @@ def _rewrite_paragraph_cluster(
 
     Inline locked spans are substituted with ``[[RAIW_SPAN_k]]`` placeholders during
     paragraph-level rewriting so sentence grammar stays coherent. If the rewriter
-    drops or duplicates any placeholder, falls back to rewriting each prose span
-    individually around the locked inline spans so locked spans are 100% preserved.
+    drops, duplicates, reorders or unanchors any placeholder, falls back to rewriting
+    each prose span individually around the locked inline spans so locked spans are
+    100% preserved.
     """
     prose_indices = [i for i, span in enumerate(cluster) if not span.locked]
     if not prose_indices:
@@ -8614,7 +8650,7 @@ def _rewrite_paragraph_cluster(
     if not rewritten_core:
         raise RuntimeError("Text rewriter returned empty prose.")
 
-    if all(rewritten_core.count(token) == 1 for token, _ in placeholders):
+    if not placeholders or _keeps_placeholder_layout(core_text, rewritten_core, [token for token, _ in placeholders]):
         restored = rewritten_core
         for token, original_text in placeholders:
             restored = restored.replace(token, original_text)
