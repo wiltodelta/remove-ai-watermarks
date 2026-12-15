@@ -8028,13 +8028,20 @@ def _preserves_dominant_script(source: str, candidate: str) -> bool:
 
 
 def _preserves_rewrite_extent(source: str, candidate: str) -> bool:
-    """Reject severe long-passage collapse or expansion, not subtle meaning drift."""
+    """Reject severe collapse or expansion, including hallucinated additions on short passages."""
 
     def prose_size(text: str) -> int:
         return sum(not character.isspace() for character in _PLACEHOLDER_TOKEN_RE.sub("", text))
 
     source_size = prose_size(source)
-    return source_size < 200 or 0.5 <= prose_size(candidate) / source_size <= 2.0
+    candidate_size = prose_size(candidate)
+    if source_size == 0:
+        return candidate_size == 0
+    if source_size >= 200:
+        return 0.5 <= candidate_size / source_size <= 2.0
+    max_size = max(int(source_size * 2.0), source_size + 40)
+    min_size = int(source_size * 0.45) if source_size >= 40 else 1
+    return min_size <= candidate_size <= max_size
 
 
 def _unused_span_tokens(text: str) -> Iterator[str]:
@@ -8224,6 +8231,26 @@ def _verify_native_raiw_facts(source_text: str, candidate_text: str) -> bool:
     return not src_caps or src_caps.issubset(set(_NATIVE_ALL_CAPS_RE.findall(candidate_text)))
 
 
+_MD_LINE_PREFIX_RE = re.compile(
+    r"^(?:"
+    r"(?P<blockquote>[ \t]*>[ \t]?)"
+    r"|(?P<heading>[ \t]*#{1,6}[ \t]+)"
+    r"|(?P<fence>[ \t]*(?:```|~~~))"
+    r"|(?P<list>[ \t]*(?:[-+*]|\d+[.)])[ \t]+)"
+    r")",
+    re.MULTILINE,
+)
+
+
+def _markdown_line_prefix_kinds(value: str) -> set[str]:
+    return {match.lastgroup for match in _MD_LINE_PREFIX_RE.finditer(value) if match.lastgroup}
+
+
+def _preserves_markdown_line_prefixes(source: str, candidate: str) -> bool:
+    """Reject candidates that invent Markdown block prefixes (e.g. ``> ``) absent from ``source``."""
+    return _markdown_line_prefix_kinds(candidate).issubset(_markdown_line_prefix_kinds(source))
+
+
 def _guard_local_rewrite_candidate(
     passage: str,
     masked_passage: str,
@@ -8248,6 +8275,7 @@ def _guard_local_rewrite_candidate(
         decoded != passage.strip()
         and _preserves_dominant_script(passage, decoded)
         and _preserves_rewrite_extent(passage, decoded)
+        and _preserves_markdown_line_prefixes(passage, decoded)
         and facts_ok
         and _preserves_rewrite_language(masked_passage, candidate)
         and (validator is None or _passes_rewrite_validator(passage, decoded, validator))
@@ -8786,7 +8814,7 @@ def remove_text_invisible(
     locked_characters = 0
     rewritten_characters = 0
 
-    block_kinds = {"fenced_code", "math_block", "html_block", "markdown_structure", "whitespace"}
+    block_kinds = {"fenced_code", "math_block", "html_block", "markdown_structure", "list_marker", "whitespace"}
     merge_para_ws = rewriter is None and not allow_partial and _is_raiw_rewriter_model(resolved_model)
     pending_ws: list[TextSpan] = []
 

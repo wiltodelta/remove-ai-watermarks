@@ -99,6 +99,66 @@ def test_list_markers_are_locked_without_locking_the_prose():
     assert result.cleaned_text == source.replace("Libraries", "Archives")
 
 
+def test_list_items_stay_on_separate_lines_even_when_rewriter_collapses_newlines():
+    source = "Hi team,\n\n- Confirm the venue by Friday.\n- Send the updated budget.\n- Book the projector."
+    result = text_module.remove_text_invisible(
+        source,
+        rewriter=lambda passage: " ".join(
+            passage.replace("Hi team,", "Hello team,")
+            .replace("Confirm", "Verify")
+            .replace("Send", "Share")
+            .replace("Book", "Reserve")
+            .split()
+        ),
+    )
+    lines = result.cleaned_text.splitlines()
+    assert "- Verify the venue by Friday." in lines
+    assert "- Share the updated budget." in lines
+    assert "- Reserve the projector." in lines
+
+
+def test_local_rewrite_guard_rejects_invented_markdown_block_prefixes():
+    source = "The service processed twelve requests before the scheduled maintenance window began."
+    assert (
+        text_module._guard_local_rewrite_candidate(
+            source,
+            source,
+            {},
+            "> The platform handled twelve requests ahead of the planned maintenance window.",
+            None,
+        )
+        is None
+    )
+    assert (
+        text_module._guard_local_rewrite_candidate(
+            source,
+            source,
+            {},
+            "## The platform handled twelve requests ahead of the planned maintenance window.",
+            None,
+        )
+        is None
+    )
+    accepted = text_module._guard_local_rewrite_candidate(
+        source,
+        source,
+        {},
+        "The platform handled twelve requests ahead of the planned maintenance window.",
+        None,
+    )
+    assert accepted == "The platform handled twelve requests ahead of the planned maintenance window."
+
+
+def test_local_rewrite_guard_rejects_short_passage_hallucinated_expansion():
+    source = "Hi team,"
+    hallucinated = (
+        "Hello,\n\nI hope everyone had a nice weekend! "
+        "In this email, I wanted to share some details about the next steps for the community."
+    )
+    assert text_module._guard_local_rewrite_candidate(source, source, {}, hallucinated, None) is None
+    assert text_module._guard_local_rewrite_candidate(source, source, {}, "Hello team,", None) == "Hello team,"
+
+
 def test_synthid_requires_the_optional_reference_runtime(monkeypatch):
     from remove_ai_watermarks import optional_deps
 
