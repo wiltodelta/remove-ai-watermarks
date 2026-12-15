@@ -75,7 +75,7 @@
     {
       "model_id": "wiltodelta/raiw-source-classify",
       "tier": "raiw",
-      "revision": "78d4d49c261b6ded6421cdb8a2723e6560549978",
+      "revision": "2816077edfdd26f201e3d9c41b349c7e1da85f67",
       "license": "apache-2.0",
       "weights_mb": 61.34,
       "runtime": "NumPy + ONNX Runtime (CPU)",

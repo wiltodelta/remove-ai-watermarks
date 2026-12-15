@@ -81,7 +81,7 @@ CLASSES: tuple[SourceLabel, ...] = (*ALL_PROVIDER_CLASSES, "unknown")
 
 WEIGHTS_ENV = "RAIW_SOURCE_CLASSIFY_WEIGHTS"
 WEIGHTS_REPO = "wiltodelta/raiw-source-classify"
-WEIGHTS_REVISION = "78d4d49c261b6ded6421cdb8a2723e6560549978"
+WEIGHTS_REVISION = "2816077edfdd26f201e3d9c41b349c7e1da85f67"
 GITHUB_WEIGHTS_REPO = "wiltodelta/raiw-source-classify"
 GITHUB_WEIGHTS_TAG = "v12"
 CONFIG_FILE = "config.json"
