@@ -513,13 +513,15 @@ def publish_leaderboard_space(
 
 def _http_get_text(url: str, *, accept: str = "text/html,application/json;q=0.9,*/*;q=0.8") -> tuple[int, str]:
     log.info("HTTP GET request: url=%s", url)
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": accept,
-            "User-Agent": "remove-ai-watermarks-benchmark-sync/1.0",
-        },
-    )
+    headers = {
+        "Accept": accept,
+        "User-Agent": "remove-ai-watermarks-benchmark-sync/1.0",
+    }
+    if url.startswith("https://api.github.com/"):
+        gh_token = (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or "").strip()
+        if gh_token:
+            headers["Authorization"] = f"Bearer {gh_token}"
+    req = urllib.request.Request(url, headers=headers)
     with urllib.request.urlopen(req, timeout=20) as resp:
         status = int(resp.status)
         body = resp.read().decode("utf-8", errors="replace")
