@@ -29,10 +29,10 @@ pytestmark = pytest.mark.skipif(os.name != "posix" or BASH is None, reason="The 
 def test_security_exit_status_controls_the_gate(tmp_path, scanner_output, scanner_status):
     commands = tmp_path / "commands.log"
     for name, body in {
-        "uv": 'printf "uv %s\\n" "$*" >> "$GATE_TEST_COMMANDS"\n',
-        "uvx": (
-            'printf "uvx %s\\n" "$*" >> "$GATE_TEST_COMMANDS"\n'
-            'if [ "$1" = uv-secure ]; then\n'
+        "uvx": 'printf "uvx %s\\n" "$*" >> "$GATE_TEST_COMMANDS"\n',
+        "uv": (
+            'printf "uv %s\\n" "$*" >> "$GATE_TEST_COMMANDS"\n'
+            'if [ "$1" = audit ]; then\n'
             '    printf "%s\\n" "$GATE_TEST_OUTPUT"\n'
             '    exit "$GATE_TEST_STATUS"\n'
             "fi\n"
@@ -59,7 +59,7 @@ def test_security_exit_status_controls_the_gate(tmp_path, scanner_output, scanne
     )
 
     calls = commands.read_text().splitlines()
-    assert calls[:3] == ["uv sync --all-extras", "uvx uv-outdated", "uvx uv-secure uv.lock"]
+    assert calls[:3] == ["uv sync --all-extras", "uvx uv-outdated", "uv audit --locked"]
     assert scanner_output in result.stdout
     if scanner_status:
         assert result.returncode != 0
@@ -70,7 +70,7 @@ def test_security_exit_status_controls_the_gate(tmp_path, scanner_output, scanne
 
 
 def test_ci_runs_the_gate_security_scan_unweakened():
-    scan = next(line for line in GATE.read_text().splitlines() if line.startswith("uvx uv-secure"))
+    scan = next(line for line in GATE.read_text().splitlines() if line.startswith("uv audit"))
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     job = workflow["jobs"]["security"]
     runs = [step["run"].strip() for step in job["steps"] if "run" in step]

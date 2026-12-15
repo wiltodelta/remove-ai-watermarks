@@ -39,8 +39,8 @@ jobs:
         with:
           enable-cache: false
       # Policy and triaged blocks: docs/development.md "Known security-gate blocks".
-      - name: Scan uv.lock with uv-secure
-        run: uvx uv-secure uv.lock
+      - name: Scan uv.lock with uv audit
+        run: uv audit --locked
 
   test:
     name: test ${{ matrix.os }} py${{ matrix.python-version }}

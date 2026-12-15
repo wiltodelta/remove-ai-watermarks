@@ -19,7 +19,7 @@ be reported as a regular issue when the advisory is already public.
 
 Dependabot raises alerts and update pull requests for `uv.lock` and GitHub
 Actions, and CI scans `uv.lock` with
-[`uv-secure`](https://github.com/owenlamont/uv-secure) on every push and pull
+[`uv audit`](https://docs.astral.sh/uv/reference/cli/#uv-audit) on every push and pull
 request. A vulnerable dependency is upgraded to a fixed release; advisories
 without one are tracked under
 [Known security-gate blocks](docs/development.md#known-security-gate-blocks).

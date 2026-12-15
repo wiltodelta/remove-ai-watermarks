@@ -49,7 +49,7 @@ Rechecked on 2026-10-02 against the locked versions and the advisory sources:
   `load_checkpoint_and_dispatch`, but this does not prove indirect
   model-loading paths are unaffected.
 
-When a new block appears, or before carrying one forward, rerun `uvx uv-secure uv.lock` and check
+When a new block appears, or before carrying one forward, rerun `uv audit --locked` and check
 PyPI for a fixed release. Upgrade a fixed package with
 `uv lock --upgrade-package <package>` and rerun the gate. Removing the current
 dependency would remove a supported optional feature, so that is not a
