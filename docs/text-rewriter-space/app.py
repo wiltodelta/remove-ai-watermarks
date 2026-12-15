@@ -69,7 +69,7 @@ def rewrite_text(text: str, temperature: float, max_new_tokens: int) -> tuple[st
             max_new_tokens=int(max_new_tokens),
             do_sample=temperature > 0,
             temperature=max(float(temperature), 1e-5),
-            top_p=0.9,
+            top_p=0.95,
             pad_token_id=TOKENIZER.eos_token_id,
         )
 
@@ -88,17 +88,17 @@ EXAMPLES = [
             "In 2025, engineering teams reported a 34.2% reduction in median pull-request review latency "
             "after adopting local 9B-parameter models running on consumer workstations with 16 GB of unified memory."
         ),
-        0.7,
+        1.0,
         768,
     ],
     [
         (
             "Современные локальные языковые модели позволяют обрабатывать документы полностью на устройстве "
             "пользователя без передачи данных во внешние облачные сервисы. По результатам тестирования в марте "
-            "2026 года, квантованная модель размером 5,3 ГБ обеспечила 97,2% точности сохранения числовых фактов "
+            "2026 года, квантованная модель размером 5,3 ГБ обеспечила 98,3% точности сохранения числовых фактов "
             "на 9 языках."
         ),
-        0.7,
+        1.0,
         768,
     ],
     [
@@ -106,7 +106,7 @@ EXAMPLES = [
             "Die Umstellung auf lokale Inferenz reduziert nicht nur die laufenden API-Kosten um bis zu 68 %, "
             "sondern erleichtert auch die Einhaltung strenger Datenschutzvorgaben in europäischen Unternehmen."
         ),
-        0.7,
+        1.0,
         512,
     ],
 ]
@@ -116,20 +116,20 @@ with gr.Blocks(title="AI Text Humanizer - 9-Language Factual Rewriter (Qwen3.5-9
         """
 # AI Text Humanizer (`wiltodelta/ai-text-humanizer`)
 
-Apache-2.0, **9-language** factual prose rewriter built on **Qwen3.5-9B** (`qwen35-9b-v5-dpo`).
+Apache-2.0, **9-language** factual prose rewriter built on **Qwen3.5-9B** (`qwen35-9b-v9-dpo`).
 Preserves every number, date, percentage, proper noun, and technical identifier while removing
-synthetic phrasing (`69/69` = `100.0%` live GPTZero 5.0b Human, `97.2%` exact numeric fidelity).
+synthetic phrasing (`98.3%` exact numeric fidelity, `93.9%` strict fact pass across 35 domains & 9 languages).
 """
     )
     with gr.Row():
         with gr.Column(scale=1):
             text_in = gr.Textbox(
                 lines=10,
-                label="Input text (EN, RU, ES, FR, DE, IT, PT, PL, NL)",
+                label="Input text (EN, RU, DE, FR, ES, PT, ZH, JA, KO)",
                 placeholder="Paste AI-drafted prose here...",
             )
             with gr.Row():
-                temp_slider = gr.Slider(0.1, 1.0, value=0.7, step=0.05, label="Temperature")
+                temp_slider = gr.Slider(0.1, 1.2, value=1.0, step=0.05, label="Temperature")
                 max_tok = gr.Slider(128, 1600, value=768, step=64, label="Max new tokens")
             btn = gr.Button("Humanize text", variant="primary")
         with gr.Column(scale=1):
