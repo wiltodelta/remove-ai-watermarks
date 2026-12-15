@@ -768,3 +768,25 @@ def test_staged_github_repo_includes_valid_replicate_cog_files(tmp_path: Path) -
     predictor_cls = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Predictor")
     methods = {node.name for node in predictor_cls.body if isinstance(node, ast.FunctionDef)}
     assert {"setup", "predict"} <= methods
+
+
+def test_source_classify_release_surfaces_stay_aligned_with_standalone_version() -> None:
+    import tomllib
+
+    import yaml
+
+    pyproject = tomllib.loads((publish.GITHUB_TEMPLATE_DIR / "pyproject.toml").read_text(encoding="utf-8"))
+    version = str(pyproject["project"]["version"])
+    space_reqs = (publish.REPO_ROOT / "docs" / "source-classify-space" / "requirements.txt").read_text(encoding="utf-8")
+    assert f"raiw-source-classify>={version}" in space_reqs
+
+    for wf_name in ("pypi.yml", "replicate.yml"):
+        raw = (publish.GITHUB_TEMPLATE_DIR / wf_name).read_text(encoding="utf-8")
+        wf = yaml.safe_load(raw)
+        assert isinstance(wf, dict)
+        triggers = wf.get("on", wf.get(True))
+        assert isinstance(triggers, dict), f"{wf_name} must declare workflow triggers"
+        assert "push" in triggers, f"{wf_name} must trigger on push to main"
+        assert "main" in triggers["push"]["branches"]
+        if wf_name == "pypi.yml":
+            assert "pypi.org/pypi/raiw-source-classify/" in raw

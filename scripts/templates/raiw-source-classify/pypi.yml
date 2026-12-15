@@ -1,6 +1,12 @@
 name: Publish to PyPI
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "pyproject.toml"
+      - "raiw_source_classify/**"
+      - ".github/workflows/pypi.yml"
   release:
     types: [published]
   workflow_dispatch:
@@ -15,7 +21,7 @@ concurrency:
 
 jobs:
   publish:
-    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.release.prerelease }}
+    if: ${{ github.event_name != 'release' || !github.event.release.prerelease }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -23,8 +29,24 @@ jobs:
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
+      - name: Check whether this version is already on PyPI
+        id: check
+        run: |
+          set -euo pipefail
+          ver="$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')"
+          code="$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/raiw-source-classify/${ver}/json")"
+          echo "version=$ver" >> "$GITHUB_OUTPUT"
+          if [ "$code" = "200" ]; then
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+            echo "raiw-source-classify ${ver} is already on PyPI; skipping publish."
+          else
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build sdist and wheel
+        if: steps.check.outputs.already_published != 'true'
         run: uv build
 
       - name: Publish to PyPI via Trusted Publishing
+        if: steps.check.outputs.already_published != 'true'
         run: uv publish

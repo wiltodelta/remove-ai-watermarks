@@ -1,6 +1,15 @@
 name: Publish to Replicate
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "cog.yaml"
+      - "predict.py"
+      - "pyproject.toml"
+      - "raiw_source_classify/**"
+      - "metrics.json"
+      - ".github/workflows/replicate.yml"
   release:
     types: [published]
   workflow_dispatch:
