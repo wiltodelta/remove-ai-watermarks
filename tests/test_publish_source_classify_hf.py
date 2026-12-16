@@ -798,6 +798,19 @@ def test_source_classify_release_surfaces_stay_aligned_with_standalone_version()
     assert "buildBadgeMarkdown" in lb_js
     assert "copy-badge-btn" in lb_js
 
+    bench_jsonl = (publish.REPO_ROOT / "docs" / "ai-image-detector-bench-dataset" / "data" / "slices.jsonl").read_text(
+        encoding="utf-8"
+    )
+    bench_rows = [json.loads(line) for line in bench_jsonl.splitlines() if line.strip()]
+    assert len(bench_rows) == 12
+    assert sum(int(row["limit"]) for row in bench_rows) == 578
+    bench_py = (publish.CARD_DIR / "benchmark.py").read_text(encoding="utf-8")
+    for row in bench_rows:
+        assert row["dataset_id"] in bench_py
+        assert row["revision"] in bench_py
+    card_md = (publish.CARD_DIR / "README.md").read_text(encoding="utf-8")
+    assert "wiltodelta/ai-image-detector-false-positives-bench" in card_md
+
     for drift_path in (
         publish.CARD_DIR / "demo.ipynb",
         publish.REPO_ROOT / "docs" / "source-classify-space" / "README.md",
