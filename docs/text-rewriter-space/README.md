@@ -8,7 +8,7 @@ sdk_version: 5.25.0
 app_file: app.py
 pinned: false
 license: apache-2.0
-short_description: "Apache-2.0 9-language factual AI text humanizer (Gemma-4-12B)"
+short_description: "Apache-2.0 9-language AI text humanizer (Gemma-4-12B)"
 models:
   - wiltodelta/ai-text-humanizer
   - wiltodelta/raiw-text-rewriter-12b
