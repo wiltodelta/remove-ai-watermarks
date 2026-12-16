@@ -1,6 +1,6 @@
 ---
 license: apache-2.0
-base_model: Qwen/Qwen3.5-4B
+base_model: google/gemma-4-E4B-it
 library_name: transformers
 pipeline_tag: text-generation
 language:
@@ -14,44 +14,50 @@ language:
   - ja
   - ko
 tags:
+  - humanizer
+  - ai-humanizer
+  - ai-text-humanizer
   - text-rewriting
   - factual-style-transfer
   - ai-watermark-removal
   - dpo
-  - qwen3.5
+  - gemma4
+  - mlx
+  - gguf
   - multilingual
   - compact
   - remove-ai-watermarks
 ---
 
-# RAIW Factual Text Rewriter 4B (`qwen35-4b-v6-dpo`)
+# RAIW Factual AI Text Humanizer E4B (`gemma4-e4b-v11-2-dpo`)
 
-Compact open-weight (`bf16`, Apache-2.0) **Qwen3.5-4B** factual prose rewriter
-trained on the exact same cleaned 9-language, 35-domain `v6` dataset +
-EN-stratified & multilingual fact-only offline DPO pipeline as
-[`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b).
-Designed for 8 GB laptops, fast local inference, and low-cost serving.
+Compact open-weight (`bf16`, Apache-2.0) **Google Gemma-4-E4B** factual prose
+rewriter trained with the exact same completion-only 9-language SFT + fact- and
+Markdown-filtered structural DPO pipeline as
+[`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b).
+Designed for **8-16 GB Apple Silicon Macs**, fast local inference, and low-cost serving.
 
 **Quantized builds:**
-- **GGUF (`Q4_K_M` 2.6 GiB, `Q8_0` 4.2 GiB + Ollama `Modelfile`):** [`wiltodelta/raiw-text-rewriter-4b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-GGUF)
-- **Apple Silicon MLX (`4-bit`, 2.22 GiB):** [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)
+- **Apple Silicon MLX (`4-bit`, 3.94 GiB):** [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)
+- **GGUF (`Q4_K_M` 4.94 GiB, `Q8_0` 7.43 GiB + Ollama `Modelfile`):** [`wiltodelta/raiw-text-rewriter-4b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-GGUF)
+- **Flagship 12B build:** [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b)
 
 ## Quickstart
 
 ```bash
-pip install "remove-ai-watermarks[text]"
-remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-model wiltodelta/raiw-text-rewriter-4b
-
-# Apple Silicon 4-bit MLX (2.22 GiB):
+# Apple Silicon 4-bit MLX (3.94 GiB, runs on 8 GB+ Macs):
 pip install "remove-ai-watermarks[text-mlx]"
 remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-backend mlx --rewriter-model wiltodelta/raiw-text-rewriter-4b-mlx-4bit
+
+# Transformers bf16:
+pip install "remove-ai-watermarks[text]"
+remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-model wiltodelta/raiw-text-rewriter-4b
 
 # Ollama:
 ollama run hf.co/wiltodelta/raiw-text-rewriter-4b-GGUF:Q4_K_M
 ```
 
-## Evaluation (1-Shot, 35 Domains & 9 Languages)
+## Evaluation (1-Shot, 9 Languages)
 
-- **Strict LLM Fact Judge (`gpt-4.1-mini`, `N = 115`, 9 languages):** **104/115 (90.4%)** (`100%` on `RU`, `DE`, `ES`, `PT`, `KO`; `90.4%` on `EN`; `85.7%` on `FR`; `75.0%` on `ZH`)
-- **Exact Numbers (`num_exact`, `N = 115`):** **112/115 (97.4%)**
-- **Live GPTZero Model 5.0b (12 EN domains incl. business/law/finance/policy/SWE/RFC/long-MD):** **11/12 (91.7%) Human, `0` AI flags** (`median AI = 0.0005`, `mean AI = 0.1097`)
+- **28-text multilingual H2H (native):** **`0.910`** ALL bidirectional NLI (`mDeBERTa-v3`), **`0.998`** Non-EN NLI, **`9/12` (75%)** exact numbers on long real-world EN posts/blogs, and **`0.077`** mean Desklib AI probability.
+- **18-document fact-masked API mode (`0.7 / 0.9`, RAIW guards):** **`18/18` (100%)** `doc_fact_ok`, **`18/18` (100%)** `num_exact`, **`18/18` (100%)** `list_preserved`, **`0`** full rejects, **`7`** candidate fact failures (3x fewer than `v7` at `21`), **`25.0%`** unrewritten spans, **`0.969`** NLI.

@@ -15,24 +15,29 @@ language:
   - ja
   - ko
 tags:
+  - humanizer
+  - ai-text-humanizer
   - gguf
   - llama.cpp
   - ollama
-  - text-rewriting
-  - qwen3.5
+  - gemma4
   - multilingual
+  - compact
   - remove-ai-watermarks
 ---
 
-# RAIW Factual Text Rewriter 4B - GGUF (`qwen35-4b-v6-dpo`)
+# RAIW Factual AI Text Humanizer E4B - GGUF (`gemma4-e4b-v11-2-dpo`)
 
-GGUF quantizations of [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b) (`Qwen/Qwen3.5-4B`, Apache-2.0) for `llama.cpp`, Ollama, and LM Studio.
-
-| File | Quantization | Size | Recommended RAM / VRAM |
-| --- | --- | ---: | ---: |
-| `raiw-text-rewriter-4b-v6-Q4_K_M.gguf` | `Q4_K_M` (4-bit) | 2.6 GiB | 4-6 GB+ |
-| `raiw-text-rewriter-4b-v6-Q8_0.gguf` | `Q8_0` (8-bit) | 4.2 GiB | 6-8 GB+ |
+Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b) (`google/gemma-4-E4B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio**.
 
 ```bash
 ollama run hf.co/wiltodelta/raiw-text-rewriter-4b-GGUF:Q4_K_M
 ```
+
+| File | Quantization | Size | Recommended RAM / VRAM |
+| --- | --- | ---: | ---: |
+| `raiw-text-rewriter-e4b-v11-Q4_K_M.gguf` | `Q4_K_M` (4-bit) | 4.94 GiB | 8 GB+ |
+| `raiw-text-rewriter-e4b-v11-Q8_0.gguf` | `Q8_0` (8-bit) | 7.43 GiB | 12 GB+ |
+
+- **Apple Silicon MLX 4-bit (3.94 GiB):** [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)
+- **Flagship 12B GGUF:** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer)
