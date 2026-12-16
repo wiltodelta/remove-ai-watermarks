@@ -13,6 +13,7 @@ on:
     paths:
       - "docs/source-classify-hf/**"
       - "docs/source-classify-space/**"
+      - "docs/ai-image-detector-bench-dataset/**"
       - "scripts/publish_source_classify_hf.py"
       - "scripts/templates/raiw-source-classify-sync-release.yml"
       - "scripts/templates/raiw-source-classify/**"
@@ -59,6 +60,7 @@ jobs:
             /uv.lock
             /docs/source-classify-hf
             /docs/source-classify-space
+            /docs/ai-image-detector-bench-dataset
             /docs/ai-image-detector-leaderboard
             /scripts
             /src
@@ -187,6 +189,27 @@ jobs:
                   repo_type="space",
                   commit_message=f"Sync CPU demo Space (GitHub {os.environ['SHA'][:7]})",
               )
+          PYTHON
+
+      - name: Sync benchmark dataset manifest on Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          uv run --no-project --with huggingface-hub python - <<'PYTHON'
+          import os
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          repo_id = "wiltodelta/ai-image-detector-false-positives-bench"
+          api.create_repo(repo_id=repo_id, repo_type="dataset", exist_ok=True, private=False)
+          api.upload_folder(
+              folder_path="docs/ai-image-detector-bench-dataset",
+              repo_id=repo_id,
+              repo_type="dataset",
+              commit_message=f"Sync benchmark manifest (GitHub {os.environ['SHA'][:7]})",
+          )
           PYTHON
 
       - name: Verify live GitHub repository and release asset

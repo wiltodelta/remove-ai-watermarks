@@ -3,6 +3,8 @@ license: apache-2.0
 library_name: transformers
 pipeline_tag: image-classification
 base_model: OwensLab/commfor-model-384
+datasets:
+  - wiltodelta/ai-image-detector-false-positives-bench
 tags:
   - ai-detector
   - ai-image-detection
@@ -172,6 +174,23 @@ uv run https://raw.githubusercontent.com/wiltodelta/raiw-source-classify/main/in
 uv run https://raw.githubusercontent.com/wiltodelta/raiw-source-classify/main/infer.py --inspect-weights
 uv run https://raw.githubusercontent.com/wiltodelta/raiw-source-classify/main/benchmark.py
 uv run https://huggingface.co/wiltodelta/raiw-source-classify/resolve/main/benchmark.py --tier frontier
+```
+
+### 5. GitHub Action (CI) & FiftyOne Plugin
+
+Scan repository images on free CPU GitHub Actions runners (no GPU or PyTorch):
+
+```yaml
+- uses: wiltodelta/raiw-source-classify@v12
+  with:
+    paths: "assets/ docs/"
+    fail-on-ai: "false"
+```
+
+Install as a [Voxel51 FiftyOne](https://github.com/voxel51/fiftyone-plugins) dataset-curation plugin:
+
+```bash
+fiftyone plugins download https://github.com/wiltodelta/raiw-source-classify
 ```
 
 The verified `multi-provider-source-v12.npz` bundle is published identically on [Hugging Face](https://huggingface.co/wiltodelta/raiw-source-classify) and [GitHub Releases](https://github.com/wiltodelta/raiw-source-classify/releases) (automatic SHA-256-verified fallback when Hugging Face is unreachable). Try it in your browser on the [Remove AI Watermarks Hugging Face Space](https://huggingface.co/spaces/wiltodelta/remove-ai-watermarks) or at [raiw.cc](https://raiw.cc). Set `RAIW_SOURCE_CLASSIFY_WEIGHTS` to `multi-provider-source-v12.npz` or its parent directory for air-gapped deployments.
