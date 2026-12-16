@@ -187,8 +187,24 @@
       '" target="_blank" rel="noopener">' +
       escapeHtml(r.model_id.split(" + ")[0]) +
       "</a></span>" +
+      '<span><button type="button" class="copy-btn copy-badge-btn" data-badge-md="' +
+      escapeHtml(buildBadgeMarkdown(r)) +
+      '">Copy README badge</button></span>' +
       "</div>" +
       "</div></td></tr>"
+    );
+  }
+
+  function buildBadgeMarkdown(r) {
+    const fpr = r.non_ai_fpr_pct.toFixed(1) + "%25";
+    const color =
+      r.non_ai_fpr_pct === 0 ? "brightgreen" : r.non_ai_fpr_pct <= 5 ? "yellow" : "red";
+    const imgUrl =
+      "https://img.shields.io/badge/AI_Detector_Benchmark_FPR-" + fpr + "-" + color;
+    return (
+      "[![Open AI Detector Benchmark](" +
+      imgUrl +
+      ")](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard)"
     );
   }
 
@@ -301,6 +317,19 @@
   function wireEvents() {
     const tbody = document.getElementById("matrix-body");
     tbody.addEventListener("click", (ev) => {
+      const badgeBtn = ev.target.closest(".copy-badge-btn");
+      if (badgeBtn && badgeBtn.dataset.badgeMd) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(badgeBtn.dataset.badgeMd).then(() => {
+            const orig = badgeBtn.textContent;
+            badgeBtn.textContent = "Copied badge!";
+            setTimeout(() => {
+              badgeBtn.textContent = orig;
+            }, 1500);
+          });
+        }
+        return;
+      }
       if (ev.target.closest("a")) return;
       const row = ev.target.closest(".model-row");
       if (row && row.dataset.model) {

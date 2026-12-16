@@ -102,12 +102,15 @@ TRACKED_CARD_FILES = (
 )
 STANDALONE_TEMPLATE_MAP: dict[str, Path] = {
     "pyproject.toml": GITHUB_TEMPLATE_DIR / "pyproject.toml",
+    "action.yml": GITHUB_TEMPLATE_DIR / "action.yml",
     "Dockerfile": GITHUB_TEMPLATE_DIR / "Dockerfile",
     "cog.yaml": GITHUB_TEMPLATE_DIR / "cog.yaml",
     "predict.py": GITHUB_TEMPLATE_DIR / "predict.py",
     GITHUB_DOCKER_WORKFLOW_REL: GITHUB_TEMPLATE_DIR / "docker.yml",
     GITHUB_PYPI_WORKFLOW_REL: GITHUB_TEMPLATE_DIR / "pypi.yml",
     GITHUB_REPLICATE_WORKFLOW_REL: GITHUB_TEMPLATE_DIR / "replicate.yml",
+    "fiftyone_plugin/fiftyone.yml": GITHUB_TEMPLATE_DIR / "fiftyone_plugin" / "fiftyone.yml",
+    "fiftyone_plugin/__init__.py": GITHUB_TEMPLATE_DIR / "fiftyone_plugin" / "__init__.py",
     "raiw_source_classify/__init__.py": GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "__init__.py",
     "raiw_source_classify/_compat.py": GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "_compat.py",
     "raiw_source_classify/cli.py": GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "cli.py",
