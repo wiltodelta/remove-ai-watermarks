@@ -1,0 +1,9 @@
+name: "@wiltodelta/raiw-source-classify"
+description: "CPU-only Apache-2.0 AI image detector and 10-provider generator/version classifier (0% FPR on UI screenshots, diagrams, and scans)."
+version: "0.13.0"
+fiftyone:
+  version: ">=0.24.0"
+url: "https://github.com/wiltodelta/raiw-source-classify"
+license: "Apache-2.0"
+operators:
+  - classify_ai_image_source

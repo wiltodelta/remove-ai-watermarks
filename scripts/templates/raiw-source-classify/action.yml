@@ -1,0 +1,125 @@
+name: "RAIW AI Image Detector (CPU)"
+description: "Detect AI-generated images and attribute 10 generators on CPU (61 MB Apache-2.0 ONNX, no PyTorch, 0% FPR on UI screenshots & diagrams)."
+author: "Victor Kuznetsov"
+
+branding:
+  icon: "search"
+  color: "green"
+
+inputs:
+  paths:
+    description: "Space-separated image files or directories to scan (default: repository root)."
+    required: false
+    default: "."
+  fail-on-ai:
+    description: "Exit with code 1 when one or more images are classified as synthetic."
+    required: false
+    default: "false"
+  json-output:
+    description: "Optional file path where the JSON scan report will be written."
+    required: false
+    default: ""
+  package-version:
+    description: "Optional raiw-source-classify version constraint (for example ==0.13.0)."
+    required: false
+    default: ""
+
+outputs:
+  scanned-count:
+    description: "Number of image files scanned."
+    value: ${{ steps.scan.outputs.scanned_count }}
+  ai-count:
+    description: "Number of images flagged as synthetic."
+    value: ${{ steps.scan.outputs.ai_count }}
+  report-path:
+    description: "Path to the JSON report if json-output was provided."
+    value: ${{ steps.scan.outputs.report_path }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install raiw-source-classify
+      shell: bash
+      env:
+        PKG_SPEC: "raiw-source-classify${{ inputs.package-version }}"
+      run: |
+        python -m pip install --upgrade --quiet "$PKG_SPEC"
+
+    - name: Scan images with raiw-source-classify
+      id: scan
+      shell: bash
+      env:
+        INPUT_PATHS: ${{ inputs.paths }}
+        FAIL_ON_AI: ${{ inputs.fail-on-ai }}
+        JSON_OUTPUT: ${{ inputs.json-output }}
+      run: |
+        python - <<'PY'
+        import json
+        import os
+        from pathlib import Path
+        from raiw_source_classify import classify_source
+
+        exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
+        targets: list[Path] = []
+        for raw in os.environ.get("INPUT_PATHS", ".").split():
+            p = Path(raw)
+            if p.is_file() and p.suffix.lower() in exts:
+                targets.append(p)
+            elif p.is_dir():
+                for child in p.rglob("*"):
+                    if child.is_file() and child.suffix.lower() in exts and ".git" not in child.parts:
+                        targets.append(child)
+        targets.sort()
+
+        results = []
+        ai_hits = []
+        for img in targets:
+            res = classify_source(img)
+            row = {"path": str(img), **res.to_dict()}
+            results.append(row)
+            if res.synthetic_detected:
+                ai_hits.append(row)
+
+        json_out = os.environ.get("JSON_OUTPUT", "").strip()
+        if json_out:
+            out_path = Path(json_out)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
+
+        gh_out = os.environ.get("GITHUB_OUTPUT")
+        if gh_out:
+            with open(gh_out, "a", encoding="utf-8") as fh:
+                fh.write(f"scanned_count={len(results)}\n")
+                fh.write(f"ai_count={len(ai_hits)}\n")
+                fh.write(f"report_path={json_out}\n")
+
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            lines = [
+                "### RAIW Source Classify scan summary",
+                "",
+                f"- **Scanned:** `{len(results)}` images",
+                f"- **Flagged as synthetic:** `{len(ai_hits)}` images",
+                "",
+            ]
+            if ai_hits:
+                lines.append("| File | Synthetic prob | Provider | Version |")
+                lines.append("|---|---:|---|---|")
+                for hit in ai_hits[:50]:
+                    prob = f"{float(hit['synthetic_probability']) * 100:.1f}%"
+                    lines.append(
+                        f"| `{hit['path']}` | {prob} | `{hit['label']}` | `{hit.get('version_subfamily') or '-'}` |"
+                    )
+                lines.append("")
+            lines.append("_Pixel-pipeline classification only; not SynthID or cryptographic watermark verification._")
+            with open(summary, "a", encoding="utf-8") as fh:
+                fh.write("\n".join(lines) + "\n")
+
+        if os.environ.get("FAIL_ON_AI", "false").lower() == "true" and ai_hits:
+            raise SystemExit(1)
+        PY
