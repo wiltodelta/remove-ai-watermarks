@@ -747,7 +747,7 @@ def test_default_rewriter_model_and_thinking_disabled(monkeypatch: pytest.Monkey
 
     import remove_ai_watermarks.text as text_mod
 
-    assert text_mod.DEFAULT_TEXT_REWRITER_MODEL == "wiltodelta/raiw-text-rewriter-9b"
+    assert text_mod.DEFAULT_TEXT_REWRITER_MODEL == "wiltodelta/raiw-text-rewriter-12b"
 
     template_calls: list[dict[str, object]] = []
 

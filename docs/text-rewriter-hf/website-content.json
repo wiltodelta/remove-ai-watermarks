@@ -1,18 +1,18 @@
 {
-  "intro": "Rewrite AI-generated prose across 9 languages (EN, RU, DE, FR, ES, PT, ZH, JA, KO) and 35 everyday, business, legal, technical, and long-form domains into natural human cadence while preserving concrete facts, numbers, dates, and Markdown. Open Apache 2.0 weights built on Qwen3.5 (9B and compact 4B), with bf16, GGUF, and Apple Silicon MLX 4-bit builds.",
-  "requirements": "Python 3.10 or newer with PyTorch on a CUDA GPU or Apple Silicon Mac (24 GB+ unified memory for 9B bf16, 8 GB+ for 9B GGUF/MLX 4-bit, or 4 GB+ for compact 4B GGUF/MLX 4-bit).",
+  "intro": "Rewrite AI-generated prose across 9 languages (EN, RU, DE, FR, ES, PT, ZH, JA, KO) into natural human cadence while preserving concrete facts, numbers, dates, and Markdown. Open Apache 2.0 weights built on Google Gemma-4-12B, with bf16, GGUF, and Apple Silicon MLX 4-bit builds.",
+  "requirements": "Python 3.10 or newer with PyTorch on a CUDA GPU or Apple Silicon Mac (32 GB+ unified memory for 12B bf16, 10 GB+ for 12B GGUF Q4_K_M / MLX 4-bit, or 4 GB+ for legacy compact 4B builds).",
   "sections": [
     [
-      "93.9% factual audit pass rate and 98.3% exact numbers across 9 languages",
-      "Trained on 13,665 strictly cleaned pre-2022 human pairs across 35 domains followed by EN-stratified and multilingual fact-only DPO, reaching 96.2% strict factual pass rate on English (50/52), 100% on Russian, Japanese, and Korean, and 98.3% exact numeric preservation overall."
+      "0.991 multilingual NLI and 18/18 exact numbers in fact-masked API mode",
+      "Trained on Google Gemma-4-12B with completion-only 9-language SFT on pre-2022 human pairs followed by fact- and Markdown-filtered structural DPO, reaching 0.991 bidirectional NLI across non-English languages and 18/18 exact numeric and list preservation in API mode with 2.6x fewer fact rejections than v7."
     ],
     [
-      "One-shot human cadence across classic and modern real-world domains",
-      "In a single generation pass without reranking, 9B-v9 reaches 177/180 (98.3%) exact numbers and 174/180 (96.7%) Markdown preservation across 9 languages, and lifts live GPTZero Model 5.0b human classification on held-out modern social, clinical, landing-page, and developer prose to 16/24 (66.7% human, 0.320 mean AI, up from 12.5% on v7)."
+      "Stronger live GPTZero 5.0b evasion with 3x more clean factual passes",
+      "In 1-shot evaluation on 12 real-world long posts and blogs, 12B-v11 reaches 6/12 (50%) Human on live GPTZero 5.0b (up from 4/12 on v7) and 3/12 strict Human + NLI>=0.80 + exact-number passes (3x higher than v7 and #1 HF jialinyyzz/humanizer, tying abacusai/Smaug-Humanizer while preserving nearly double the exact numbers)."
     ],
     [
-      "9B flagship and compact 4B builds in bf16, GGUF, and MLX 4-bit",
-      "Available as 9B (bf16, 5.3 GiB GGUF Q4_K_M, 4.69 GiB MLX 4-bit) and compact 4B (90.4% factual pass rate, 0 AI flags on live GPTZero 5.0b, 2.6 GiB GGUF, 2.22 GiB MLX 4-bit) with bundled Ollama Modelfiles."
+      "bf16, GGUF, and Apple Silicon MLX 4-bit builds",
+      "Available as 12B bf16 (23.8 GiB), GGUF Q4_K_M (6.9 GiB) and Q8_0 (11.8 GiB) with bundled Ollama Modelfiles, and Apple Silicon MLX 4-bit (6.27 GiB)."
     ],
     [
       "Open weights inside Remove AI Watermarks",

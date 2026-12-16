@@ -331,12 +331,12 @@ Emoji `U+200D` ZWJ sequences. Without `-o`, `text` commands write
 --invisible` lock code blocks, inline code, LaTeX math, URLs, file paths, HTML
 tags, and Markdown headings verbatim and regenerate unlocked prose spans with an
 unwatermarked local causal LM (default Transformers backend with
-`wiltodelta/raiw-text-rewriter-9b`, `text` extra; `diffusion` remains
+`wiltodelta/raiw-text-rewriter-12b`, `text` extra; `diffusion` remains
 compatible).
 Since CLI 0.63.0, both regeneration commands accept `--rewriter-model`,
 `--rewriter-backend transformers|mlx|ollama`, `--ollama-url`, and `--strict-residual`. For Apple silicon MLX,
 install `text-mlx` and pass `--rewriter-backend mlx` (defaults to
-`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`, overridable via `--rewriter-model`). `text all` requires
+`wiltodelta/raiw-text-rewriter-12b-mlx-4bit`, overridable via `--rewriter-model`). `text all` requires
 `--invisible` with these options. The MLX backend uses the same acceptance guards
 and refuses truncated completions; it does not establish stronger removal or
 meaning preservation. These options require a build whose `--help` lists them;

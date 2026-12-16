@@ -95,8 +95,8 @@ C2PA_ASCII_ARMOR_END = "-----END C2PA MANIFEST-----"
 
 _WINDOWS_AI_TEXT_WATERMARK = "\u200b\u034f\u2060\u200b"
 
-DEFAULT_TEXT_REWRITER_MODEL = "wiltodelta/raiw-text-rewriter-9b"
-DEFAULT_TEXT_REWRITER_MLX_MODEL = "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"
+DEFAULT_TEXT_REWRITER_MODEL = "wiltodelta/raiw-text-rewriter-12b"
+DEFAULT_TEXT_REWRITER_MLX_MODEL = "wiltodelta/raiw-text-rewriter-12b-mlx-4bit"
 
 
 def resolve_text_rewriter_backend(
@@ -2440,7 +2440,12 @@ def _load_local_rewriter_cached(model_id: str, resolved_device: str) -> tuple[An
         dtype = torch.float32
     log.info("Loading local text rewriter model %s on %s", model_id, resolved_device)
     tokenizer: Any = cast("Any", AutoTokenizer).from_pretrained(model_id)
-    model: Any = cast("Any", AutoModelForCausalLM).from_pretrained(model_id, torch_dtype=dtype)
+    try:
+        model: Any = cast("Any", AutoModelForCausalLM).from_pretrained(model_id, torch_dtype=dtype)
+    except ValueError:
+        from transformers import AutoModelForImageTextToText
+
+        model = cast("Any", AutoModelForImageTextToText).from_pretrained(model_id, dtype=dtype)
     model.to(resolved_device)
     model.train(False)
     return tokenizer, model, resolved_device
@@ -8391,9 +8396,21 @@ def _split_long_passage_chunks(text: str, max_chars: int = _LOCAL_REWRITE_MAX_CH
     return [c for c in chunks if c]
 
 
+def _uses_user_folded_system_prompt(tokenizer: Any) -> bool:
+    """Return True for Gemma-4 checkpoints trained with system instructions folded into the user turn."""
+    template = getattr(tokenizer, "chat_template", None)
+    if isinstance(template, str) and "<|turn>" in template:
+        return True
+    name = str(getattr(tokenizer, "name_or_path", "") or "").lower()
+    return any(marker in name for marker in ("raiw-text-rewriter-12b", "gemma-4", "gemma4"))
+
+
 def _render_local_rewrite_prompt(tokenizer: Any, system_prompt: str, masked_passage: str) -> tuple[str, bool]:
     """Render a ChatML prompt with thinking disabled, falling back to plain text."""
-    messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": masked_passage}]
+    if _uses_user_folded_system_prompt(tokenizer):
+        messages = [{"role": "user", "content": f"{system_prompt}\n\n{masked_passage}"}]
+    else:
+        messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": masked_passage}]
     uses_chat_template = bool(getattr(tokenizer, "chat_template", None))
     if not uses_chat_template:
         return f"{system_prompt}\n\nPassage:\n{masked_passage}\n\nRewritten passage:\n", False
@@ -8539,15 +8556,17 @@ def _build_local_lm_rewriter(
             attempt_temp = _local_rewrite_attempt_temperature(
                 temperature, attempt, has_fallback=best_fallback is not None
             )
+            generate_kwargs: dict[str, Any] = {
+                "max_new_tokens": max_new,
+                "do_sample": True,
+                "temperature": attempt_temp,
+                "top_p": top_p,
+                "pad_token_id": tokenizer.eos_token_id,
+            }
+            if getattr(getattr(model, "generation_config", None), "stop_strings", None):
+                generate_kwargs["tokenizer"] = tokenizer
             with torch.no_grad():
-                generated = model.generate(
-                    **inputs,
-                    max_new_tokens=max_new,
-                    do_sample=True,
-                    temperature=attempt_temp,
-                    top_p=top_p,
-                    pad_token_id=tokenizer.eos_token_id,
-                )
+                generated = model.generate(**inputs, **generate_kwargs)
             new_tokens = generated[0][input_len:]
             eos_ids = getattr(getattr(model, "generation_config", None), "eos_token_id", None)
             if eos_ids is None:

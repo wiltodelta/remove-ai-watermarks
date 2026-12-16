@@ -1,4 +1,4 @@
-"""Gradio ZeroGPU demo Space for ``wiltodelta/ai-text-humanizer`` (``wiltodelta/raiw-text-rewriter-9b``)."""
+"""Gradio ZeroGPU demo Space for ``wiltodelta/ai-text-humanizer`` (``wiltodelta/raiw-text-rewriter-12b``)."""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ import time
 import gradio as gr
 import spaces
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForImageTextToText, AutoTokenizer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger(__name__)
 
-MODEL_ID = "wiltodelta/raiw-text-rewriter-9b"
+MODEL_ID = "wiltodelta/raiw-text-rewriter-12b"
 SYSTEM_PROMPT = (
     "Rewrite the user's passage into natural, authentic human prose in the same language. "
     "Preserve every concrete fact, number, date, percentage, proper noun, technical identifier, "
@@ -23,7 +23,7 @@ SYSTEM_PROMPT = (
 
 log.info("Loading tokenizer and bf16 weights for %s...", MODEL_ID)
 TOKENIZER = AutoTokenizer.from_pretrained(MODEL_ID)
-MODEL = AutoModelForCausalLM.from_pretrained(
+MODEL = AutoModelForImageTextToText.from_pretrained(
     MODEL_ID,
     dtype=torch.bfloat16,
     low_cpu_mem_usage=True,
@@ -43,8 +43,7 @@ def rewrite_text(text: str, temperature: float, max_new_tokens: int) -> tuple[st
     MODEL.to(device)
 
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": cleaned},
+        {"role": "user", "content": f"{SYSTEM_PROMPT}\n\n{cleaned}"},
     ]
     try:
         prompt = TOKENIZER.apply_chat_template(
@@ -66,6 +65,7 @@ def rewrite_text(text: str, temperature: float, max_new_tokens: int) -> tuple[st
     with torch.inference_mode():
         out = MODEL.generate(
             **inputs,
+            tokenizer=TOKENIZER,
             max_new_tokens=int(max_new_tokens),
             do_sample=temperature > 0,
             temperature=max(float(temperature), 1e-5),
@@ -147,8 +147,8 @@ synthetic phrasing (`98.3%` exact numeric fidelity, `93.9%` strict fact pass acr
 ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M
 ```
 [GGUF weights](https://huggingface.co/wiltodelta/ai-text-humanizer) ·
-[bf16 weights](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) ·
-[MLX 4-bit (Apple Silicon)](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit) ·
+[bf16 weights](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) ·
+[MLX 4-bit (Apple Silicon)](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit) ·
 [GitHub](https://github.com/wiltodelta/ai-text-humanizer) ·
 [Hosted tools at raiw.cc](https://raiw.cc)
 """

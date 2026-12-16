@@ -1,88 +1,77 @@
 {
-  "model_id": "wiltodelta/raiw-text-rewriter-9b",
-  "checkpoint_tag": "qwen35-9b-v9-dpo",
-  "base_model": "Qwen/Qwen3.5-9B",
-  "warm_start_from": "qwen35-9b-v8-dpo",
+  "model_id": "wiltodelta/raiw-text-rewriter-12b",
+  "checkpoint_tag": "gemma4-12b-v11-2-dpo",
+  "base_model": "google/gemma-4-12B-it",
   "license": "apache-2.0",
   "dtype": "bfloat16",
   "languages": ["en", "ru", "de", "fr", "es", "pt", "zh", "ja", "ko"],
   "quantized_repos": {
-    "gguf": "wiltodelta/raiw-text-rewriter-9b-GGUF",
-    "mlx_4bit": "wiltodelta/raiw-text-rewriter-9b-mlx-4bit",
+    "gguf": "wiltodelta/raiw-text-rewriter-12b-GGUF",
+    "gguf_alias": "wiltodelta/ai-text-humanizer",
+    "mlx_4bit": "wiltodelta/raiw-text-rewriter-12b-mlx-4bit",
+    "legacy_9b": "wiltodelta/raiw-text-rewriter-9b",
     "compact_4b": "wiltodelta/raiw-text-rewriter-4b"
   },
+  "quantized_sizes_gib": {
+    "bf16": 23.8,
+    "gguf_q4_k_m": 6.9,
+    "gguf_q8_0": 11.8,
+    "mlx_4bit": 6.27
+  },
   "training": {
-    "sft_pairs_train": 13665,
-    "sft_pairs_valid": 736,
-    "sft_pairs_test": 734,
-    "sft_domains": 35,
+    "sft_pairs_train": 1182,
+    "sft_pairs_valid": 70,
     "sft_languages": 9,
     "sft_lora_r": 64,
+    "sft_lr": 0.0001,
+    "sft_epochs": 2,
     "sft_completion_only_loss": true,
-    "sft_max_seq_length": 4096,
-    "dpo_lang": "en",
-    "dpo_prompts_en": 1500,
-    "dpo_prompts_non_en_fact_only": 500,
-    "dpo_beta": 0.08,
-    "dpo_max_new_tokens": 2000,
-    "dpo_trigram_jaccard_max": 0.55,
-    "dpo_llm_fact_judge": "gpt-4.1-mini",
-    "teachers": [
-      "gpt-4o-mini",
-      "gpt-4.1-mini",
-      "gemini-3.1-flash-lite-preview"
-    ]
+    "sft_max_seq_length": 2560,
+    "sft_eval_loss": 0.8898,
+    "sft_eval_mean_token_accuracy": 0.791,
+    "dpo_pairs_total": 341,
+    "dpo_pairs_deep_clean": 323,
+    "dpo_pairs_api_masked": 18,
+    "dpo_beta": 0.1,
+    "dpo_lr": 0.000006,
+    "dpo_epochs": 2,
+    "dpo_reward_accuracy": 0.8857,
+    "dpo_reward_margin": 0.7334
   },
-  "evaluation_1shot_v6_115_35domain_9lang": {
-    "total": 115,
-    "strict_llm_fact_pass_count": 108,
-    "strict_llm_fact_pass_rate": 0.939,
-    "num_exact_count": 113,
-    "num_exact_rate": 0.983,
-    "surrogate_mean_calibrated_stack": 0.3755,
-    "by_language": {
-      "en": {"n": 52, "llm_pass": 50, "num_exact": 51},
-      "ru": {"n": 10, "llm_pass": 10, "num_exact": 10},
-      "ja": {"n": 8, "llm_pass": 8, "num_exact": 8},
-      "ko": {"n": 4, "llm_pass": 4, "num_exact": 4},
-      "es": {"n": 12, "llm_pass": 11, "num_exact": 12},
-      "pt": {"n": 11, "llm_pass": 10, "num_exact": 11},
-      "de": {"n": 7, "llm_pass": 6, "num_exact": 6},
-      "fr": {"n": 7, "llm_pass": 6, "num_exact": 7},
-      "zh": {"n": 4, "llm_pass": 3, "num_exact": 4}
-    }
+  "evaluation_1shot_v11_h2h_28": {
+    "total": 28,
+    "all_nli_min": 0.819,
+    "non_en_nli_min": 0.991,
+    "en12_nli_min": 0.757,
+    "en12_num_exact": 7,
+    "en12_total": 12,
+    "en12_desklib_ai": 0.16,
+    "en12_surrogate_ai": 0.253,
+    "en12_trigram_jaccard": 0.215
   },
-  "evaluation_1shot_gptzero_v6_12domain_en": {
-    "human_count": 21,
-    "total": 22,
-    "human_rate": 0.955,
+  "evaluation_1shot_gptzero_v11_12_real_long": {
+    "version": "2026-11-04-base",
+    "total": 12,
+    "human_count": 6,
     "mixed_count": 0,
-    "ai_count": 1,
-    "mean_ai_prob": 0.0727,
-    "median_ai_prob": 0.0001
+    "ai_count": 6,
+    "human_rate": 0.5,
+    "mean_cgp": 0.49,
+    "human_and_nli_ge_0_80": 4,
+    "human_and_num_exact": 3,
+    "human_and_both": 3
   },
-  "evaluation_1shot_v9_180_9lang": {
-    "total": 180,
-    "num_exact_count": 177,
-    "num_exact_rate": 0.983,
-    "md_ok_count": 174,
-    "md_ok_rate": 0.967
-  },
-  "evaluation_1shot_gptzero_v9_24_modern_real_world": {
-    "human_count": 16,
-    "mixed_count": 1,
-    "ai_count": 7,
-    "total": 24,
-    "human_rate": 0.667,
-    "mean_ai_prob": 0.320
-  },
-  "compact_4b_reference_v6": {
-    "model_id": "wiltodelta/raiw-text-rewriter-4b",
-    "checkpoint_tag": "qwen35-4b-v6-dpo",
-    "strict_llm_fact_pass_rate": 0.904,
-    "num_exact_rate": 0.974,
-    "gptzero_human_rate": 0.917,
-    "gptzero_ai_count": 0,
-    "gptzero_median_ai_prob": 0.0005
+  "evaluation_api_mode_18_doc": {
+    "total_docs": 18,
+    "num_exact_docs": 18,
+    "list_preserved_docs": 18,
+    "full_reject_docs": 0,
+    "unrewritten_spans": 9,
+    "total_prose_spans": 52,
+    "unrewritten_rate": 0.173,
+    "fact_fail_candidates": 8,
+    "placeholder_mismatch_candidates": 3,
+    "mean_nli_min": 0.941,
+    "mean_trigram_jaccard": 0.458
   }
 }

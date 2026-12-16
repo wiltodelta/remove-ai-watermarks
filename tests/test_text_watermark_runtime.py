@@ -348,6 +348,7 @@ def test_split_protected_text_spans_locks_hashtag_lines_only():
 @pytest.mark.parametrize(
     ("model_id", "expected_temp", "expected_top_p"),
     [
+        ("wiltodelta/raiw-text-rewriter-12b-mlx-4bit", 1.0, 0.95),
         ("wiltodelta/raiw-text-rewriter-9b-mlx-4bit", 1.0, 0.95),
         ("Qwen/Qwen3-8B", 0.7, 0.9),
     ],
@@ -447,7 +448,7 @@ def test_raiw_rewriter_retries_high_overlap_copy_and_falls_back_cleanly(monkeypa
     )
     monkeypatch.setattr(text_module, "_classify_text_language", lambda _text: ("en", 0.99))
     rewrite = text_module._build_mlx_lm_rewriter(
-        "wiltodelta/raiw-text-rewriter-9b-mlx-4bit", "sys", device="cpu", seed=0, validator=None
+        "wiltodelta/raiw-text-rewriter-12b-mlx-4bit", "sys", device="cpu", seed=0, validator=None
     )
     assert rewrite(passage) == fresh_rewrite
     assert temps == [1.0, 1.04]
@@ -499,9 +500,89 @@ def test_remove_text_invisible_merges_paragraphs_for_native_raiw(monkeypatch):
     source = "First paragraph.\n\nFinal question?\n\n#ai #devtools"
     result = text_module.remove_text_invisible(
         source,
-        rewriter_model="wiltodelta/raiw-text-rewriter-9b-mlx-4bit",
+        rewriter_model="wiltodelta/raiw-text-rewriter-12b-mlx-4bit",
         rewriter_backend="mlx",
     )
     assert len(seen_passages) == 1
     assert seen_passages[0] == "First paragraph.\n\nFinal question?"
     assert result.cleaned_text == "Opening paragraph.\n\nClosing question?\n\n#ai #devtools"
+
+
+def test_render_local_rewrite_prompt_folds_system_for_gemma4():
+    seen: list[list[dict[str, str]]] = []
+
+    class _Gemma4Tokenizer:
+        chat_template = "<|turn>user\n...<turn|>"
+        name_or_path = "wiltodelta/raiw-text-rewriter-12b"
+
+        def apply_chat_template(self, messages, **_kwargs):
+            seen.append(messages)
+            return messages[-1]["content"]
+
+    class _ChatMLTokenizer:
+        chat_template = "<|im_start|>system\n..."
+        name_or_path = "wiltodelta/raiw-text-rewriter-9b"
+
+        def apply_chat_template(self, messages, **_kwargs):
+            seen.append(messages)
+            return messages[-1]["content"]
+
+    prompt_g, used_g = text_module._render_local_rewrite_prompt(_Gemma4Tokenizer(), "SYS", "BODY")
+    assert used_g is True
+    assert prompt_g == "SYS\n\nBODY"
+    assert seen[0] == [{"role": "user", "content": "SYS\n\nBODY"}]
+
+    prompt_q, used_q = text_module._render_local_rewrite_prompt(_ChatMLTokenizer(), "SYS", "BODY")
+    assert used_q is True
+    assert prompt_q == "BODY"
+    assert seen[1] == [{"role": "system", "content": "SYS"}, {"role": "user", "content": "BODY"}]
+
+
+def test_load_local_rewriter_cached_falls_back_to_image_text_to_text(monkeypatch):
+    import sys
+    import types
+
+    loaded: list[tuple[str, str]] = []
+
+    class _FakeModel:
+        def to(self, _device):
+            return self
+
+        def train(self, _mode):
+            return self
+
+    class _FakeTok:
+        @staticmethod
+        def from_pretrained(model_id):
+            loaded.append(("tok", model_id))
+            return object()
+
+    class _FakeCausal:
+        @staticmethod
+        def from_pretrained(_model_id, **_kwargs):
+            raise ValueError("Unrecognized configuration class Gemma4Config")
+
+    class _FakeVLM:
+        @staticmethod
+        def from_pretrained(model_id, **_kwargs):
+            loaded.append(("vlm", model_id))
+            return _FakeModel()
+
+    fake_tf = types.SimpleNamespace(
+        AutoTokenizer=_FakeTok,
+        AutoModelForCausalLM=_FakeCausal,
+        AutoModelForImageTextToText=_FakeVLM,
+    )
+    fake_torch = types.SimpleNamespace(float32="fp32", bfloat16="bf16", float16="fp16")
+    monkeypatch.setitem(sys.modules, "transformers", fake_tf)
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    text_module._load_local_rewriter_cached.cache_clear()
+    try:
+        _tok, _model, dev = text_module._load_local_rewriter_cached("wiltodelta/raiw-text-rewriter-12b", "cpu")
+        assert dev == "cpu"
+        assert loaded == [
+            ("tok", "wiltodelta/raiw-text-rewriter-12b"),
+            ("vlm", "wiltodelta/raiw-text-rewriter-12b"),
+        ]
+    finally:
+        text_module._load_local_rewriter_cached.cache_clear()

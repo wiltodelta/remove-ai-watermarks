@@ -8,7 +8,7 @@
 #     "safetensors>=0.5",
 # ]
 # ///
-"""Standalone CLI inference for ``wiltodelta/raiw-text-rewriter-9b``."""
+"""Standalone CLI inference for ``wiltodelta/raiw-text-rewriter-12b``."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import argparse
 import sys
 from pathlib import Path
 
-MODEL_ID = "wiltodelta/raiw-text-rewriter-9b"
+MODEL_ID = "wiltodelta/raiw-text-rewriter-12b"
 SYSTEM_PROMPT = (
     "Rewrite the user's passage into natural, authentic human prose in the same language. "
     "Preserve every concrete fact, number, date, percentage, proper noun, technical identifier, "
@@ -28,15 +28,21 @@ SYSTEM_PROMPT = (
 def rewrite_text(text: str, *, model_id: str = MODEL_ID, temperature: float = 1.0, max_new_tokens: int = 1600) -> str:
     """Rewrite a single passage in 1-shot bfloat16."""
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
 
     device = "cuda" if torch.cuda.is_available() else ("mps" if torch.backends.mps.is_available() else "cpu")
     dtype = torch.bfloat16 if device in ("cuda", "mps") else torch.float32
 
     tokenizer = AutoTokenizer.from_pretrained(model_id)
-    model = AutoModelForCausalLM.from_pretrained(model_id, dtype=dtype).to(device).train(False)
+    try:
+        model = AutoModelForCausalLM.from_pretrained(model_id, dtype=dtype).to(device).train(False)
+    except ValueError:
+        model = AutoModelForImageTextToText.from_pretrained(model_id, dtype=dtype).to(device).train(False)
 
-    messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": text}]
+    if isinstance(getattr(tokenizer, "chat_template", None), str) and "<|turn>" in tokenizer.chat_template:
+        messages = [{"role": "user", "content": f"{SYSTEM_PROMPT}\n\n{text}"}]
+    else:
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}, {"role": "user", "content": text}]
     try:
         prompt = tokenizer.apply_chat_template(
             messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
@@ -49,6 +55,7 @@ def rewrite_text(text: str, *, model_id: str = MODEL_ID, temperature: float = 1.
     with torch.no_grad():
         out = model.generate(
             **inputs,
+            tokenizer=tokenizer,
             max_new_tokens=max_new_tokens,
             do_sample=True,
             temperature=temperature,
@@ -60,7 +67,7 @@ def rewrite_text(text: str, *, model_id: str = MODEL_ID, temperature: float = 1.
 
 def main() -> int:
     """CLI entry point."""
-    parser = argparse.ArgumentParser(description="Rewrite text with wiltodelta/raiw-text-rewriter-9b.")
+    parser = argparse.ArgumentParser(description="Rewrite text with wiltodelta/raiw-text-rewriter-12b.")
     parser.add_argument("input", nargs="?", help="Path to UTF-8 text/Markdown file (defaults to stdin).")
     parser.add_argument("-o", "--output", help="Optional output file path (defaults to stdout).")
     parser.add_argument("--model-id", default=MODEL_ID)

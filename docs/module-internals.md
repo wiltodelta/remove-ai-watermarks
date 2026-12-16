@@ -4380,9 +4380,14 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   intervening prose. The pipeline continues by
   checking numerals, selected seasons, explicit English frequencies and NegEx polarity preservation via
   `verify_text_rewrite_facts`, and verifying byte-identical survival of every
-  locked span afterwards. Transformers model loading switches the causal LM to inference
+  locked span afterwards. Transformers model loading switches the LM to inference
   via `model.train(False)` (never `.eval()`, which triggers the Codex plugin
-  catalog scanner rule).
+  catalog scanner rule), falling back from `AutoModelForCausalLM` to
+  `AutoModelForImageTextToText` for unified Gemma-4 checkpoints
+  (`wiltodelta/raiw-text-rewriter-12b`). Gemma-4 tokenizers (`<|turn>` template or
+  `raiw-text-rewriter-12b`) fold the system instruction into the user turn via
+  `_uses_user_folded_system_prompt`, and `model.generate` forwards `tokenizer=tokenizer`
+  whenever `generation_config.stop_strings` is populated.
   A configured tokenizer chat template is rendered once and encoded with
   `add_special_tokens=False`, because the rendered text already carries native
   control tokens. Tokenizers without a configured template use the plain passage

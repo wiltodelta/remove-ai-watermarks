@@ -1,6 +1,6 @@
 ---
 license: apache-2.0
-base_model: wiltodelta/raiw-text-rewriter-9b
+base_model: wiltodelta/raiw-text-rewriter-12b
 base_model_relation: quantized
 library_name: gguf
 pipeline_tag: text-generation
@@ -28,7 +28,7 @@ tags:
   - factual-style-transfer
   - ai-watermark-removal
   - gptzero
-  - qwen3.5
+  - gemma4
   - multilingual
   - remove-ai-watermarks
 model-index:
@@ -36,29 +36,29 @@ model-index:
     results:
       - task:
           type: text-generation
-          name: Factual AI Text Humanization (9 Languages, 35 Domains)
+          name: Factual AI Text Humanization (9 Languages)
         dataset:
-          name: Held-Out 35-Domain 9-Language Benchmark (v6)
-          type: raiw-text-115-9lang-v6
+          name: RAIW 28-Text H2H + 18-Doc Multilingual API Suite (v11)
+          type: raiw-text-v11-gemma4
         metrics:
-          - name: Strict LLM Fact Judge Pass Rate (9 languages, N=115)
+          - name: Non-EN Bidirectional NLI (mDeBERTa-v3)
             type: accuracy
-            value: 93.9
-          - name: Exact Numeric Fidelity (9 languages, N=115)
+            value: 99.1
+          - name: API-Mode Exact Numeric & List Preservation (N=18)
             type: accuracy
-            value: 98.3
-          - name: Live GPTZero 5.0b Human Rate (12 EN domains, N=22)
+            value: 100.0
+          - name: Live GPTZero 5.0b Human Rate (Real Long Posts & Blogs, N=12)
             type: accuracy
-            value: 95.5
+            value: 50.0
 ---
 
-# RAIW Factual AI Text Humanizer 9B - GGUF (`qwen35-9b-v9-dpo`)
+# RAIW Factual AI Text Humanizer 12B - GGUF (`gemma4-12b-v11-2-dpo`)
 
-Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) (`Qwen/Qwen3.5-9B`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio** (mirrored identically at [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer) and [`wiltodelta/raiw-text-rewriter-9b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF)).
+Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`google/gemma-4-12B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio** (mirrored identically at [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer) and [`wiltodelta/raiw-text-rewriter-12b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-GGUF)).
 
-Rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT, ZH, JA, KO`) and **35 everyday, business, legal, technical, and long-form domains** into natural human cadence in **1 shot** while preserving **98.3%** of exact numbers and **93.9%** strict factual fidelity (`21/22 = 95.5%` Human on live GPTZero 5.0b, `0.0001` median AI probability).
+Rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT, ZH, JA, KO`) into natural human cadence in **1 shot** while preserving concrete facts, numbers, dates, and Markdown structure (`0.991` Non-EN bidirectional NLI, `18/18` exact numbers and lists in fact-masked API mode, `6/12` Human on live GPTZero 5.0b with `3/12` strict `Human + NLI>=0.80 + num_exact`).
 
-![RAIW Text Rewriter 9B AI text humanizer benchmark card](humanizer-card.png)
+![RAIW Text Rewriter 12B AI text humanizer benchmark card](humanizer-card.png)
 
 ## Quickstart (Ollama, 1 command)
 
@@ -69,21 +69,19 @@ ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M
 Or pull from the canonical GGUF repo (or build from the bundled [`Modelfile`](Modelfile)):
 
 ```bash
-ollama run hf.co/wiltodelta/raiw-text-rewriter-9b-GGUF:Q4_K_M
+ollama run hf.co/wiltodelta/raiw-text-rewriter-12b-GGUF:Q4_K_M
 ```
 
 ## Available files
 
 | File | Quantization | Size | Recommended RAM / VRAM |
 | --- | --- | ---: | ---: |
-| `raiw-text-rewriter-9b-v9-Q4_K_M.gguf` | `Q4_K_M` (4-bit) | 5.3 GiB | 8 GB+ |
-| `raiw-text-rewriter-9b-v9-Q8_0.gguf` | `Q8_0` (8-bit) | 8.9 GiB | 12 GB+ |
+| `raiw-text-rewriter-12b-v11-Q4_K_M.gguf` | `Q4_K_M` (4-bit) | 6.9 GiB | 10 GB+ |
+| `raiw-text-rewriter-12b-v11-Q8_0.gguf` | `Q8_0` (8-bit) | 11.8 GiB | 16 GB+ |
 
-## Usage (`llama.cpp` / LM Studio)
+## Links
 
-Use the ChatML template with thinking disabled (`enable_thinking=false`), `temperature=1.0`, `top_p=0.95`, and context up to `4096` tokens.
-
-- **Full `bf16` weights & 9-language benchmarks:** [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b)
-- **Apple Silicon MLX 4-bit (4.69 GiB):** [`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit)
-- **Compact 4B GGUF (2.6 GiB):** [`wiltodelta/raiw-text-rewriter-4b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-GGUF)
-- **GitHub (CLI & examples):** [`wiltodelta/ai-text-humanizer`](https://github.com/wiltodelta/ai-text-humanizer)
+- **Full `bf16` weights & benchmarks:** [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b)
+- **Apple Silicon MLX 4-bit:** [`wiltodelta/raiw-text-rewriter-12b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit)
+- **Legacy Qwen3.5-9B / Compact 4B:** [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) / [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b)
+- **GitHub (CLI & library):** [`wiltodelta/remove-ai-watermarks`](https://github.com/wiltodelta/remove-ai-watermarks)

@@ -1,4 +1,4 @@
-FROM ./raiw-text-rewriter-9b-v9-Q4_K_M.gguf
+FROM ./raiw-text-rewriter-12b-v11-Q4_K_M.gguf
 
 PARAMETER temperature 1.0
 PARAMETER top_p 0.95

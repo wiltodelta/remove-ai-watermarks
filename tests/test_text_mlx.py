@@ -269,9 +269,9 @@ def test_mlx_backend_defaults_automatically_to_mlx_4bit_model(monkeypatch):
     monkeypatch.setattr(lib, "_load_mlx_rewriter_runtime", spy_loader)
     result = lib.remove_text_invisible("An original passage.", rewriter_backend="mlx")
     assert seen_models == [lib.DEFAULT_TEXT_REWRITER_MLX_MODEL]
-    assert result.model_id == "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"
-    assert lib.default_text_rewriter_model("transformers") == "wiltodelta/raiw-text-rewriter-9b"
-    assert lib.default_text_rewriter_model("mlx") == "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"
+    assert result.model_id == "wiltodelta/raiw-text-rewriter-12b-mlx-4bit"
+    assert lib.default_text_rewriter_model("transformers") == "wiltodelta/raiw-text-rewriter-12b"
+    assert lib.default_text_rewriter_model("mlx") == "wiltodelta/raiw-text-rewriter-12b-mlx-4bit"
     assert calls
 
 

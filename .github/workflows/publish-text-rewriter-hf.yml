@@ -23,25 +23,25 @@ on:
         required: false
         default: false
       checkpoint_tag:
-        description: "Checkpoint label for commit messages (e.g. qwen35-9b-v9-dpo)"
+        description: "Checkpoint label for commit messages (e.g. gemma4-12b-v11-2-dpo)"
         required: false
-        default: "qwen35-9b-v9-dpo"
+        default: "gemma4-12b-v11-2-dpo"
       repo_prefix:
-        description: "Base Hugging Face repo prefix (e.g. wiltodelta/raiw-text-rewriter-9b or -4b)"
+        description: "Base Hugging Face repo prefix (e.g. wiltodelta/raiw-text-rewriter-12b or -4b)"
         required: false
-        default: "wiltodelta/raiw-text-rewriter-9b"
+        default: "wiltodelta/raiw-text-rewriter-12b"
       bf16_path:
         description: "Modal Volume path to merged bf16 model directory"
         required: false
-        default: "/vol/models/qwen35-9b-v9-dpo"
+        default: "/vol/models/gemma4-12b-v11-2-dpo"
       gguf_path:
         description: "Modal Volume path to GGUF directory (leave empty to skip)"
         required: false
-        default: "/vol/quantized/qwen35-9b-v9-gguf"
+        default: "/vol/quantized/gemma4-12b-v11-gguf"
       mlx_path:
         description: "Modal Volume path to MLX 4-bit directory (leave empty to skip)"
         required: false
-        default: "/vol/quantized/qwen35-9b-v9-mlx-4bit"
+        default: "/vol/quantized/gemma4-12b-v11-mlx-4bit"
 
 concurrency:
   group: publish-text-rewriter-hf
@@ -122,7 +122,7 @@ jobs:
                   ("gguf", gguf_path, f"{repo_prefix}-GGUF"),
                   ("mlx_4bit", mlx_path, f"{repo_prefix}-mlx-4bit"),
               ]
-              if repo_prefix == "wiltodelta/raiw-text-rewriter-9b":
+              if repo_prefix == "wiltodelta/raiw-text-rewriter-12b":
                   targets.append(("gguf_alias", gguf_path, "wiltodelta/ai-text-humanizer"))
               for label, src, repo_id in targets:
                   if not src:
@@ -143,7 +143,7 @@ jobs:
           def main():
               res = upload_all.remote(
                   os.environ["CHECKPOINT_TAG"],
-                  os.environ.get("REPO_PREFIX", "wiltodelta/raiw-text-rewriter-9b"),
+                  os.environ.get("REPO_PREFIX", "wiltodelta/raiw-text-rewriter-12b"),
                   os.environ.get("BF16_PATH", ""),
                   os.environ.get("GGUF_PATH", ""),
                   os.environ.get("MLX_PATH", ""),
@@ -170,7 +170,7 @@ jobs:
           api = HfApi(token=os.environ["HF_TOKEN"])
           sha = os.environ["SHA"][:7]
 
-          base_repo = "wiltodelta/raiw-text-rewriter-9b"
+          base_repo = "wiltodelta/raiw-text-rewriter-12b"
           api.create_repo(repo_id=base_repo, repo_type="model", private=False, exist_ok=True)
           api.upload_folder(
               folder_path="docs/text-rewriter-hf",
@@ -190,11 +190,11 @@ jobs:
               )
 
           quantized_files = [
-              ("docs/text-rewriter-hf/quantized/GGUF-README.md", "README.md", "wiltodelta/raiw-text-rewriter-9b-GGUF"),
-              ("docs/text-rewriter-hf/quantized/Modelfile", "Modelfile", "wiltodelta/raiw-text-rewriter-9b-GGUF"),
+              ("docs/text-rewriter-hf/quantized/GGUF-README.md", "README.md", "wiltodelta/raiw-text-rewriter-12b-GGUF"),
+              ("docs/text-rewriter-hf/quantized/Modelfile", "Modelfile", "wiltodelta/raiw-text-rewriter-12b-GGUF"),
               ("docs/text-rewriter-hf/quantized/GGUF-README.md", "README.md", "wiltodelta/ai-text-humanizer"),
               ("docs/text-rewriter-hf/quantized/Modelfile", "Modelfile", "wiltodelta/ai-text-humanizer"),
-              ("docs/text-rewriter-hf/quantized/MLX-README.md", "README.md", "wiltodelta/raiw-text-rewriter-9b-mlx-4bit"),
+              ("docs/text-rewriter-hf/quantized/MLX-README.md", "README.md", "wiltodelta/raiw-text-rewriter-12b-mlx-4bit"),
               ("docs/text-rewriter-hf/4b/quantized/GGUF-README.md", "README.md", "wiltodelta/raiw-text-rewriter-4b-GGUF"),
               ("docs/text-rewriter-hf/4b/quantized/Modelfile", "Modelfile", "wiltodelta/raiw-text-rewriter-4b-GGUF"),
               ("docs/text-rewriter-hf/4b/quantized/MLX-README.md", "README.md", "wiltodelta/raiw-text-rewriter-4b-mlx-4bit"),
@@ -213,7 +213,7 @@ jobs:
                   repo_type="model",
                   commit_message=f"Quantized artifact sync (GitHub {sha})",
               )
-              if card_png.exists() and repo_id not in synced_visuals and "9b" in repo_id or repo_id == "wiltodelta/ai-text-humanizer":
+              if card_png.exists() and repo_id not in synced_visuals and ("12b" in repo_id or repo_id == "wiltodelta/ai-text-humanizer"):
                   synced_visuals.add(repo_id)
                   api.upload_file(
                       path_or_fileobj=str(card_png),
