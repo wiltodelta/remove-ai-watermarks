@@ -16,6 +16,8 @@ import render_text_rewriter_card as card_renderer  # noqa: E402
 
 HF_DIR = REPO_ROOT / "docs" / "text-rewriter-hf"
 SPACE_DIR = REPO_ROOT / "docs" / "text-rewriter-space"
+BENCH_DATASET_DIR = REPO_ROOT / "docs" / "ai-text-humanizer-bench-dataset"
+LEADERBOARD_DIR = REPO_ROOT / "docs" / "ai-text-humanizer-leaderboard"
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "publish-text-rewriter-hf.yml"
 
 
@@ -74,11 +76,62 @@ def test_text_rewriter_surfaces_match_current_metrics() -> None:
     assert base_label in str(website_copy.get("intro", ""))
 
     root_readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-    assert f"AI Text Humanizer (`{base_label}`" in root_readme
+    assert f"AI Text Humanizer** (`{base_label}`" in root_readme
+    assert "ai-text-humanizer-leaderboard" in root_readme
 
     workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
     assert "3.91 GiB" not in workflow
     assert '"GGUF-README.md", "README.md", "wiltodelta/raiw-text-rewriter-12b-GGUF"' not in workflow
     assert f'base_repo = "{model_id}"' in workflow
+    assert "wiltodelta/ai-text-humanizer-bench" in workflow
+    assert "wiltodelta/ai-text-humanizer-leaderboard" in workflow
     assert "raiw-text-rewriter-12b-GGUF" not in model_card
     assert "raiw-text-rewriter-12b-GGUF" not in space_readme
+    assert "wiltodelta/ai-text-humanizer-bench" in model_card
+    assert "wiltodelta/ai-text-humanizer-leaderboard" in model_card
+
+
+def test_text_humanizer_benchmark_dataset_and_leaderboard_match_metrics() -> None:
+    metrics = _load_metrics()
+    model_id = str(metrics["model_id"])
+    checkpoint_tag = str(metrics["checkpoint_tag"])
+    h2h = metrics["evaluation_1shot_v11_h2h_28"]
+    gz = metrics["evaluation_1shot_gptzero_v11_12_real_long"]
+    api = metrics["evaluation_api_mode_18_doc"]
+
+    jsonl_rows = [
+        json.loads(line)
+        for line in (BENCH_DATASET_DIR / "data" / "results.jsonl").read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    ds_row = next(r for r in jsonl_rows if r["checkpoint_tag"] == checkpoint_tag)
+    assert ds_row["model_id"] == model_id
+    assert ds_row["gptzero_human_count"] == gz["human_count"]
+    assert ds_row["strict_human_nli_num_count"] == gz["human_and_both"]
+    assert ds_row["non_en_nli_min"] == h2h["non_en_nli_min"]
+    assert ds_row["en12_num_exact"] == h2h["en12_num_exact"]
+    assert ds_row["api_num_exact_docs"] == api["num_exact_docs"]
+
+    lb = json.loads((LEADERBOARD_DIR / "data" / "leaderboard.json").read_text(encoding="utf-8"))
+    assert lb["flagship_model_id"] == model_id
+    assert lb["flagship_checkpoint"] == checkpoint_tag
+    assert len(lb["results"]) == len(jsonl_rows)
+    by_tag = {r["checkpoint_tag"]: r for r in lb["results"]}
+    for ds_item in jsonl_rows:
+        lb_item = by_tag[ds_item["checkpoint_tag"]]
+        assert lb_item["model_id"] == ds_item["model_id"]
+        assert lb_item["gptzero_human_count"] == ds_item["gptzero_human_count"]
+        assert lb_item["strict_pass_count"] == ds_item["strict_human_nli_num_count"]
+        assert lb_item["non_en_nli_min"] == ds_item["non_en_nli_min"]
+        assert lb_item["en12_num_exact"] == ds_item["en12_num_exact"]
+        assert lb_item["api_fact_fail"] == ds_item["api_fact_fail_candidates"]
+
+    lb_readme = (LEADERBOARD_DIR / "README.md").read_text(encoding="utf-8")
+    assert "sdk: static" in lb_readme
+    for line in lb_readme.splitlines():
+        if line.startswith("short_description:"):
+            desc = line.split(":", 1)[1].strip().strip('"')
+            assert len(desc) <= 60, f"short_description too long ({len(desc)} > 60): {desc!r}"
+            break
+    else:
+        raise AssertionError("Missing short_description in leaderboard Space README.md")

@@ -13,6 +13,8 @@ language:
   - zh
   - ja
   - ko
+datasets:
+  - wiltodelta/ai-text-humanizer-bench
 tags:
   - humanizer
   - ai-humanizer
@@ -70,6 +72,7 @@ strict `Human + NLI>=0.80 + num_exact` passes on live GPTZero 5.0b).
 **Quantized & compact builds:**
 - **12B GGUF (`Q4_K_M` 6.9 GiB, `Q8_0` 11.8 GiB + Ollama `Modelfile`):** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer)
 - **12B Apple Silicon MLX (`4-bit`, 6.27 GiB):** [`wiltodelta/raiw-text-rewriter-12b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit)
+- **Interactive benchmark & dataset:** [`wiltodelta/ai-text-humanizer-leaderboard`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) · [`wiltodelta/ai-text-humanizer-bench`](https://huggingface.co/datasets/wiltodelta/ai-text-humanizer-bench)
 - **Legacy Qwen3.5-9B & Compact 4B:** [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) / [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b)
 
 ## Quickstart

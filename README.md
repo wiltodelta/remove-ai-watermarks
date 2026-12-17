@@ -31,17 +31,11 @@ regeneration for video SynthID and Seedance removal.
 > watermark removal are paid. [Project page](https://wiltodelta.com/projects/raiw/) · by [Victor Kuznetsov](https://wiltodelta.com/).
 
 > **Standalone open-weight models (Apache-2.0, usable without this library):**
-> - **AI Image Detector & 10-Provider Classifier (CPU ONNX, no PyTorch, open-set 10-provider + version attribution; current benchmarks on the model card & leaderboard):**
->   [GitHub (`wiltodelta/raiw-source-classify`)](https://github.com/wiltodelta/raiw-source-classify) ·
->   [Hugging Face](https://huggingface.co/wiltodelta/ai-image-detector) ·
->   [CPU Demo Space](https://huggingface.co/spaces/wiltodelta/ai-image-detector) ·
->   [Replicate API](https://replicate.com/wiltodelta/ai-image-detector) ·
->   [20-Detector Leaderboard](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard)
-> - **AI Text Humanizer (`Gemma-4-12B`, 9-language factual prose rewriter, Ollama GGUF & Apple Silicon MLX; current benchmarks on the model card):**
->   [GitHub (`wiltodelta/ai-text-humanizer`)](https://github.com/wiltodelta/ai-text-humanizer) ·
->   [Hugging Face GGUF](https://huggingface.co/wiltodelta/ai-text-humanizer) ·
->   [ZeroGPU Demo Space](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer) ·
->   `ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M`
+>
+> | Model | Key capability | Quick start | Links |
+> | --- | --- | --- | --- |
+> | **AI Image Detector & 10-Provider Classifier** (`61 MB` CPU ONNX, no PyTorch) | Open-set 10-provider + version attribution, `0.0%` FPR on 200 non-AI traps (screenshots, diagrams, scans, camera photos) | `pip install raiw-source-classify` | [GitHub](https://github.com/wiltodelta/raiw-source-classify) · [HF Model](https://huggingface.co/wiltodelta/raiw-source-classify) · [CPU Demo](https://huggingface.co/spaces/wiltodelta/ai-image-detector) · [20-Detector Leaderboard](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard) · [578-Image Dataset](https://huggingface.co/datasets/wiltodelta/ai-image-detector-false-positives-bench) · [Replicate](https://replicate.com/wiltodelta/ai-image-detector) |
+> | **AI Text Humanizer** (`Gemma-4-12B` & compact `E4B`, 9 languages) | 1-shot factual prose rewriter preserving numbers, dates, and Markdown lists (`0.991` Non-EN NLI, `18/18` API exact numbers) | `ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M` | [GitHub](https://github.com/wiltodelta/ai-text-humanizer) · [HF GGUF](https://huggingface.co/wiltodelta/ai-text-humanizer) · [ZeroGPU Demo](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer) · [Leaderboard](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) · [Benchmark Dataset](https://huggingface.co/datasets/wiltodelta/ai-text-humanizer-bench) |
 
 [![PyPI](https://img.shields.io/pypi/v/remove-ai-watermarks?logo=pypi&logoColor=white)](https://pypi.org/project/remove-ai-watermarks/)
 [![Python](https://img.shields.io/pypi/pyversions/remove-ai-watermarks?logo=python&logoColor=white)](https://pypi.org/project/remove-ai-watermarks/)

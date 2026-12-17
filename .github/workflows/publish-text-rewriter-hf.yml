@@ -14,6 +14,8 @@ on:
     paths:
       - "docs/text-rewriter-hf/**"
       - "docs/text-rewriter-space/**"
+      - "docs/ai-text-humanizer-bench-dataset/**"
+      - "docs/ai-text-humanizer-leaderboard/**"
       - ".github/workflows/publish-text-rewriter-hf.yml"
   workflow_dispatch:
     inputs:
@@ -61,6 +63,8 @@ jobs:
             /LICENSE
             /docs/text-rewriter-hf
             /docs/text-rewriter-space
+            /docs/ai-text-humanizer-bench-dataset
+            /docs/ai-text-humanizer-leaderboard
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -271,6 +275,39 @@ jobs:
                       repo_type="model",
                       commit_message=f"Remove superseded Qwen GGUF {p} (GitHub {sha})",
                   )
+
+          bench_dataset_dir = Path("docs/ai-text-humanizer-bench-dataset")
+          if bench_dataset_dir.is_dir():
+              ds_id = "wiltodelta/ai-text-humanizer-bench"
+              api.create_repo(
+                  repo_id=ds_id,
+                  repo_type="dataset",
+                  private=False,
+                  exist_ok=True,
+              )
+              api.upload_folder(
+                  folder_path=str(bench_dataset_dir),
+                  repo_id=ds_id,
+                  repo_type="dataset",
+                  commit_message=f"Sync factual humanizer benchmark dataset (GitHub {sha})",
+              )
+
+          leaderboard_dir = Path("docs/ai-text-humanizer-leaderboard")
+          if leaderboard_dir.is_dir():
+              lb_id = "wiltodelta/ai-text-humanizer-leaderboard"
+              api.create_repo(
+                  repo_id=lb_id,
+                  repo_type="space",
+                  space_sdk="static",
+                  private=False,
+                  exist_ok=True,
+              )
+              api.upload_folder(
+                  folder_path=str(leaderboard_dir),
+                  repo_id=lb_id,
+                  repo_type="space",
+                  commit_message=f"Sync factual humanizer leaderboard Space (GitHub {sha})",
+              )
 
           api.delete_repo(
               repo_id="wiltodelta/raiw-text-rewriter-12b-GGUF",
