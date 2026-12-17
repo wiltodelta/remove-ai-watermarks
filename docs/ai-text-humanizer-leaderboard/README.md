@@ -26,6 +26,6 @@ datasets:
 
 - **Benchmark dataset:** [`wiltodelta/ai-text-humanizer-bench`](https://huggingface.co/datasets/wiltodelta/ai-text-humanizer-bench)
 - **ZeroGPU live demo:** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer)
-- **Run locally with Ollama:** `ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M`
+- **Run locally with Ollama:** `ollama run wiltodelta/ai-text-humanizer` ([`ollama.com/wiltodelta/ai-text-humanizer`](https://ollama.com/wiltodelta/ai-text-humanizer))
 
 Made by [Victor Kuznetsov](https://wiltodelta.com/).

@@ -65,10 +65,12 @@ Rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT, ZH,
 ## Quickstart (Ollama, 1 command)
 
 ```bash
-ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M
+ollama run wiltodelta/ai-text-humanizer
+# Compact 4B for 8 GB machines:
+ollama run wiltodelta/ai-text-humanizer:4b
 ```
 
-Or build a custom Ollama model from the bundled [`Modelfile`](Modelfile).
+Or pull directly from Hugging Face (`ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M`) or build from the bundled [`Modelfile`](Modelfile).
 
 ## Available files
 
@@ -79,6 +81,7 @@ Or build a custom Ollama model from the bundled [`Modelfile`](Modelfile).
 
 ## Links
 
+- **Ollama Registry:** [`ollama.com/wiltodelta/ai-text-humanizer`](https://ollama.com/wiltodelta/ai-text-humanizer)
 - **Full `bf16` weights & benchmarks:** [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b)
 - **Apple Silicon MLX 4-bit:** [`wiltodelta/raiw-text-rewriter-12b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit)
 - **Interactive benchmark & dataset:** [`wiltodelta/ai-text-humanizer-leaderboard`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) · [`wiltodelta/ai-text-humanizer-bench`](https://huggingface.co/datasets/wiltodelta/ai-text-humanizer-bench)

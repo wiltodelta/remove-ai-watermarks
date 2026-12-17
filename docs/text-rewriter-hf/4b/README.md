@@ -13,6 +13,8 @@ language:
   - zh
   - ja
   - ko
+datasets:
+  - wiltodelta/ai-text-humanizer-bench
 tags:
   - humanizer
   - ai-humanizer
@@ -40,7 +42,8 @@ Designed for **8-16 GB Apple Silicon Macs**, fast local inference, and low-cost 
 **Quantized builds:**
 - **Apple Silicon MLX (`4-bit`, 3.94 GiB):** [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)
 - **GGUF (`Q4_K_M` 4.94 GiB, `Q8_0` 7.43 GiB + Ollama `Modelfile`):** [`wiltodelta/raiw-text-rewriter-4b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-GGUF)
-- **Flagship 12B build:** [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b)
+- **Flagship 12B & Ollama:** [`ollama.com/wiltodelta/ai-text-humanizer`](https://ollama.com/wiltodelta/ai-text-humanizer) · [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b)
+- **Interactive benchmark & demo:** [`wiltodelta/ai-text-humanizer-leaderboard`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) · [`wiltodelta/ai-text-humanizer`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer)
 
 ## Quickstart
 
@@ -54,7 +57,7 @@ pip install "remove-ai-watermarks[text]"
 remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-model wiltodelta/raiw-text-rewriter-4b
 
 # Ollama:
-ollama run hf.co/wiltodelta/raiw-text-rewriter-4b-GGUF:Q4_K_M
+ollama run wiltodelta/ai-text-humanizer:4b
 ```
 
 ## Evaluation (1-Shot, 9 Languages)
