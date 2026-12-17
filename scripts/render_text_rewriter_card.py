@@ -142,7 +142,7 @@ def build_card_payload(metrics_path: Path = METRICS_PATH) -> dict[str, Any]:
         "base_model": str(metrics["base_model"]),
         "license": str(metrics["license"]).upper(),
         "languages": [str(lang).upper() for lang in metrics["languages"]],
-        "gguf_alias": str(repos["gguf_alias"]),
+        "gguf_repo": str(repos["gguf"]),
         "gguf_q4_gib": float(sizes["gguf_q4_k_m"]),
         "mlx_4bit_gib": float(sizes["mlx_4bit"]),
         "sft_pairs_train": int(training["sft_pairs_train"]),
@@ -529,7 +529,7 @@ def render_html(payload: dict[str, Any]) -> str:
   <div class="footer">
     <div class="cmd-wrap">
       <span>Run locally via Ollama:</span>
-      <span class="cmd">ollama run hf.co/{e(payload["gguf_alias"])}:Q4_K_M</span>
+      <span class="cmd">ollama run hf.co/{e(payload["gguf_repo"])}:Q4_K_M</span>
     </div>
     <div>{e(payload["license"])} · Victor Kuznetsov</div>
   </div>

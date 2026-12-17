@@ -6,8 +6,7 @@
   "dtype": "bfloat16",
   "languages": ["en", "ru", "de", "fr", "es", "pt", "zh", "ja", "ko"],
   "quantized_repos": {
-    "gguf": "wiltodelta/raiw-text-rewriter-12b-GGUF",
-    "gguf_alias": "wiltodelta/ai-text-humanizer",
+    "gguf": "wiltodelta/ai-text-humanizer",
     "mlx_4bit": "wiltodelta/raiw-text-rewriter-12b-mlx-4bit",
     "legacy_9b": "wiltodelta/raiw-text-rewriter-9b",
     "compact_4b": "wiltodelta/raiw-text-rewriter-4b"

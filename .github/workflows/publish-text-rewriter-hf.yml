@@ -117,13 +117,16 @@ jobs:
               os.environ["HF_HUB_ENABLE_HF_TRANSFER"] = "1"
               api = HfApi(token=os.environ["HF_TOKEN"])
               results = {}
+              gguf_repo = (
+                  "wiltodelta/ai-text-humanizer"
+                  if repo_prefix == "wiltodelta/raiw-text-rewriter-12b"
+                  else f"{repo_prefix}-GGUF"
+              )
               targets = [
                   ("bf16", bf16_path, repo_prefix),
-                  ("gguf", gguf_path, f"{repo_prefix}-GGUF"),
+                  ("gguf", gguf_path, gguf_repo),
                   ("mlx_4bit", mlx_path, f"{repo_prefix}-mlx-4bit"),
               ]
-              if repo_prefix == "wiltodelta/raiw-text-rewriter-12b":
-                  targets.append(("gguf_alias", gguf_path, "wiltodelta/ai-text-humanizer"))
               for label, src, repo_id in targets:
                   if not src:
                       continue
@@ -190,8 +193,6 @@ jobs:
               )
 
           quantized_files = [
-              ("docs/text-rewriter-hf/quantized/GGUF-README.md", "README.md", "wiltodelta/raiw-text-rewriter-12b-GGUF"),
-              ("docs/text-rewriter-hf/quantized/Modelfile", "Modelfile", "wiltodelta/raiw-text-rewriter-12b-GGUF"),
               ("docs/text-rewriter-hf/quantized/GGUF-README.md", "README.md", "wiltodelta/ai-text-humanizer"),
               ("docs/text-rewriter-hf/quantized/Modelfile", "Modelfile", "wiltodelta/ai-text-humanizer"),
               ("docs/text-rewriter-hf/quantized/MLX-README.md", "README.md", "wiltodelta/raiw-text-rewriter-12b-mlx-4bit"),
@@ -271,49 +272,11 @@ jobs:
                       commit_message=f"Remove superseded Qwen GGUF {p} (GitHub {sha})",
                   )
 
-          # Add idempotent upgrade notice banner to legacy 9B Qwen3.5 repos
-          import re
-          legacy_9b_banners = {
-              "wiltodelta/raiw-text-rewriter-9b": (
-                  "> [!IMPORTANT]\n"
-                  "> **Superseded by Gemma-4-12B (`v11`):** For the current default model with higher multilingual NLI (`0.991`), "
-                  "2.6x fewer API fact rejections, and stronger live GPTZero 5.0b performance, see "
-                  "[**`wiltodelta/raiw-text-rewriter-12b`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) "
-                  "(or compact 3.94 GiB MLX [**`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)).\n\n"
-              ),
-              "wiltodelta/raiw-text-rewriter-9b-GGUF": (
-                  "> [!IMPORTANT]\n"
-                  "> **Superseded by Gemma-4-12B GGUF (`v11`):** Use "
-                  "[**`wiltodelta/ai-text-humanizer`**](https://huggingface.co/wiltodelta/ai-text-humanizer) / "
-                  "[**`wiltodelta/raiw-text-rewriter-12b-GGUF`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-GGUF) "
-                  "(`ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M`).\n\n"
-              ),
-              "wiltodelta/raiw-text-rewriter-9b-mlx-4bit": (
-                  "> [!IMPORTANT]\n"
-                  "> **Superseded by Gemma-4 MLX 4-bit (`v11`):** Use "
-                  "[**`wiltodelta/raiw-text-rewriter-12b-mlx-4bit`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit) (6.27 GiB) "
-                  "or compact [**`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit) (3.94 GiB).\n\n"
-              ),
-          }
-          for repo_id, banner in legacy_9b_banners.items():
-              if not api.repo_exists(repo_id=repo_id, repo_type="model"):
-                  continue
-              local_readme = api.hf_hub_download(repo_id=repo_id, filename="README.md", repo_type="model")
-              text = Path(local_readme).read_text(encoding="utf-8")
-              if "Superseded by Gemma-4" in text:
-                  continue
-              m = re.match(r"\A(---\n.*?\n---\n+)", text, flags=re.DOTALL)
-              if m:
-                  updated = m.group(1) + banner + text[m.end():]
-              else:
-                  updated = banner + text
-              api.upload_file(
-                  path_or_fileobj=updated.encode("utf-8"),
-                  path_in_repo="README.md",
-                  repo_id=repo_id,
-                  repo_type="model",
-                  commit_message=f"Add upgrade banner pointing to Gemma-4 v11 (GitHub {sha})",
-              )
+          api.delete_repo(
+              repo_id="wiltodelta/raiw-text-rewriter-12b-GGUF",
+              repo_type="model",
+              missing_ok=True,
+          )
           PY
 
       - name: Sync standalone GitHub repository (wiltodelta/ai-text-humanizer)

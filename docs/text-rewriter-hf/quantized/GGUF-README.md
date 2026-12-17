@@ -54,7 +54,7 @@ model-index:
 
 # RAIW Factual AI Text Humanizer 12B - GGUF (`gemma4-12b-v11-2-dpo`)
 
-Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`google/gemma-4-12B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio** (mirrored identically at [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer) and [`wiltodelta/raiw-text-rewriter-12b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-GGUF)).
+Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`google/gemma-4-12B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio**.
 
 Rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT, ZH, JA, KO`) into natural human cadence in **1 shot** while preserving concrete facts, numbers, dates, and Markdown structure (`0.991` Non-EN bidirectional NLI, `18/18` exact numbers and lists in fact-masked API mode, `6/12` Human on live GPTZero 5.0b with `3/12` strict `Human + NLI>=0.80 + num_exact`).
 
@@ -66,11 +66,7 @@ Rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT, ZH,
 ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M
 ```
 
-Or pull from the canonical GGUF repo (or build from the bundled [`Modelfile`](Modelfile)):
-
-```bash
-ollama run hf.co/wiltodelta/raiw-text-rewriter-12b-GGUF:Q4_K_M
-```
+Or build a custom Ollama model from the bundled [`Modelfile`](Modelfile).
 
 ## Available files
 
