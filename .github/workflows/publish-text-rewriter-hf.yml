@@ -2,7 +2,7 @@ name: Publish text rewriter model to Hugging Face
 
 # Automatic on pushes to `main` touching `docs/text-rewriter-hf/**`, plus manual
 # `workflow_dispatch`. Always synchronizes the public model card, metrics,
-# website copy, and standalone `infer.py` to `wiltodelta/raiw-text-rewriter-9b`
+# website copy, and standalone `infer.py` to `wiltodelta/raiw-text-rewriter-12b`
 # (plus `4b`, GGUF alias `wiltodelta/ai-text-humanizer`, quantized READMEs,
 # Modelfiles, and visual card). When `publish_weights` is true on
 # `workflow_dispatch`, invokes Modal to upload bf16, GGUF, and MLX 4-bit
@@ -279,7 +279,7 @@ jobs:
                   "> **Superseded by Gemma-4-12B (`v11`):** For the current default model with higher multilingual NLI (`0.991`), "
                   "2.6x fewer API fact rejections, and stronger live GPTZero 5.0b performance, see "
                   "[**`wiltodelta/raiw-text-rewriter-12b`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) "
-                  "(or compact 3.91 GiB MLX [**`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)).\n\n"
+                  "(or compact 3.94 GiB MLX [**`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)).\n\n"
               ),
               "wiltodelta/raiw-text-rewriter-9b-GGUF": (
                   "> [!IMPORTANT]\n"
@@ -292,7 +292,7 @@ jobs:
                   "> [!IMPORTANT]\n"
                   "> **Superseded by Gemma-4 MLX 4-bit (`v11`):** Use "
                   "[**`wiltodelta/raiw-text-rewriter-12b-mlx-4bit`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit) (6.27 GiB) "
-                  "or compact [**`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit) (3.91 GiB).\n\n"
+                  "or compact [**`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit) (3.94 GiB).\n\n"
               ),
           }
           for repo_id, banner in legacy_9b_banners.items():

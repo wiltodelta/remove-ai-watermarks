@@ -1,6 +1,6 @@
 {
   "intro": "Rewrite AI-generated prose across 9 languages (EN, RU, DE, FR, ES, PT, ZH, JA, KO) into natural human cadence while preserving concrete facts, numbers, dates, and Markdown. Open Apache 2.0 weights built on Google Gemma-4-12B, with bf16, GGUF, and Apple Silicon MLX 4-bit builds.",
-  "requirements": "Python 3.10 or newer with PyTorch on a CUDA GPU or Apple Silicon Mac (32 GB+ unified memory for 12B bf16, 10 GB+ for 12B GGUF Q4_K_M / MLX 4-bit, or 4 GB+ for legacy compact 4B builds).",
+  "requirements": "Python 3.10 or newer with PyTorch on a CUDA GPU or Apple Silicon Mac (32 GB+ unified memory for 12B bf16, 10 GB+ for 12B GGUF Q4_K_M / MLX 4-bit, or 8 GB+ for compact Gemma-4-E4B builds).",
   "sections": [
     [
       "0.991 multilingual NLI and 18/18 exact numbers in fact-masked API mode",

@@ -37,7 +37,7 @@ regeneration for video SynthID and Seedance removal.
 >   [CPU Demo Space](https://huggingface.co/spaces/wiltodelta/ai-image-detector) ·
 >   [Replicate API](https://replicate.com/wiltodelta/ai-image-detector) ·
 >   [20-Detector Leaderboard](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard)
-> - **AI Text Humanizer (`Qwen3.5-9B`, 9-language factual prose rewriter, Ollama GGUF & Apple Silicon MLX; current benchmarks on the model card):**
+> - **AI Text Humanizer (`Gemma-4-12B`, 9-language factual prose rewriter, Ollama GGUF & Apple Silicon MLX; current benchmarks on the model card):**
 >   [GitHub (`wiltodelta/ai-text-humanizer`)](https://github.com/wiltodelta/ai-text-humanizer) ·
 >   [Hugging Face GGUF](https://huggingface.co/wiltodelta/ai-text-humanizer) ·
 >   [ZeroGPU Demo Space](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer) ·

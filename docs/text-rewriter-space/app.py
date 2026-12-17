@@ -111,14 +111,15 @@ EXAMPLES = [
     ],
 ]
 
-with gr.Blocks(title="AI Text Humanizer - 9-Language Factual Rewriter (Qwen3.5-9B)") as demo:
+with gr.Blocks(title="AI Text Humanizer - 9-Language Factual Rewriter (Gemma-4-12B)") as demo:
     gr.Markdown(
         """
 # AI Text Humanizer (`wiltodelta/ai-text-humanizer`)
 
-Apache-2.0, **9-language** factual prose rewriter built on **Qwen3.5-9B** (`qwen35-9b-v9-dpo`).
-Preserves every number, date, percentage, proper noun, and technical identifier while removing
-synthetic phrasing (`98.3%` exact numeric fidelity, `93.9%` strict fact pass across 35 domains & 9 languages).
+Apache-2.0, **9-language** factual prose rewriter built on **Google Gemma-4-12B** (`gemma4-12b-v11-2-dpo`).
+Preserves every number, date, percentage, proper noun, list, and technical identifier while removing
+synthetic phrasing (`0.991` Non-EN bidirectional NLI, `18/18` exact numeric and list preservation in
+fact-masked API mode, and `3/12` strict `Human + NLI>=0.80 + num_exact` passes on live GPTZero 5.0b).
 """
     )
     with gr.Row():
@@ -142,7 +143,7 @@ synthetic phrasing (`98.3%` exact numeric fidelity, `93.9%` strict fact pass acr
     gr.Markdown(
         """
 ---
-**Run locally in 1 command (Ollama, 5.3 GiB GGUF):**
+**Run locally in 1 command (Ollama, 6.9 GiB GGUF):**
 ```bash
 ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M
 ```
