@@ -12,7 +12,6 @@ short_description: "Apache-2.0 9-language AI text humanizer (Gemma-4-12B)"
 models:
   - wiltodelta/ai-text-humanizer
   - wiltodelta/raiw-text-rewriter-12b
-  - wiltodelta/raiw-text-rewriter-12b-GGUF
   - wiltodelta/raiw-text-rewriter-12b-mlx-4bit
 ---
 

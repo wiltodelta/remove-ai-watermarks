@@ -78,4 +78,7 @@ def test_text_rewriter_surfaces_match_current_metrics() -> None:
 
     workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
     assert "3.91 GiB" not in workflow
+    assert '"GGUF-README.md", "README.md", "wiltodelta/raiw-text-rewriter-12b-GGUF"' not in workflow
     assert f'base_repo = "{model_id}"' in workflow
+    assert "raiw-text-rewriter-12b-GGUF" not in model_card
+    assert "raiw-text-rewriter-12b-GGUF" not in space_readme
