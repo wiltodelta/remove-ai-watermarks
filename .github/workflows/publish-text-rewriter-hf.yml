@@ -240,6 +240,80 @@ jobs:
                   repo_type="space",
                   commit_message=f"Sync ZeroGPU demo Space (GitHub {sha})",
               )
+
+          # Prune superseded Qwen GGUF files from active Gemma-4 GGUF repos
+          stale_gguf = {
+              "wiltodelta/ai-text-humanizer": [
+                  "raiw-text-rewriter-9b-v5-Q4_K_M.gguf",
+                  "raiw-text-rewriter-9b-v5-Q8_0.gguf",
+                  "raiw-text-rewriter-9b-v6-Q4_K_M.gguf",
+                  "raiw-text-rewriter-9b-v6-Q8_0.gguf",
+                  "raiw-text-rewriter-9b-v7-Q4_K_M.gguf",
+                  "raiw-text-rewriter-9b-v7-Q8_0.gguf",
+                  "raiw-text-rewriter-9b-v9-Q4_K_M.gguf",
+                  "raiw-text-rewriter-9b-v9-Q8_0.gguf",
+              ],
+              "wiltodelta/raiw-text-rewriter-4b-GGUF": [
+                  "raiw-text-rewriter-4b-v6-Q4_K_M.gguf",
+                  "raiw-text-rewriter-4b-v6-Q8_0.gguf",
+              ],
+          }
+          for repo_id, stale_paths in stale_gguf.items():
+              if not api.repo_exists(repo_id=repo_id, repo_type="model"):
+                  continue
+              existing = set(api.list_repo_files(repo_id=repo_id, repo_type="model"))
+              to_delete = [p for p in stale_paths if p in existing]
+              for p in to_delete:
+                  api.delete_file(
+                      path_in_repo=p,
+                      repo_id=repo_id,
+                      repo_type="model",
+                      commit_message=f"Remove superseded Qwen GGUF {p} (GitHub {sha})",
+                  )
+
+          # Add idempotent upgrade notice banner to legacy 9B Qwen3.5 repos
+          import re
+          legacy_9b_banners = {
+              "wiltodelta/raiw-text-rewriter-9b": (
+                  "> [!IMPORTANT]\n"
+                  "> **Superseded by Gemma-4-12B (`v11`):** For the current default model with higher multilingual NLI (`0.991`), "
+                  "2.6x fewer API fact rejections, and stronger live GPTZero 5.0b performance, see "
+                  "[**`wiltodelta/raiw-text-rewriter-12b`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) "
+                  "(or compact 3.91 GiB MLX [**`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)).\n\n"
+              ),
+              "wiltodelta/raiw-text-rewriter-9b-GGUF": (
+                  "> [!IMPORTANT]\n"
+                  "> **Superseded by Gemma-4-12B GGUF (`v11`):** Use "
+                  "[**`wiltodelta/ai-text-humanizer`**](https://huggingface.co/wiltodelta/ai-text-humanizer) / "
+                  "[**`wiltodelta/raiw-text-rewriter-12b-GGUF`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-GGUF) "
+                  "(`ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M`).\n\n"
+              ),
+              "wiltodelta/raiw-text-rewriter-9b-mlx-4bit": (
+                  "> [!IMPORTANT]\n"
+                  "> **Superseded by Gemma-4 MLX 4-bit (`v11`):** Use "
+                  "[**`wiltodelta/raiw-text-rewriter-12b-mlx-4bit`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit) (6.27 GiB) "
+                  "or compact [**`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`**](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit) (3.91 GiB).\n\n"
+              ),
+          }
+          for repo_id, banner in legacy_9b_banners.items():
+              if not api.repo_exists(repo_id=repo_id, repo_type="model"):
+                  continue
+              local_readme = api.hf_hub_download(repo_id=repo_id, filename="README.md", repo_type="model")
+              text = Path(local_readme).read_text(encoding="utf-8")
+              if "Superseded by Gemma-4" in text:
+                  continue
+              m = re.match(r"\A(---\n.*?\n---\n+)", text, flags=re.DOTALL)
+              if m:
+                  updated = m.group(1) + banner + text[m.end():]
+              else:
+                  updated = banner + text
+              api.upload_file(
+                  path_or_fileobj=updated.encode("utf-8"),
+                  path_in_repo="README.md",
+                  repo_id=repo_id,
+                  repo_type="model",
+                  commit_message=f"Add upgrade banner pointing to Gemma-4 v11 (GitHub {sha})",
+              )
           PY
 
       - name: Sync standalone GitHub repository (wiltodelta/ai-text-humanizer)
