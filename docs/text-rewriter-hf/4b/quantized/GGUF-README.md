@@ -14,6 +14,8 @@ language:
   - zh
   - ja
   - ko
+datasets:
+  - wiltodelta/ai-text-humanizer-bench
 tags:
   - humanizer
   - ai-text-humanizer
@@ -31,7 +33,7 @@ tags:
 Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b) (`google/gemma-4-E4B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio**.
 
 ```bash
-ollama run hf.co/wiltodelta/raiw-text-rewriter-4b-GGUF:Q4_K_M
+ollama run wiltodelta/ai-text-humanizer:4b
 ```
 
 | File | Quantization | Size | Recommended RAM / VRAM |
@@ -39,5 +41,7 @@ ollama run hf.co/wiltodelta/raiw-text-rewriter-4b-GGUF:Q4_K_M
 | `raiw-text-rewriter-e4b-v11-Q4_K_M.gguf` | `Q4_K_M` (4-bit) | 4.94 GiB | 8 GB+ |
 | `raiw-text-rewriter-e4b-v11-Q8_0.gguf` | `Q8_0` (8-bit) | 7.43 GiB | 12 GB+ |
 
+- **Ollama Registry:** [`ollama.com/wiltodelta/ai-text-humanizer:4b`](https://ollama.com/wiltodelta/ai-text-humanizer:4b)
+- **Interactive benchmark & demo:** [`wiltodelta/ai-text-humanizer-leaderboard`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) · [`wiltodelta/ai-text-humanizer`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer)
 - **Apple Silicon MLX 4-bit (3.94 GiB):** [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)
 - **Flagship 12B GGUF:** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer)

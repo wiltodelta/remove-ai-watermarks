@@ -145,8 +145,10 @@ fact-masked API mode, and `3/12` strict `Human + NLI>=0.80 + num_exact` passes o
 ---
 **Run locally in 1 command (Ollama, 6.9 GiB GGUF):**
 ```bash
-ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M
+ollama run wiltodelta/ai-text-humanizer
 ```
+[Ollama](https://ollama.com/wiltodelta/ai-text-humanizer) ·
+[Leaderboard](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) ·
 [GGUF weights](https://huggingface.co/wiltodelta/ai-text-humanizer) ·
 [bf16 weights](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) ·
 [MLX 4-bit (Apple Silicon)](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit) ·

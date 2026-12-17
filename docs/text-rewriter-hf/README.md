@@ -70,7 +70,7 @@ strict `Human + NLI>=0.80 + num_exact` passes on live GPTZero 5.0b).
 ![RAIW Text Rewriter 12B AI text humanizer benchmark card](humanizer-card.png)
 
 **Quantized & compact builds:**
-- **12B GGUF (`Q4_K_M` 6.9 GiB, `Q8_0` 11.8 GiB + Ollama `Modelfile`):** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer)
+- **12B GGUF (`Q4_K_M` 6.9 GiB, `Q8_0` 11.8 GiB + Ollama):** [`ollama.com/wiltodelta/ai-text-humanizer`](https://ollama.com/wiltodelta/ai-text-humanizer) · [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer)
 - **12B Apple Silicon MLX (`4-bit`, 6.27 GiB):** [`wiltodelta/raiw-text-rewriter-12b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit)
 - **Interactive benchmark & dataset:** [`wiltodelta/ai-text-humanizer-leaderboard`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) · [`wiltodelta/ai-text-humanizer-bench`](https://huggingface.co/datasets/wiltodelta/ai-text-humanizer-bench)
 - **Legacy Qwen3.5-9B & Compact 4B:** [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) / [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b)
@@ -97,7 +97,8 @@ Command line (installed CLI, Ollama GGUF, or zero-setup `uv run` with `infer.py`
 ```bash
 remove-ai-watermarks text invisible draft.md -o clean.md
 remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-backend mlx
-ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M
+ollama run wiltodelta/ai-text-humanizer
+ollama run wiltodelta/ai-text-humanizer:4b
 uv run https://huggingface.co/wiltodelta/raiw-text-rewriter-12b/resolve/main/infer.py draft.md
 ```
 

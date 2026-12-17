@@ -529,7 +529,7 @@ def render_html(payload: dict[str, Any]) -> str:
   <div class="footer">
     <div class="cmd-wrap">
       <span>Run locally via Ollama:</span>
-      <span class="cmd">ollama run hf.co/{e(payload["gguf_repo"])}:Q4_K_M</span>
+      <span class="cmd">ollama run {e(payload["gguf_repo"])}</span>
     </div>
     <div>{e(payload["license"])} · Victor Kuznetsov</div>
   </div>

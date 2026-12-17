@@ -314,6 +314,29 @@ jobs:
               repo_type="model",
               missing_ok=True,
           )
+
+          # Clean retired 12b-GGUF link from legacy 9b-GGUF upgrade banner if still present
+          legacy_9b_gguf = "wiltodelta/raiw-text-rewriter-9b-GGUF"
+          if api.repo_exists(repo_id=legacy_9b_gguf, repo_type="model"):
+              legacy_rm = Path(
+                  api.hf_hub_download(repo_id=legacy_9b_gguf, filename="README.md", repo_type="model")
+              ).read_text(encoding="utf-8")
+              dead_link = (
+                  " / [**`wiltodelta/raiw-text-rewriter-12b-GGUF`**]"
+                  "(https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-GGUF)"
+              )
+              if dead_link in legacy_rm:
+                  cleaned = legacy_rm.replace(dead_link, "").replace(
+                      "ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M",
+                      "ollama run wiltodelta/ai-text-humanizer",
+                  )
+                  api.upload_file(
+                      path_or_fileobj=cleaned.encode("utf-8"),
+                      path_in_repo="README.md",
+                      repo_id=legacy_9b_gguf,
+                      repo_type="model",
+                      commit_message=f"Fix retired 12b-GGUF link in 9b-GGUF banner (GitHub {sha})",
+                  )
           PY
 
       - name: Sync standalone GitHub repository (wiltodelta/ai-text-humanizer)

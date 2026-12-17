@@ -89,6 +89,17 @@ def test_text_rewriter_surfaces_match_current_metrics() -> None:
     assert "raiw-text-rewriter-12b-GGUF" not in space_readme
     assert "wiltodelta/ai-text-humanizer-bench" in model_card
     assert "wiltodelta/ai-text-humanizer-leaderboard" in model_card
+    assert "ollama run wiltodelta/ai-text-humanizer" in model_card
+    assert "ollama run wiltodelta/ai-text-humanizer" in space_app
+    assert "ollama run wiltodelta/ai-text-humanizer" in root_readme
+    for card_4b in (
+        HF_DIR / "4b" / "README.md",
+        HF_DIR / "4b" / "quantized" / "GGUF-README.md",
+        HF_DIR / "4b" / "quantized" / "MLX-README.md",
+    ):
+        text_4b = card_4b.read_text(encoding="utf-8")
+        assert "wiltodelta/ai-text-humanizer-bench" in text_4b
+        assert "wiltodelta/ai-text-humanizer-leaderboard" in text_4b
 
 
 def test_text_humanizer_benchmark_dataset_and_leaderboard_match_metrics() -> None:
