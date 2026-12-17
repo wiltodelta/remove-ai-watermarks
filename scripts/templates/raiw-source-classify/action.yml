@@ -1,5 +1,5 @@
 name: "RAIW AI Image Detector (CPU)"
-description: "Detect AI-generated images and attribute 10 generators on CPU (61 MB Apache-2.0 ONNX, no PyTorch, 0% FPR on UI screenshots & diagrams)."
+description: "Detect AI-generated images and attribute 10 providers on CPU (61 MB Apache-2.0 ONNX, 0.0% FPR on non-AI traps)."
 author: "Victor Kuznetsov"
 
 branding:

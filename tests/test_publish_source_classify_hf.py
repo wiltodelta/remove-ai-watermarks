@@ -790,6 +790,7 @@ def test_source_classify_release_surfaces_stay_aligned_with_standalone_version()
     assert "classify_ai_image_source" in fo_meta["operators"]
 
     action_meta = yaml.safe_load((publish.GITHUB_TEMPLATE_DIR / "action.yml").read_text(encoding="utf-8"))
+    assert len(str(action_meta["description"])) < 125
     assert action_meta["runs"]["using"] == "composite"
     assert {"paths", "fail-on-ai", "json-output"} <= set(action_meta["inputs"])
     assert {"scanned-count", "ai-count"} <= set(action_meta["outputs"])
