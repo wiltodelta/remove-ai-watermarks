@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Open Factual AI Text Humanizer Leaderboard</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header class="hero">
+      <div class="eyebrow">OPEN 1-SHOT BENCHMARK · 9 LANGUAGES · APACHE-2.0</div>
+      <h1>Open Factual AI Text Humanizer Leaderboard</h1>
+      <p class="lead">
+        Most AI humanizers flip detector labels by distorting numbers, dates, lists, or non-English meaning.
+        This benchmark tracks <strong>strict 1-shot factual humanization</strong> (live GPTZero 5.0b Human +
+        bidirectional <code>mDeBERTa-v3</code> NLI &ge; 0.80 + exact numbers) alongside 18-doc fact-masked API reliability.
+      </p>
+      <div class="links">
+        <a class="btn btn-primary" href="https://huggingface.co/spaces/wiltodelta/ai-text-humanizer" target="_blank" rel="noopener">Try ZeroGPU Demo</a>
+        <a class="btn" href="https://huggingface.co/wiltodelta/ai-text-humanizer" target="_blank" rel="noopener">GGUF / Ollama (12B)</a>
+        <a class="btn" href="https://huggingface.co/wiltodelta/raiw-text-rewriter-4b" target="_blank" rel="noopener">Compact E4B (3.94 GiB)</a>
+        <a class="btn" href="https://huggingface.co/datasets/wiltodelta/ai-text-humanizer-bench" target="_blank" rel="noopener">Benchmark Dataset</a>
+      </div>
+    </header>
+
+    <section class="kpis" id="kpi-grid"></section>
+
+    <section class="controls">
+      <div class="filters" role="group" aria-label="Filter models">
+        <button class="pill active" data-filter="all">All models</button>
+        <button class="pill" data-filter="apache">Apache-2.0</button>
+        <button class="pill" data-filter="gemma4">Gemma-4</button>
+        <button class="pill" data-filter="compact">Compact (&le;5 GiB)</button>
+      </div>
+      <div class="sort-wrap">
+        <label for="sort-select">Sort by</label>
+        <select id="sort-select">
+          <option value="strict">Strict pass (Human + NLI + num)</option>
+          <option value="non_en_nli">Non-EN NLI (9 languages)</option>
+          <option value="num_exact">EN12 exact numbers</option>
+          <option value="gptzero">Live GPTZero 5.0b Human</option>
+          <option value="desklib">Lowest Desklib AI prob</option>
+        </select>
+      </div>
+    </section>
+
+    <section class="table-card">
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Model (1-Shot)</th>
+              <th>Base &amp; License</th>
+              <th class="num">Strict Pass<br /><span>Human+NLI+num</span></th>
+              <th class="num">Live GPTZero 5.0b<br /><span>12 long posts</span></th>
+              <th class="num">Non-EN NLI<br /><span>8 langs</span></th>
+              <th class="num">ALL NLI<br /><span>28 texts</span></th>
+              <th class="num">EN12 Exact<br /><span>Numbers</span></th>
+              <th class="num">Desklib AI<br /><span>Lower better</span></th>
+              <th class="num">Badge</th>
+            </tr>
+          </thead>
+          <tbody id="board-body"></tbody>
+        </table>
+      </div>
+      <p class="footnote" id="footnote"></p>
+    </section>
+
+    <section class="api-card">
+      <h2>18-Document Fact-Masked API Mode (RAIW Guards)</h2>
+      <p>
+        With deterministic fact-masking (<code>temperature=0.7, top_p=0.9</code>) in
+        <a href="https://github.com/wiltodelta/remove-ai-watermarks" target="_blank" rel="noopener"><code>remove-ai-watermarks</code></a>,
+        both Gemma-4 v11 models achieve <strong>18/18 (100%) exact numeric and list preservation</strong> with
+        <strong>0 full document rejects</strong>:
+      </p>
+      <div class="api-grid" id="api-grid"></div>
+      <div class="ollama-bar">
+        <span>Run flagship 12B locally in 1 command:</span>
+        <code>ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M</code>
+      </div>
+    </section>
+
+    <footer class="footer">
+      Maintained by <a href="https://wiltodelta.com/" target="_blank" rel="noopener">Victor Kuznetsov</a> ·
+      <a href="https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard" target="_blank" rel="noopener">AI Image Detector Leaderboard</a> ·
+      <a href="https://github.com/wiltodelta/remove-ai-watermarks" target="_blank" rel="noopener">GitHub</a>
+    </footer>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>
