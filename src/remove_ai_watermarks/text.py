@@ -8080,8 +8080,13 @@ def _protected_cluster_tokens(cluster: Sequence[TextSpan]) -> list[tuple[str, st
     return [(next(tokens), span.text) for span in cluster if span.locked]
 
 
+_CURRENCY_SIGNS = r"$\u00a2-\u00a5\u20a0-\u20c0\uff04\uffe0\uffe1\uffe5\uffe6"
+_CURRENCY_BEFORE_RE = re.compile(rf"(?:\b[A-Z]{{1,3}})?[{_CURRENCY_SIGNS}][ \u00a0\u202f]?\Z")
+_CURRENCY_AFTER_RE = re.compile(rf"[ \u00a0\u202f]?[{_CURRENCY_SIGNS}](?![ \u00a0\u202f]?\d)")
+
+
 def _mask_local_rewrite_facts(passage: str) -> tuple[str, dict[str, str]]:
-    """Freeze selected time expressions, type coverage, quantities and names."""
+    """Freeze selected time expressions, type coverage, quantities with their currency sign, and names."""
     entities = _extract_mid_sentence_proper_nouns(passage)
     entity_pattern = _proper_name_run_pattern(entities)
     alternatives = [_PLACEHOLDER_TOKEN_RE.pattern]
@@ -8106,14 +8111,6 @@ def _mask_local_rewrite_facts(passage: str) -> tuple[str, dict[str, str]]:
     replacements: dict[str, str] = {}
     contextual_offsets = _contextual_one_offsets(passage)
 
-    def replace(match: re.Match[str]) -> str:
-        literal = match.group(0)
-        if _PLACEHOLDER_TOKEN_RE.fullmatch(literal) or _is_nonquantity_one(passage, match.start(), contextual_offsets):
-            return literal
-        token = next(tokens)
-        replacements[token] = literal
-        return token
-
     # Prefer the longest phrase at a shared start. A name elsewhere must not
     # split a larger cardinal merely because it contains the same name words.
     patterns = [re.compile(pattern, re.IGNORECASE) for pattern in alternatives]
@@ -8125,8 +8122,18 @@ def _mask_local_rewrite_facts(passage: str) -> tuple[str, dict[str, str]]:
         if not candidates:
             break
         _index, match = min(candidates, key=lambda item: (item[1].start(), -len(item[1].group(0)), item[0]))
-        rebuilt.extend((passage[cursor : match.start()], replace(match)))
-        cursor = match.end()
+        start, end = match.span()
+        if _PLACEHOLDER_TOKEN_RE.fullmatch(match.group(0)) or _is_nonquantity_one(passage, start, contextual_offsets):
+            rebuilt.append(passage[cursor:end])
+        else:
+            if before := _CURRENCY_BEFORE_RE.search(passage[cursor:start]):
+                start = cursor + before.start()
+            elif after := _CURRENCY_AFTER_RE.match(passage, end):
+                end = after.end()
+            token = next(tokens)
+            replacements[token] = passage[start:end]
+            rebuilt.extend((passage[cursor:start], token))
+        cursor = end
         for index, previous in enumerate(pending):
             if previous is not None and previous.start() < cursor:
                 pending[index] = patterns[index].search(passage, cursor)
@@ -8272,8 +8279,8 @@ def _preserves_markdown_line_prefixes(source: str, candidate: str) -> bool:
 
 
 _PLACEHOLDER_FRAGMENT_RE = re.compile(r"RAIW[\s_-]*SPAN", re.IGNORECASE)
-# Repeated currency or percent signs, as in "$$4.8" or "12%%".
-_DOUBLED_AMOUNT_SIGN_RE = re.compile(r"([%\uff05$\u00a2-\u00a5\u20a0-\u20c0\uff04\uffe0\uffe1\uffe5\uffe6])[ \t]*\1")
+# Repeated percent signs or adjacent currency signs, as in "12%%", "$$4.8" or "\u20ac$4.8".
+_DOUBLED_AMOUNT_SIGN_RE = re.compile(rf"([%\uff05])[ \t]*\1|[{_CURRENCY_SIGNS}][ \t]*[{_CURRENCY_SIGNS}]")
 # Only commas and full stops: French typography puts a space before ; : ! and ?.
 _SPACED_PUNCTUATION_RE = re.compile(r"(?<=\S)[ \t]+(?:[,.](?=\s|$)|[\uff0c\u3002\u3001])")
 _BRACKET_PAIRS = (
@@ -8284,6 +8291,7 @@ _BRACKET_PAIRS = (
     ("\u300a", "\u300b"),
 )
 _OPENING_WORD_RE = re.compile(r"[^\W_][\w.]*")
+_FACT_FRAGMENT_RE = re.compile(r"\]\][ \t]+(?:[\w-]+[ \t]+)?to\b")
 
 
 def _bracketed_placeholders(text: str) -> tuple[list[str], int, int]:
@@ -8338,6 +8346,27 @@ def _loses_opening_capital(source: str, candidate: str) -> bool:
     return first[0].isupper() and "_" not in first and opening.isalpha() and opening.islower()
 
 
+def _capitalize_opening_fact(source: str, candidate: str, factual_spans: dict[str, str]) -> str:
+    """Capitalize a masked lowercase fact that the model moved to the passage start.
+
+    The model saw only the placeholder, so it could not do this itself. A fact directly
+    followed by "to", as in "five steps to build a system", is usually a fragment
+    rather than a sentence: it stays lowercase and ``_loses_opening_capital`` rejects it.
+    """
+    opening = _OPENING_WORD_RE.search(candidate)
+    if opening is None:
+        return candidate
+    token = f"[[{opening.group(0)}]]"
+    literal = factual_spans.get(token)
+    if (
+        literal is None
+        or _FACT_FRAGMENT_RE.match(candidate, opening.end())
+        or not _loses_opening_capital(source, literal)
+    ):
+        return candidate
+    return candidate.replace(token, literal[0].upper() + literal[1:], 1)
+
+
 def _has_masking_artifacts(passage: str, masked_passage: str, candidate: str, decoded: str) -> bool:
     """Detect malformed text around placeholders that the source did not already contain."""
     return (
@@ -8366,6 +8395,7 @@ def _guard_local_rewrite_candidate(
         _PLACEHOLDER_LIKE_RE.findall(masked_passage)
     ):
         return None
+    decoded = _capitalize_opening_fact(passage, decoded, factual_spans)
     for token, literal in factual_spans.items():
         decoded = decoded.replace(token, literal)
     if _has_masking_artifacts(passage, masked_passage, candidate, decoded):

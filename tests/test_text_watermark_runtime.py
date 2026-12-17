@@ -179,11 +179,12 @@ def _guard_masked(source: str, *edits: tuple[str, str]) -> str | None:
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        pytest.param("$[[RAIW_SPAN_1]]", "$[[[RAIW_SPAN_1]]", id="opening-bracket"),
-        pytest.param("$[[RAIW_SPAN_1]]", "$[[[RAIW_SPAN_1]]]", id="both-brackets"),
+        pytest.param("[[RAIW_SPAN_1]]", "[[[RAIW_SPAN_1]]", id="opening-bracket"),
+        pytest.param("[[RAIW_SPAN_1]]", "[[[RAIW_SPAN_1]]]", id="both-brackets"),
         pytest.param("[[RAIW_SPAN_2]],", "[[RAIW_SPAN_2]]],", id="closing-bracket"),
         pytest.param("[[RAIW_SPAN_2]],", "[[RAIW_SPAN_2]]),", id="unpaired-parenthesis"),
-        pytest.param("$[[RAIW_SPAN_1]]", "$$[[RAIW_SPAN_1]]", id="doubled-currency"),
+        pytest.param("[[RAIW_SPAN_1]]", "$[[RAIW_SPAN_1]]", id="doubled-currency"),
+        pytest.param("[[RAIW_SPAN_1]]", "€[[RAIW_SPAN_1]]", id="second-currency"),
         pytest.param("[[RAIW_SPAN_3]]", "[[RAIW_SPAN_3]]%", id="doubled-percent"),
         pytest.param("[[RAIW_SPAN_2]],", "[[RAIW_SPAN_2]] RAIW_SPAN_2,", id="placeholder-fragment"),
         pytest.param("[[RAIW_SPAN_2]],", "[[RAIW_SPAN_2]] ,", id="space-before-comma"),
@@ -207,8 +208,8 @@ _KO_REVENUE = "회사의 매출은 300 달러로, 작년보다 크게 늘었다.
 @pytest.mark.parametrize(
     ("source", "rewrite", "artifact"),
     [
-        (_ZH_REVENUE, ("很多", "不少"), ("¥[[RAIW_SPAN_0]]", "¥[[[RAIW_SPAN_0]]]")),
-        (_ZH_REVENUE, ("很多", "不少"), ("¥[[RAIW_SPAN_0]]", "¥¥[[RAIW_SPAN_0]]")),
+        (_ZH_REVENUE, ("很多", "不少"), ("[[RAIW_SPAN_0]]", "[[[RAIW_SPAN_0]]]")),
+        (_ZH_REVENUE, ("很多", "不少"), ("[[RAIW_SPAN_0]]", "¥[[RAIW_SPAN_0]]")),
         (_ZH_REVENUE, ("很多", "不少"), ("\uff0c", " \uff0c")),
         (_JA_REVENUE, ("大きく", "かなり"), ("速報\uff09", "速報")),
         (_JA_REVENUE, ("大きく", "かなり"), ("昨年", "「昨年")),
@@ -252,8 +253,53 @@ def test_rewrite_guard_keeps_citation_brackets_on_their_own_number():
     source = "The trial was large [1] and it cost $5 in total."
     assert _guard_masked(source, ("large", "big")) is not None
     assert _guard_masked(source, ("large", "big"), ("[[[RAIW_SPAN_0]]]", "[[RAIW_SPAN_0]]")) is None
-    swapped = (("[[[RAIW_SPAN_0]]]", "[[RAIW_SPAN_0]]"), ("$[[RAIW_SPAN_1]]", "$[[[RAIW_SPAN_1]]]"))
+    swapped = (("[[[RAIW_SPAN_0]]]", "[[RAIW_SPAN_0]]"), ("[[RAIW_SPAN_1]]", "[[[RAIW_SPAN_1]]]"))
     assert _guard_masked(source, ("large", "big"), *swapped) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "facts"),
+    [
+        ("Revenue reached $4.8 million.", ["$4.8", "million"]),
+        ("It costs 30 €, £ 9 or 5$ now.", ["30 €", "£ 9", "5$"]),
+        ("Pay R$40 of 4.8 million €.", ["R$40", "4.8", "million €"]),
+        ("Between 5 $6 notes.", ["5", "$6"]),
+        ("月费为¥300。", ["¥300"]),
+        ("Цена 500 ₽ и двадцать ₽.", ["500 ₽", "двадцать ₽"]),
+        ("They need one $ sign.", ["one $"]),
+    ],
+)
+def test_local_fact_mask_includes_the_currency_sign(source, facts):
+    masked, replacements = text_module._mask_local_rewrite_facts(source)
+    assert list(replacements.values()) == facts
+    for token, literal in replacements.items():
+        masked = masked.replace(token, literal)
+    assert masked == source
+
+
+@pytest.mark.parametrize(
+    ("source", "candidate", "expected"),
+    [
+        (
+            "The meeting had twelve people in attendance.",
+            "[[RAIW_SPAN_0]] people were in attendance at the meeting.",
+            "Twelve people were in attendance at the meeting.",
+        ),
+        (
+            "Вчера собралось двенадцать человек из разных отделов.",
+            "[[RAIW_SPAN_0]] человек из разных отделов собралось вчера.",
+            "Двенадцать человек из разных отделов собралось вчера.",
+        ),
+        (
+            "we had twelve people in attendance.",
+            "[[RAIW_SPAN_0]] people were in attendance.",
+            "twelve people were in attendance.",
+        ),
+    ],
+)
+def test_rewrite_guard_capitalizes_a_fact_moved_to_the_start(source, candidate, expected):
+    masked, facts = text_module._mask_local_rewrite_facts(source)
+    assert text_module._guard_local_rewrite_candidate(source, masked, facts, candidate, None) == expected
 
 
 def test_rewrite_guard_rejects_a_fragment_that_lost_its_sentence_start():

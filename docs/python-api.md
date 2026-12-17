@@ -1306,6 +1306,12 @@ The adapter does not retry. An explicit outer `rewrite_validator` retains the
 existing three-invocation policy; a document can contain multiple prose
 clusters. Request count therefore depends on the text and caller policy.
 
+The adapter sends the instruction as a separate `system` message.
+`wiltodelta/raiw-text-rewriter-12b` was trained with that instruction at the start
+of the user message, followed by a blank line and the passage. When you serve
+this model yourself, use a chat template that folds the system message into the
+user turn this way. Local generation does this automatically.
+
 `max_completion_tokens` is a positive integer, and `timeout` is a positive
 finite number of seconds. The base URL must be HTTP(S), without embedded
 credentials, query or fragment. The optional key is sent only in the

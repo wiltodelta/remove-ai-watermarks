@@ -4422,23 +4422,27 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   so text that already had the same form passes:
   - `_keeps_square_brackets` runs before unmasking. It rejects added square
     brackets, a balanced source that becomes unbalanced, and a placeholder that
-    moves into or out of brackets. This stops `$[[[RAIW_SPAN_1]]` from becoming
-    `$[4.8`, and keeps `[1]` from becoming `1`.
+    moves into or out of brackets. This stops `[[[RAIW_SPAN_1]]` from becoming
+    `[$4.8`, and keeps `[1]` from becoming `1`.
   - `_keeps_bracket_balance` covers unpaired parentheses and CJK brackets when
     the source pairs that kind. ASCII and fullwidth forms may mix.
-  - Placeholder fragments such as a bare `RAIW_SPAN_2`, doubled currency or
+  - Placeholder fragments such as a bare `RAIW_SPAN_2`, adjacent currency signs, doubled
     percent signs, and a space before a comma or full stop are counted against
     the source. The space check ignores `;`, `:`, `!` and `?`, which French
     typography separates with a space.
   - `_loses_opening_capital` rejects a lowercase start when the source opens with
     a capital. It abstains for caseless scripts, placeholders and names such as
-    `iPhone`. It also rejects a sentence that opens with a masked lowercase
-    number (`twelve people attended`). Local backends then retry; the API
-    rewriter makes one request and raises.
+    `iPhone`. `_capitalize_opening_fact` runs first: a masked lowercase fact that
+    the model moved to the start becomes `Twelve people attended`. A fact
+    followed by `to` (`five steps to build a system`) stays lowercase and is
+    rejected, because it is usually a fragment.
+  `_mask_local_rewrite_facts` masks a currency sign together with the amount
+  beside it (`$4.8`, `30 €`, `R$40`), so placeholder equality rejects a changed
+  or dropped sign. Amounts that are not masked, such as `₩300으로`, have no such
+  protection, and neither do native RAIW backends, which skip fact masking.
   Quote pairing is not checked: German closes with the mark English opens with,
   and inch marks and multi-paragraph quotes are legitimately unpaired. The guard
-  does not detect a changed or dropped currency symbol, or an invented comparison
-  that adds no number.
+  does not detect an invented comparison that adds no number.
   `_rewrite_paragraph_cluster` applies only `_keeps_square_brackets`, through
   `_keeps_placeholder_layout`, because a caller-supplied rewriter does not pass
   through the guard. A failure there falls back to rewriting each prose span.
