@@ -8271,6 +8271,86 @@ def _preserves_markdown_line_prefixes(source: str, candidate: str) -> bool:
     return _markdown_line_prefix_kinds(candidate).issubset(_markdown_line_prefix_kinds(source))
 
 
+_PLACEHOLDER_FRAGMENT_RE = re.compile(r"RAIW[\s_-]*SPAN", re.IGNORECASE)
+# Repeated currency or percent signs, as in "$$4.8" or "12%%".
+_DOUBLED_AMOUNT_SIGN_RE = re.compile(r"([%\uff05$\u00a2-\u00a5\u20a0-\u20c0\uff04\uffe0\uffe1\uffe5\uffe6])[ \t]*\1")
+# Only commas and full stops: French typography puts a space before ; : ! and ?.
+_SPACED_PUNCTUATION_RE = re.compile(r"(?<=\S)[ \t]+(?:[,.](?=\s|$)|[\uff0c\u3002\u3001])")
+_BRACKET_PAIRS = (
+    ("(\uff08", ")\uff09"),
+    ("\u300c", "\u300d"),
+    ("\u300e", "\u300f"),
+    ("\u3010", "\u3011"),
+    ("\u300a", "\u300b"),
+)
+_OPENING_WORD_RE = re.compile(r"[^\W_][\w.]*")
+
+
+def _bracketed_placeholders(text: str) -> tuple[list[str], int, int]:
+    """Return placeholders inside square brackets, then the count of ``[`` and ``]`` outside placeholders."""
+    enclosed: list[str] = []
+    depth = opening = closing = 0
+    for match in re.finditer(rf"{_PLACEHOLDER_TOKEN_RE.pattern}|[\[\]]", text):
+        piece = match.group(0)
+        if piece == "[":
+            opening += 1
+            depth += 1
+        elif piece == "]":
+            closing += 1
+            depth = max(0, depth - 1)
+        elif depth:
+            enclosed.append(piece)
+    return sorted(enclosed), opening, closing
+
+
+def _keeps_square_brackets(masked_source: str, masked_candidate: str) -> bool:
+    """Reject brackets leaked beside a placeholder, before unmasking hides where they came from.
+
+    No square bracket may be added, a balanced source must stay balanced, and each
+    placeholder must stay inside or outside brackets: ``[1]`` is not ``1``.
+    """
+    source_enclosed, source_opening, source_closing = _bracketed_placeholders(masked_source)
+    enclosed, opening, closing = _bracketed_placeholders(masked_candidate)
+    return (
+        enclosed == source_enclosed
+        and opening <= source_opening
+        and closing <= source_closing
+        and (source_opening != source_closing or opening == closing)
+    )
+
+
+def _keeps_bracket_balance(source: str, candidate: str) -> bool:
+    """Reject an unpaired bracket when the source pairs that kind; ASCII and fullwidth forms may mix."""
+
+    def balanced(text: str, opening: str, closing: str) -> bool:
+        return sum(map(text.count, opening)) == sum(map(text.count, closing))
+
+    return all(balanced(candidate, *pair) or not balanced(source, *pair) for pair in _BRACKET_PAIRS)
+
+
+def _loses_opening_capital(source: str, candidate: str) -> bool:
+    """Detect a lost sentence start; abstain for caseless scripts, placeholders and names such as iPhone."""
+    source_word = _OPENING_WORD_RE.search(source)
+    candidate_word = _OPENING_WORD_RE.search(candidate)
+    if source_word is None or candidate_word is None:
+        return False
+    first, opening = source_word.group(0), candidate_word.group(0).rstrip(".")
+    return first[0].isupper() and "_" not in first and opening.isalpha() and opening.islower()
+
+
+def _has_masking_artifacts(passage: str, masked_passage: str, candidate: str, decoded: str) -> bool:
+    """Detect malformed text around placeholders that the source did not already contain."""
+    return (
+        not _keeps_square_brackets(masked_passage, candidate)
+        or not _keeps_bracket_balance(passage, decoded)
+        or any(
+            len(pattern.findall(decoded)) > len(pattern.findall(passage))
+            for pattern in (_PLACEHOLDER_FRAGMENT_RE, _DOUBLED_AMOUNT_SIGN_RE, _SPACED_PUNCTUATION_RE)
+        )
+        or _loses_opening_capital(passage, decoded)
+    )
+
+
 def _guard_local_rewrite_candidate(
     passage: str,
     masked_passage: str,
@@ -8288,6 +8368,8 @@ def _guard_local_rewrite_candidate(
         return None
     for token, literal in factual_spans.items():
         decoded = decoded.replace(token, literal)
+    if _has_masking_artifacts(passage, masked_passage, candidate, decoded):
+        return None
     facts_ok = (
         _verify_native_raiw_facts(passage, decoded) if native_factual else verify_text_rewrite_facts(passage, decoded)
     )
@@ -8607,7 +8689,7 @@ def _rewrite_preserving_ws(text: str, rewriter: Callable[[str], str]) -> str:
 
 
 def _keeps_placeholder_layout(templated: str, rewritten: str, tokens: Sequence[str]) -> bool:
-    """Require every placeholder once, in source order, still opening or closing the passage.
+    """Require every placeholder once, in source order, without stray brackets, still opening or closing the passage.
 
     ``tokens`` must be ordered by first appearance in ``templated``. A locked list marker
     that opens a passage and moves inside it garbles the line
@@ -8621,6 +8703,8 @@ def _keeps_placeholder_layout(templated: str, rewritten: str, tokens: Sequence[s
         if pos <= prev_pos or rewritten.find(token, pos + len(token)) != -1:
             return False
         prev_pos = pos
+    if not _keeps_square_brackets(templated, rewritten):
+        return False
     return templated.startswith(tokens[0]) == rewritten.startswith(tokens[0]) and templated.endswith(
         tokens[-1]
     ) == rewritten.endswith(tokens[-1])
@@ -8634,9 +8718,9 @@ def _rewrite_paragraph_cluster(
 
     Inline locked spans are substituted with ``[[RAIW_SPAN_k]]`` placeholders during
     paragraph-level rewriting so sentence grammar stays coherent. If the rewriter
-    drops, duplicates, reorders or unanchors any placeholder, falls back to rewriting
-    each prose span individually around the locked inline spans so locked spans are
-    100% preserved.
+    drops, duplicates, reorders or unanchors any placeholder, or leaks a bracket beside
+    one, falls back to rewriting each prose span individually around the locked inline
+    spans so locked spans are 100% preserved.
     """
     prose_indices = [i for i, span in enumerate(cluster) if not span.locked]
     if not prose_indices:

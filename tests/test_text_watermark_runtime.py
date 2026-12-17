@@ -159,6 +159,115 @@ def test_local_rewrite_guard_rejects_short_passage_hallucinated_expansion():
     assert text_module._guard_local_rewrite_candidate(source, source, {}, "Hello team,", None) == "Hello team,"
 
 
+_REVENUE_PASSAGE = (
+    "The third quarter of 2026 marked a period of steady growth for the company, driven by strong demand in the "
+    "subscription segment and disciplined cost management across all departments. Revenue reached $4.8 million, an "
+    "increase of 12% compared with the second quarter and 27% compared with the same period last year."
+)
+
+
+def _guard_masked(source: str, *edits: tuple[str, str]) -> str | None:
+    """Apply ``edits`` to the masked source, as a model would, and run the shared guard."""
+    masked, facts = text_module._mask_local_rewrite_facts(source)
+    candidate = masked
+    for old, new in edits:
+        assert old in candidate
+        candidate = candidate.replace(old, new, 1)
+    return text_module._guard_local_rewrite_candidate(source, masked, facts, candidate, None)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param("$[[RAIW_SPAN_1]]", "$[[[RAIW_SPAN_1]]", id="opening-bracket"),
+        pytest.param("$[[RAIW_SPAN_1]]", "$[[[RAIW_SPAN_1]]]", id="both-brackets"),
+        pytest.param("[[RAIW_SPAN_2]],", "[[RAIW_SPAN_2]]],", id="closing-bracket"),
+        pytest.param("[[RAIW_SPAN_2]],", "[[RAIW_SPAN_2]]),", id="unpaired-parenthesis"),
+        pytest.param("$[[RAIW_SPAN_1]]", "$$[[RAIW_SPAN_1]]", id="doubled-currency"),
+        pytest.param("[[RAIW_SPAN_3]]", "[[RAIW_SPAN_3]]%", id="doubled-percent"),
+        pytest.param("[[RAIW_SPAN_2]],", "[[RAIW_SPAN_2]] RAIW_SPAN_2,", id="placeholder-fragment"),
+        pytest.param("[[RAIW_SPAN_2]],", "[[RAIW_SPAN_2]] ,", id="space-before-comma"),
+        pytest.param("The company's", "the company's", id="lost-sentence-start"),
+    ],
+)
+def test_rewrite_guard_rejects_masking_artifacts(old, new):
+    rewrite = (
+        "The third quarter of [[RAIW_SPAN_0]] marked a period of steady growth for the company",
+        "The company's third quarter of [[RAIW_SPAN_0]] was a time of steady growth",
+    )
+    assert _guard_masked(_REVENUE_PASSAGE, rewrite) is not None
+    assert _guard_masked(_REVENUE_PASSAGE, rewrite, (old, new)) is None
+
+
+_ZH_REVENUE = "公司收入达到¥300\uff0c比去年增加了很多。"
+_JA_REVENUE = "会社の売上は300 円で、昨年より大きく増えた\uff08速報\uff09。"
+_KO_REVENUE = "회사의 매출은 300 달러로, 작년보다 크게 늘었다."
+
+
+@pytest.mark.parametrize(
+    ("source", "rewrite", "artifact"),
+    [
+        (_ZH_REVENUE, ("很多", "不少"), ("¥[[RAIW_SPAN_0]]", "¥[[[RAIW_SPAN_0]]]")),
+        (_ZH_REVENUE, ("很多", "不少"), ("¥[[RAIW_SPAN_0]]", "¥¥[[RAIW_SPAN_0]]")),
+        (_ZH_REVENUE, ("很多", "不少"), ("\uff0c", " \uff0c")),
+        (_JA_REVENUE, ("大きく", "かなり"), ("速報\uff09", "速報")),
+        (_JA_REVENUE, ("大きく", "かなり"), ("昨年", "「昨年")),
+        (_KO_REVENUE, ("크게", "많이"), ("[[RAIW_SPAN_0]]", "[[[RAIW_SPAN_0]]")),
+        ("The team ships good tools.", ("ships", "builds"), ("good", "[good]")),
+        ("The report [draft] is here.", ("here", "right here"), ("draft]", "draft")),
+        ("The range [0, 5) is used here.", ("here", "right here"), ("here", "here]")),
+        ("The range (0, 5] is used here.", ("here", "right here"), ("here", "[here")),
+    ],
+)
+def test_rewrite_guard_rejects_artifacts_across_scripts_and_bracket_forms(source, rewrite, artifact):
+    assert _guard_masked(source, rewrite) is not None
+    assert _guard_masked(source, rewrite, artifact) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "edits"),
+    [
+        ("See [the guide](setup) before you install 12 units.", [("before you install", "prior to installing")]),
+        ("The trial was large [1] and it was repeated [2].", [("was large", "was big")]),
+        ("The trials were large [1], [2].", [("]]], [[[", "]], [["), ("large", "big")]),
+        ('They said "we was [sic] late" again.', [("again", "once more")]),
+        ("He ordered [a total of 12 units] today.", [("a total of [[RAIW_SPAN_0]] units", "[[RAIW_SPAN_0]] units")]),
+        ("The range [0, 5) is used here.", [("is used", "applies")]),
+        ("The array [[1, 2], [3, 4]] is used here.", [("is used", "applies")]),
+        ("Growth was strong (about 12%) this year.", [("strong (about", "strong, about"), (") this", ", this")]),
+        ("The plan is a) cheap and b) quick.", [("quick", "fast")]),
+        ("Le budget , lui, reste stable.", [("reste", "demeure")]),
+        ("Our team ships 12 apps.", [("Our team ships", "iPhone users get")]),
+        ("Our team ships tools.", [("Our team ships", "numpy.org hosts")]),
+        ("公司发布了报告[1]\uff0c内容很多。", [("很多", "不少")]),
+        ("会社は報告書[1]を公開した\uff08速報\uff09。", [("\uff08速報\uff09", "(速報\uff09")]),
+        ("회사는 보고서[1]를 공개했다.", [("공개했다", "발표했다")]),
+    ],
+)
+def test_rewrite_guard_keeps_legitimate_brackets_and_punctuation(source, edits):
+    assert _guard_masked(source, *edits) is not None
+
+
+def test_rewrite_guard_keeps_citation_brackets_on_their_own_number():
+    source = "The trial was large [1] and it cost $5 in total."
+    assert _guard_masked(source, ("large", "big")) is not None
+    assert _guard_masked(source, ("large", "big"), ("[[[RAIW_SPAN_0]]]", "[[RAIW_SPAN_0]]")) is None
+    swapped = (("[[[RAIW_SPAN_0]]]", "[[RAIW_SPAN_0]]"), ("$[[RAIW_SPAN_1]]", "$[[[RAIW_SPAN_1]]]"))
+    assert _guard_masked(source, ("large", "big"), *swapped) is None
+
+
+def test_rewrite_guard_rejects_a_fragment_that_lost_its_sentence_start():
+    source = (
+        "By following these five steps, you can build a backup system that runs on its own, survives hardware "
+        "failures, and has been proven to work."
+    )
+    masked, facts = text_module._mask_local_rewrite_facts(source)
+    tail = " steps to build a self-hosting, hardware-failure resistant, and proven backup system."
+    check = text_module._guard_local_rewrite_candidate
+    assert check(source, masked, facts, "[[RAIW_SPAN_0]]" + tail, None) is None
+    assert check(source, masked, facts, "Follow these [[RAIW_SPAN_0]]" + tail, None) is not None
+
+
 def test_synthid_requires_the_optional_reference_runtime(monkeypatch):
     from remove_ai_watermarks import optional_deps
 

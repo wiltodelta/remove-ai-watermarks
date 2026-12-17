@@ -388,12 +388,33 @@ def test_span_protected_regeneration_locks_technical_spans_verbatim(tmp_path: Pa
             "Inspect `alpha`",
             id="closing-placeholder-unanchored-falls-back",
         ),
+        pytest.param(
+            "Compare `alpha` now.",
+            "Contrast [[[RAIW_SPAN_0]] now.",
+            {"Compare": "Contrast"},
+            "Contrast `alpha` now.",
+            id="stray-opening-bracket-falls-back",
+        ),
+        pytest.param(
+            "Compare `alpha` now.",
+            "Contrast [[[RAIW_SPAN_0]]] now.",
+            {"Compare": "Contrast"},
+            "Contrast `alpha` now.",
+            id="stray-bracket-pair-falls-back",
+        ),
+        pytest.param(
+            "Compare [`alpha`] now.",
+            "Contrast [[[RAIW_SPAN_0]]] today.",
+            {},
+            "Contrast [`alpha`] today.",
+            id="source-brackets-kept",
+        ),
     ],
 )
 def test_paragraph_cluster_keeps_placeholder_layout(
     source: str, cluster_rewrite: str, fallback: dict[str, str], expected: str
 ) -> None:
-    """Reordered or unanchored placeholders fall back to per-span rewriting."""
+    """Reordered, unanchored or bracketed placeholders fall back to per-span rewriting."""
     cluster = split_protected_text_spans(source)
 
     def rewriter(passage: str) -> str:

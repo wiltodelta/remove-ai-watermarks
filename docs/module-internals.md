@@ -4417,6 +4417,32 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   Aligned same-day timing phrases preserve the distinction between an
   unspecified earlier time and an explicit morning, afternoon, or evening.
 
+  `_has_masking_artifacts` rejects malformed output that the fact checks cannot
+  see, because every value is still present. Each check compares with the source,
+  so text that already had the same form passes:
+  - `_keeps_square_brackets` runs before unmasking. It rejects added square
+    brackets, a balanced source that becomes unbalanced, and a placeholder that
+    moves into or out of brackets. This stops `$[[[RAIW_SPAN_1]]` from becoming
+    `$[4.8`, and keeps `[1]` from becoming `1`.
+  - `_keeps_bracket_balance` covers unpaired parentheses and CJK brackets when
+    the source pairs that kind. ASCII and fullwidth forms may mix.
+  - Placeholder fragments such as a bare `RAIW_SPAN_2`, doubled currency or
+    percent signs, and a space before a comma or full stop are counted against
+    the source. The space check ignores `;`, `:`, `!` and `?`, which French
+    typography separates with a space.
+  - `_loses_opening_capital` rejects a lowercase start when the source opens with
+    a capital. It abstains for caseless scripts, placeholders and names such as
+    `iPhone`. It also rejects a sentence that opens with a masked lowercase
+    number (`twelve people attended`). Local backends then retry; the API
+    rewriter makes one request and raises.
+  Quote pairing is not checked: German closes with the mark English opens with,
+  and inch marks and multi-paragraph quotes are legitimately unpaired. The guard
+  does not detect a changed or dropped currency symbol, or an invented comparison
+  that adds no number.
+  `_rewrite_paragraph_cluster` applies only `_keeps_square_brackets`, through
+  `_keeps_placeholder_layout`, because a caller-supplied rewriter does not pass
+  through the guard. A failure there falls back to rewriting each prose span.
+
   The optional `rewriter_backend="mlx"` uses cached local MLX loading on Apple
   silicon without requiring Torch for generation. Availability checks the concrete
   `mlx.core`, since the parent `mlx` is a legitimate namespace package and may
