@@ -49,7 +49,7 @@ The entry point is `scripts/provider_oracles.py`; workflow, slot schema, surface
 
 ## Local gate
 
-The full `maintain.sh` run outlasts the agent's 10-minute foreground shell cap: run it detached with its exit code written to a file and poll that file. Stop a stray run by its own PID, never `pkill -f pytest`.
+The full `maintain.sh` run outlasts the agent's 10-minute foreground shell cap: run it detached with its exit code written to a file and poll that file. Delete the previous exit-code file, which otherwise reads as a finished run, and start it as `nohup bash -c 'bash maintain.sh > "$LOG" 2>&1; echo $? > "$RC"' >/dev/null 2>&1 & disown`: a plain `( ... ) &` subshell dies with the shell command that started or polls it, and leaves no exit code. Stop a stray run by its own PID, never `pkill -f pytest`.
 
 `tests/test_maintenance.py` checks clean, vulnerable, and broken scanner runs through the real shell entry point and pins the CI `security` job to the same scanner line with no `continue-on-error`. Do not revive the old text-matching bypass.
 
