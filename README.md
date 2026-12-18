@@ -28,7 +28,8 @@ regeneration for video SynthID and Seedance removal.
 > [raiw.cc](https://raiw.cc) runs this library as a hosted service, with the GPU
 > included and nothing to install. Visible mark and metadata removal at Standard
 > output up to 12 MP are free there; original resolution above 12 MP and invisible
-> watermark removal are paid. [Project page](https://wiltodelta.com/projects/raiw/) · by [Victor Kuznetsov](https://wiltodelta.com/).
+> watermark removal are paid. A hosted [REST API with OpenAPI 3.1 docs](https://raiw.cc/api)
+> for images, video, audio, and text is also available by request. [Project page](https://wiltodelta.com/projects/raiw/) · by [Victor Kuznetsov](https://wiltodelta.com/).
 
 > **Standalone open-weight models (Apache-2.0, usable without this library):**
 >
