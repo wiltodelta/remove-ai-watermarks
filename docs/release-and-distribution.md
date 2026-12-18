@@ -32,7 +32,20 @@ line-number-specific location in `uv.lock`; its package order changes.
 
 Before choosing a version, verify it is absent from git tags, GitHub Releases,
 and PyPI. An unpublished remote tag still reserves that version; never move it,
-publish the next version instead.
+publish the next version instead. A version bump already on `origin/main`
+without its tag also reserves that version: another session is releasing it.
+
+### Concurrent releases
+
+When a release commit lands on `main` while another release is still in flight:
+
+- take the next version, and rebase onto the in-flight release commit;
+- a push to `main` cancels the `Tests` run already in progress there
+  (`test.yml` sets `cancel-in-progress`), so rerun the cancelled run for the
+  other release commit once your own run finishes;
+- tag only after the earlier release has finished `distribute.yml`. That
+  workflow does not guard against a lower version, so a later-published older
+  release would move Homebrew and the Hugging Face Space back to it.
 
 ## Publish flow
 
