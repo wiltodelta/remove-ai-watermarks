@@ -391,16 +391,16 @@ def test_span_protected_regeneration_locks_technical_spans_verbatim(tmp_path: Pa
         pytest.param(
             "Compare `alpha` now.",
             "Contrast [[[RAIW_SPAN_0]] now.",
-            {"Compare": "Contrast"},
+            {},
             "Contrast `alpha` now.",
-            id="stray-opening-bracket-falls-back",
+            id="stray-opening-bracket-repaired",
         ),
         pytest.param(
             "Compare `alpha` now.",
             "Contrast [[[RAIW_SPAN_0]]] now.",
-            {"Compare": "Contrast"},
+            {},
             "Contrast `alpha` now.",
-            id="stray-bracket-pair-falls-back",
+            id="stray-bracket-pair-repaired",
         ),
         pytest.param(
             "Compare [`alpha`] now.",

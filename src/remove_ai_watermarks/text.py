@@ -2459,7 +2459,13 @@ def _load_local_rewriter_runtime(model_id: str, device: str) -> tuple[Any, Any, 
 
 _PLACEHOLDER_TOKEN_RE = re.compile(r"\[\[RAIW_SPAN_\d+\]\]")
 _PLACEHOLDER_LIKE_RE = re.compile(r"\[\[RAIW_SPAN_[^\]\r\n]*\]\]")
-_NUMERAL_TOKEN_RE = re.compile(r"(?<![\w.])[+\-\u2212]?(?:\d[\d,.]*\d|\d|\.\d+)(?:[eE][+\-\u2212]?\d+)?(?!\w)")
+# Chinese, Japanese and Korean attach counters and particles to a number without a
+# space, so their letters end a number instead of making it part of a word.
+_SPACED_WORD_CHAR = r"[^\W\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]"
+_NUMERAL_END = rf"(?!{_SPACED_WORD_CHAR}|[,.]\d)"
+_NUMERAL_TOKEN_RE = re.compile(
+    rf"(?<!{_SPACED_WORD_CHAR})(?<!\.)[+\-\u2212]?(?:\d[\d,.]*\d|\d|\.\d+)(?:[eE][+\-\u2212]?\d+)?{_NUMERAL_END}"
+)
 _WORD_NUMBERS: dict[str, str] = {
     "zero": "0",
     "one": "1",
@@ -2892,11 +2898,11 @@ _MEASUREMENT_AMOUNT_PATTERN = (
     + "|"
     + _ENGLISH_WORD_NUMERAL_RE.pattern
     + "|"
-    + _NUMERAL_TOKEN_RE.pattern.removesuffix(r"(?!\w)")
+    + _NUMERAL_TOKEN_RE.pattern.removesuffix(_NUMERAL_END)
     + ")"
 )
 _MEASUREMENT_UNIT_PATTERN = _MEASUREMENT_ATOM_PATTERN + r"(?:[^\S\r\n]*/[^\S\r\n]*" + _MEASUREMENT_ATOM_PATTERN + ")*"
-_MEASUREMENT_END = r"(?!\w|[^\S\r\n]*[/^*·])"
+_MEASUREMENT_END = rf"(?!{_SPACED_WORD_CHAR}|[^\S\r\n]*[/^*·])"
 _MEASUREMENT_GAP = r"(?:[^\S\r\n]*|-(?=(?:hour|day|week|month|year)\b))"
 _MEASUREMENT_PATTERN = _MEASUREMENT_AMOUNT_PATTERN + _MEASUREMENT_GAP + _MEASUREMENT_UNIT_PATTERN + _MEASUREMENT_END
 _MEASUREMENT_RE = re.compile(
@@ -8085,9 +8091,66 @@ _CURRENCY_BEFORE_RE = re.compile(rf"(?:\b[A-Z]{{1,3}})?[{_CURRENCY_SIGNS}][ \u00
 _CURRENCY_AFTER_RE = re.compile(rf"[ \u00a0\u202f]?[{_CURRENCY_SIGNS}](?![ \u00a0\u202f]?\d)")
 
 
+def _capitalizes_every_noun(text: str) -> bool:
+    """Return True for confidently German text, where a capital does not mark a name."""
+    prose = _PLACEHOLDER_TOKEN_RE.sub(" ", text)
+    if sum(character.isalpha() for character in prose) < 40:
+        return False
+    language, score = _classify_text_language(prose)
+    return language == "de" and score >= 0.9
+
+
+_GERMAN_DETERMINERS = frozenset(
+    [
+        "der",
+        "die",
+        "das",
+        "den",
+        "dem",
+        "des",
+        "ein",
+        "eine",
+        "einen",
+        "einem",
+        "einer",
+        "eines",
+        "im",
+        "am",
+        "zum",
+        "zur",
+        "vom",
+        "beim",
+        "ins",
+    ]
+)
+
+
+def _name_runs(text: str) -> set[str]:
+    """Lowercased words of two or more capitalized words in a row, such as "Anna Schmidt"."""
+    names: set[str] = set()
+    for run in re.findall(r"\b[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)+", text):
+        words = run.lower().split()
+        if words[0] in _GERMAN_DETERMINERS:
+            words = words[1:]
+        if len(words) > 1:
+            names.update(words)
+    return names
+
+
+# "[1]" but not the text of the link "[1](url)".
+_CLOSES_CITATION_RE = re.compile(r"\](?!\()")
+
+
 def _mask_local_rewrite_facts(passage: str) -> tuple[str, dict[str, str]]:
-    """Freeze selected time expressions, type coverage, quantities with their currency sign, and names."""
+    """Freeze selected time expressions, type coverage, quantities and names.
+
+    A currency sign beside an amount and the brackets of a citation such as ``[1]``
+    belong to the fact, so the model never sees them next to a placeholder.
+    """
     entities = _extract_mid_sentence_proper_nouns(passage)
+    if _capitalizes_every_noun(passage):
+        names = _name_runs(passage)
+        entities = {word for word in entities if word.upper() in passage or word in names}
     entity_pattern = _proper_name_run_pattern(entities)
     alternatives = [_PLACEHOLDER_TOKEN_RE.pattern]
     alternatives.extend(r"\b" + re.escape(phrase) + r"(?!\w)" for phrase in _selected_name_phrases(passage))
@@ -8130,6 +8193,8 @@ def _mask_local_rewrite_facts(passage: str) -> tuple[str, dict[str, str]]:
                 start = cursor + before.start()
             elif after := _CURRENCY_AFTER_RE.match(passage, end):
                 end = after.end()
+            if start > cursor and passage[start - 1] == "[" and _CLOSES_CITATION_RE.match(passage, end):
+                start, end = start - 1, end + 1
             token = next(tokens)
             replacements[token] = passage[start:end]
             rebuilt.extend((passage[cursor:start], token))
@@ -8212,24 +8277,61 @@ def _load_mlx_rewriter_runtime(model_id: str, device: str) -> tuple[Any, Any, An
     return tokenizer, model, mx, mlx_lm.stream_generate, sample_utils.make_sampler
 
 
-_NATIVE_DIGIT_RE = re.compile(r"(?<![A-Za-z0-9_.])\d+(?:,\d{3})*(?:\.\d+)?(?![0-9.])")
+_NATIVE_DIGIT_RE = re.compile(
+    r"(?<![A-Za-z0-9_.])(?P<whole>[1-9]\d{0,2}(?:[,.'\u2019 \u00a0\u202f]\d{3})+(?!\d)|\d+)"
+    r"(?:[.,](?P<fraction>\d+))?(?!\d|\.\d)"
+)
 _NATIVE_MONTH_RE = re.compile(
     r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
     r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b",
     re.IGNORECASE,
 )
 _NATIVE_URL_RE = re.compile(r"https?://[^\s<>)\]]+")
-_NATIVE_ALL_CAPS_RE = re.compile(r"\b[A-Z]{2,}\b")
+_NATIVE_ALL_CAPS_RE = re.compile(r"(?<![^\W\d])[A-Z]{2,}(?![A-Za-z0-9_])")
 _NATIVE_WRITTEN_NUM_RE = re.compile(
     r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"
     r"thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|"
-    r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion)\b",
+    r"forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|million|billion|"
+    # Spanish, Portuguese, French, German and Italian, without words that double as articles.
+    r"dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|veinte|cien|"
+    r"dois|duas|três|quatro|sete|oito|nove|dez|doze|vinte|"
+    r"deux|trois|quatre|cinq|sept|huit|neuf|dix|douze|vingt|cent|mille|"
+    r"zwei|drei|vier|fünf|sechs|sieben|acht|neun|zehn|zwölf|zwanzig|hundert|tausend|"
+    r"due|quattro|cinque|sette|otto|dieci|dodici|venti|cento)\b",
+    re.IGNORECASE,
+)
+_SCALE_WORD_RE = re.compile(
+    r"\b(?:thousand|million|billion|mil|mille|millones|milhões|millions?|milioni|tausend|mio|mrd|k\b)"
+    r"|\b(?:тыс|млн|млрд|миллион|миллиард)|[千万億亿만억]",
     re.IGNORECASE,
 )
 
 
+def _native_number(match: re.Match[str]) -> str:
+    """Read ``3,400``, ``3.400`` and ``3 400`` as 3400, and ``2,5`` as 2.5."""
+    whole = re.sub(r"\D", "", match["whole"])
+    return f"{whole}.{match['fraction']}" if match["fraction"] else whole
+
+
 def _normalize_native_digits(text: str) -> Counter[str]:
-    return Counter(m.replace(",", "") for m in _NATIVE_DIGIT_RE.findall(text))
+    """Count the numbers of a text, as ``_native_number`` reads them."""
+    return Counter(_native_number(match) for match in _NATIVE_DIGIT_RE.finditer(text))
+
+
+def _unscale_numbers(
+    missing: Counter[str], extra: Counter[str], source: str, candidate: str
+) -> tuple[Counter[str], Counter[str]]:
+    """Match "25 thousand" in one text with "25 000" in the other, when that text names a scale."""
+    for short, long, text in ((missing, extra, source), (extra, missing, candidate)):
+        if not _SCALE_WORD_RE.search(text):
+            continue
+        for number in list(short):
+            for scale in (1_000, 1_000_000, 1_000_000_000):
+                scaled = format((Decimal(number) * scale).normalize(), "f")
+                pairs = min(short[number], long[scaled])
+                short[number] -= pairs
+                long[scaled] -= pairs
+    return +missing, +extra
 
 
 def _verify_native_raiw_facts(source_text: str, candidate_text: str) -> bool:
@@ -8241,10 +8343,12 @@ def _verify_native_raiw_facts(source_text: str, candidate_text: str) -> bool:
     """
     src_digits = _normalize_native_digits(source_text)
     cand_digits = _normalize_native_digits(candidate_text)
-    if any(cand_digits[num] < count for num, count in src_digits.items()):
+    missing, extra = _unscale_numbers(src_digits - cand_digits, cand_digits - src_digits, source_text, candidate_text)
+    if missing:
         return False
-    extra_digits = sum((cand_digits - src_digits).values())
-    if extra_digits > len(_NATIVE_WRITTEN_NUM_RE.findall(source_text)):
+    extra_digits = sum(extra.values())
+    written = sum(len(pattern.findall(source_text)) for pattern in (_NATIVE_WRITTEN_NUM_RE, _RUSSIAN_NUMERAL_RE))
+    if extra_digits > written:
         return False
     src_months = {m[:3].lower() for m in _NATIVE_MONTH_RE.findall(source_text)}
     if src_months:
@@ -8278,6 +8382,7 @@ def _preserves_markdown_line_prefixes(source: str, candidate: str) -> bool:
     return _markdown_line_prefix_kinds(candidate).issubset(_markdown_line_prefix_kinds(source))
 
 
+_PLACEHOLDER_BRACKETS_RE = re.compile(r"\[*RAIW_SPAN_(\d+)\]*")
 _PLACEHOLDER_FRAGMENT_RE = re.compile(r"RAIW[\s_-]*SPAN", re.IGNORECASE)
 # Repeated percent signs or adjacent currency signs, as in "12%%", "$$4.8" or "\u20ac$4.8".
 _DOUBLED_AMOUNT_SIGN_RE = re.compile(rf"([%\uff05])[ \t]*\1|[{_CURRENCY_SIGNS}][ \t]*[{_CURRENCY_SIGNS}]")
@@ -8346,6 +8451,21 @@ def _loses_opening_capital(source: str, candidate: str) -> bool:
     return first[0].isupper() and "_" not in first and opening.isalpha() and opening.islower()
 
 
+def _placeholders(text: str) -> list[str]:
+    return sorted(_PLACEHOLDER_LIKE_RE.findall(text))
+
+
+def _repair_placeholder_brackets(masked_source: str, candidate: str) -> str:
+    """Restore placeholders the model wrote with extra or missing brackets.
+
+    A candidate whose brackets already match the source is left alone, so legitimate
+    brackets beside a placeholder survive; a repair that removes one fails the bracket check.
+    """
+    if _placeholders(candidate) == _placeholders(masked_source) and _keeps_square_brackets(masked_source, candidate):
+        return candidate
+    return _PLACEHOLDER_BRACKETS_RE.sub(r"[[RAIW_SPAN_\1]]", candidate)
+
+
 def _capitalize_opening_fact(source: str, candidate: str, factual_spans: dict[str, str]) -> str:
     """Capitalize a masked lowercase fact that the model moved to the passage start.
 
@@ -8365,6 +8485,84 @@ def _capitalize_opening_fact(source: str, candidate: str, factual_spans: dict[st
     ):
         return candidate
     return candidate.replace(token, literal[0].upper() + literal[1:], 1)
+
+
+# Words that can stand for a sign, by stem, in the languages the rewriter supports.
+_CURRENCY_NAMES = {
+    "$": r"dollar|dólar|доллар|usd|reais|\breal\b|\bpeso|美元|美金|ドル|달러",
+    "€": r"euro|\beur\b|евро|欧元|ユーロ|유로",
+    "£": r"pound|\bgbp|quid|фунт|pfund|livre|libra|sterl|英镑|ポンド|파운드",
+    "¥": r"\byen|yuan|\brmb|\bcny|\bjpy|иен|йен|юан|元|円|块|엔|위안",
+    "₩": r"\bwon\b|\bkrw|вон|韩元|ウォン|원",
+    "₽": r"\brub|roubl|rublo|\u0440\u0443\u0431|卢布|ルーブル|루블",
+}
+_CURRENCY_FORMS = {
+    sign: re.compile(f"{re.escape(sign)}|{names}", re.IGNORECASE) for sign, names in _CURRENCY_NAMES.items()
+}
+_FULLWIDTH_CURRENCY = str.maketrans("\uff04\uffe1\uffe5\uffe6", "$\u00a3\u00a5\u20a9")
+_AMOUNT_CONTEXT_CHARS = 30
+_SENTENCE_BREAK_RE = re.compile(r"[.!?](?:\s|$)|[\u3002\uff01\uff1f\n]")
+
+
+def _amount_contexts(text: str) -> Iterator[tuple[str, str, str]]:
+    """Yield each number with the text just before and after it in the same sentence."""
+    for match in _NATIVE_DIGIT_RE.finditer(text):
+        before = _SENTENCE_BREAK_RE.split(text[max(0, match.start() - _AMOUNT_CONTEXT_CHARS) : match.start()])[-1]
+        after = _SENTENCE_BREAK_RE.split(text[match.end() : match.end() + _AMOUNT_CONTEXT_CHARS])[0]
+        yield _native_number(match), before, after
+
+
+def _amount_currencies(text: str) -> tuple[dict[str, set[str]], dict[str, set[str]]]:
+    """Map each number to the signs attached to it, and to every currency named nearby."""
+    attached: dict[str, set[str]] = {}
+    nearby: dict[str, set[str]] = {}
+    for number, before, after in _amount_contexts(text.translate(_FULLWIDTH_CURRENCY)):
+        touching = {side.strip()[edge] for side, edge in ((before, -1), (after, 0)) if side.strip()}
+        attached.setdefault(number, set()).update(touching & _CURRENCY_FORMS.keys())
+        context = f"{before} {after}"
+        nearby.setdefault(number, set()).update(sign for sign, form in _CURRENCY_FORMS.items() if form.search(context))
+    return attached, nearby
+
+
+def _preserves_amount_currency(source: str, candidate: str) -> bool:
+    """Reject an amount that lost its currency or gained one the source did not give it.
+
+    ``$5 to $50`` may become ``5 to 50 dollars``: the sign or its name only has to be near.
+    """
+    source_attached, source_nearby = _amount_currencies(source)
+    attached, nearby = _amount_currencies(candidate)
+    return all(
+        source_attached[number] <= nearby[number] and attached[number] <= source_nearby[number]
+        for number in source_attached.keys() & attached.keys()
+    )
+
+
+_UPWARD_RE = re.compile(
+    r"\b(?:increas|ris(?:e|es|en|ing)\b|rose\b|gr[eo]w|up\b(?! to\b)|higher\b|climb|рост|вырос|увелич|выше|больше)",
+    re.I,
+)
+_DOWNWARD_RE = re.compile(
+    r"\b(?:decreas|declin|reduc|dropp?|f[ae]ll|down\b|lower|сниз|сниж|упал|паден|сократ|уменьш|ниже|меньше)", re.I
+)
+
+
+def _percent_directions(text: str) -> dict[str, set[str]]:
+    directions: dict[str, set[str]] = {}
+    for number, before, after in _amount_contexts(text):
+        if after.lstrip().startswith(("%", "\uff05")):
+            context = f"{before} {after}"
+            found = {name for name, pattern in (("up", _UPWARD_RE), ("down", _DOWNWARD_RE)) if pattern.search(context)}
+            directions.setdefault(number, set()).update(found)
+    return directions
+
+
+def _reverses_percent_change(source: str, candidate: str) -> bool:
+    """Detect an English or Russian rise that became a fall, or the reverse; abstain when either is unclear."""
+    source_directions = _percent_directions(source)
+    return any(
+        len(found) == 1 and len(source_directions.get(number, ())) == 1 and found != source_directions[number]
+        for number, found in _percent_directions(candidate).items()
+    )
 
 
 def _has_masking_artifacts(passage: str, masked_passage: str, candidate: str, decoded: str) -> bool:
@@ -8390,15 +8588,15 @@ def _guard_local_rewrite_candidate(
     native_factual: bool = False,
 ) -> str | None:
     """Apply the same fact, placeholder and acceptance policy to each backend."""
-    decoded = candidate.strip()
-    if not decoded or sorted(_PLACEHOLDER_LIKE_RE.findall(decoded)) != sorted(
-        _PLACEHOLDER_LIKE_RE.findall(masked_passage)
-    ):
+    candidate = _repair_placeholder_brackets(masked_passage, candidate.strip())
+    if not candidate or _placeholders(candidate) != _placeholders(masked_passage):
         return None
-    decoded = _capitalize_opening_fact(passage, decoded, factual_spans)
+    decoded = _capitalize_opening_fact(passage, candidate, factual_spans)
     for token, literal in factual_spans.items():
         decoded = decoded.replace(token, literal)
     if _has_masking_artifacts(passage, masked_passage, candidate, decoded):
+        return None
+    if not _preserves_amount_currency(passage, decoded) or _reverses_percent_change(passage, decoded):
         return None
     facts_ok = (
         _verify_native_raiw_facts(passage, decoded) if native_factual else verify_text_rewrite_facts(passage, decoded)
@@ -8782,6 +8980,7 @@ def _rewrite_paragraph_cluster(
         rewritten_core = rewriter(core_text).strip()
     if not rewritten_core:
         raise RuntimeError("Text rewriter returned empty prose.")
+    rewritten_core = _repair_placeholder_brackets(core_text, rewritten_core)
 
     if not placeholders or _keeps_placeholder_layout(core_text, rewritten_core, [token for token, _ in placeholders]):
         restored = rewritten_core

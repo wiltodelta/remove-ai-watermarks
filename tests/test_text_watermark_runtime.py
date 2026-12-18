@@ -179,9 +179,6 @@ def _guard_masked(source: str, *edits: tuple[str, str]) -> str | None:
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        pytest.param("[[RAIW_SPAN_1]]", "[[[RAIW_SPAN_1]]", id="opening-bracket"),
-        pytest.param("[[RAIW_SPAN_1]]", "[[[RAIW_SPAN_1]]]", id="both-brackets"),
-        pytest.param("[[RAIW_SPAN_2]],", "[[RAIW_SPAN_2]]],", id="closing-bracket"),
         pytest.param("[[RAIW_SPAN_2]],", "[[RAIW_SPAN_2]]),", id="unpaired-parenthesis"),
         pytest.param("[[RAIW_SPAN_1]]", "$[[RAIW_SPAN_1]]", id="doubled-currency"),
         pytest.param("[[RAIW_SPAN_1]]", "€[[RAIW_SPAN_1]]", id="second-currency"),
@@ -208,12 +205,10 @@ _KO_REVENUE = "회사의 매출은 300 달러로, 작년보다 크게 늘었다.
 @pytest.mark.parametrize(
     ("source", "rewrite", "artifact"),
     [
-        (_ZH_REVENUE, ("很多", "不少"), ("[[RAIW_SPAN_0]]", "[[[RAIW_SPAN_0]]]")),
         (_ZH_REVENUE, ("很多", "不少"), ("[[RAIW_SPAN_0]]", "¥[[RAIW_SPAN_0]]")),
         (_ZH_REVENUE, ("很多", "不少"), ("\uff0c", " \uff0c")),
         (_JA_REVENUE, ("大きく", "かなり"), ("速報\uff09", "速報")),
         (_JA_REVENUE, ("大きく", "かなり"), ("昨年", "「昨年")),
-        (_KO_REVENUE, ("크게", "많이"), ("[[RAIW_SPAN_0]]", "[[[RAIW_SPAN_0]]")),
         ("The team ships good tools.", ("ships", "builds"), ("good", "[good]")),
         ("The report [draft] is here.", ("here", "right here"), ("draft]", "draft")),
         ("The range [0, 5) is used here.", ("here", "right here"), ("here", "here]")),
@@ -230,7 +225,7 @@ def test_rewrite_guard_rejects_artifacts_across_scripts_and_bracket_forms(source
     [
         ("See [the guide](setup) before you install 12 units.", [("before you install", "prior to installing")]),
         ("The trial was large [1] and it was repeated [2].", [("was large", "was big")]),
-        ("The trials were large [1], [2].", [("]]], [[[", "]], [["), ("large", "big")]),
+        ("The trials were large [1, 2].", [("large", "big")]),
         ('They said "we was [sic] late" again.', [("again", "once more")]),
         ("He ordered [a total of 12 units] today.", [("a total of [[RAIW_SPAN_0]] units", "[[RAIW_SPAN_0]] units")]),
         ("The range [0, 5) is used here.", [("is used", "applies")]),
@@ -249,12 +244,120 @@ def test_rewrite_guard_keeps_legitimate_brackets_and_punctuation(source, edits):
     assert _guard_masked(source, *edits) is not None
 
 
-def test_rewrite_guard_keeps_citation_brackets_on_their_own_number():
-    source = "The trial was large [1] and it cost $5 in total."
-    assert _guard_masked(source, ("large", "big")) is not None
-    assert _guard_masked(source, ("large", "big"), ("[[[RAIW_SPAN_0]]]", "[[RAIW_SPAN_0]]")) is None
-    swapped = (("[[[RAIW_SPAN_0]]]", "[[RAIW_SPAN_0]]"), ("[[RAIW_SPAN_1]]", "[[[RAIW_SPAN_1]]]"))
-    assert _guard_masked(source, ("large", "big"), *swapped) is None
+@pytest.mark.parametrize("source", [_REVENUE_PASSAGE, _ZH_REVENUE, _JA_REVENUE, _KO_REVENUE])
+@pytest.mark.parametrize("damaged", ["[[[{}]]", "[[[{}]]]", "[[{}]]]", "[[{}]", "[{}]", "{}"])
+def test_rewrite_guard_repairs_brackets_of_a_placeholder(source, damaged):
+    masked, facts = text_module._mask_local_rewrite_facts(source)
+    candidate = masked.replace("[[RAIW_SPAN_0]]", damaged.format("RAIW_SPAN_0"))
+    for old, new in (("steady growth", "stable growth"), ("很多", "不少"), ("大きく", "かなり"), ("크게", "많이")):
+        candidate = candidate.replace(old, new)
+        source = source.replace(old, new)
+    original = {"stable": _REVENUE_PASSAGE, "不少": _ZH_REVENUE, "かなり": _JA_REVENUE, "많이": _KO_REVENUE}
+    passage = next(text for marker, text in original.items() if marker in source)
+    assert text_module._guard_local_rewrite_candidate(passage, masked, facts, candidate, None) == source
+
+
+def test_rewrite_guard_does_not_repair_beside_source_brackets():
+    masked = "Use [[[RAIW_SPAN_0]]] or [[RAIW_SPAN_1]] here."
+    guard = text_module._guard_local_rewrite_candidate
+    assert guard(masked, masked, {}, masked.replace("here", "now"), None) == masked.replace("here", "now")
+    assert guard(masked, masked, {}, "Use [[[RAIW_SPAN_0]]] or [[[RAIW_SPAN_1]] now.", None) is None
+
+
+def test_german_nouns_are_not_masked_as_names(monkeypatch):
+    monkeypatch.setattr(text_module, "_classify_text_language", lambda _text: ("de", 0.99))
+    source = "Die Kinder spielen heute im Garten, und Anna Schmidt aus Berlin schaut ihnen dabei zu."
+    _masked, facts = text_module._mask_local_rewrite_facts(source)
+    assert list(facts.values()) == ["Anna Schmidt"]
+    monkeypatch.setattr(text_module, "_classify_text_language", lambda _text: ("en", 0.99))
+    assert "Garten" in text_module._mask_local_rewrite_facts(source)[1].values()
+
+
+def test_local_fact_mask_includes_citation_brackets_but_not_a_link():
+    mask = text_module._mask_local_rewrite_facts
+    assert mask("The trial was large [1] and cost $5.")[1] == {"[[RAIW_SPAN_0]]": "[1]", "[[RAIW_SPAN_1]]": "$5"}
+    assert mask("See [12](url) and [0, 5).")[1] == {
+        "[[RAIW_SPAN_0]]": "12",
+        "[[RAIW_SPAN_1]]": "0",
+        "[[RAIW_SPAN_2]]": "5",
+    }
+
+
+@pytest.mark.parametrize(
+    ("source", "facts"),
+    [
+        ("월 이용료는 ₩15,000이며 2,300명이 30%가 넘습니다.", ["₩15,000", "2,300", "30%"]),
+        ("入場料は¥1,200で、約3,000人が来場しました。", ["¥1,200", "3,000"]),
+        ("会议在2019年3月14日举行。", ["2019", "3", "14"]),
+        ("Use v2beta, 5GHz and 12abc.", []),
+    ],
+)
+def test_local_fact_mask_reads_whole_numbers_beside_cjk_letters(source, facts):
+    assert list(text_module._mask_local_rewrite_facts(source)[1].values()) == facts
+
+
+@pytest.mark.parametrize(
+    ("source", "candidate"),
+    [
+        ("昨年は約3,000人が来場し、賑やかでした。", "昨年は約9,000人が来場し、賑やかでした。"),
+        ("회의는 2024년에 열렸습니다.", "회의는 2021년에 열렸습니다."),
+        ("去年共有1500人注册。", "去年共有7500人注册。"),
+    ],
+)
+def test_fact_check_rejects_a_changed_number_beside_cjk_letters(source, candidate):
+    assert text_module.verify_text_rewrite_facts(source, source)
+    assert not text_module.verify_text_rewrite_facts(source, candidate)
+
+
+@pytest.mark.parametrize(
+    ("source", "candidate", "expected"),
+    [
+        ("It cost $4.8 million.", "It cost 4.8 million dollars.", True),
+        ("Gifts ran from $5 to $50.", "Gifts were between 5 and 50 dollars.", True),
+        ("It costs 30 euros.", "It costs €30.", True),
+        ("可以支付¥2800。", "可以支付2800元。", True),
+        ("可以支付¥2800。", "可以支付\uffe52800。", True),
+        ("Расходы: $2,5 млн.", "Расходы: 2,5 миллиона долларов.", True),
+        ("It cost $4.8 million.", "It cost 4.8 million.", False),
+        ("It cost $4.8 million.", "It cost €4.8 million.", False),
+        ("요금은 ₩300입니다.", "요금은 300입니다.", False),
+        ("We had 2.100 guests.", "We had 2'100 € of guests.", False),
+        ("One bike cost $500. It ran 500 km.", "One bike cost $500. It went 500 km.", True),
+    ],
+)
+def test_amounts_keep_their_currency(source, candidate, expected):
+    assert text_module._preserves_amount_currency(source, candidate) is expected
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_rewrite_guard_rejects_lost_currency_and_reversed_change(native):
+    source = "Revenue reached $4.8 million this year, an increase of 12% on the last one."
+    masked, facts = (source, {}) if native else text_module._mask_local_rewrite_facts(source)
+    good = "This year revenue came to 4.8 million dollars, up 12% on the previous year."
+    lost = "This year revenue came to 4.8 million, up 12% on the previous year."
+    reversed_change = "This year revenue came to $4.8 million, down 12% on the previous year."
+    for token, literal in facts.items():
+        good, lost, reversed_change = (text.replace(literal, token) for text in (good, lost, reversed_change))
+    guard = text_module._guard_local_rewrite_candidate
+    accepted = guard(source, masked, facts, good, None, native_factual=native)
+    assert accepted is not None or not native
+    assert guard(source, masked, facts, reversed_change, None, native_factual=native) is None
+    if native:
+        assert guard(source, masked, facts, lost, None, native_factual=native) is None
+
+
+@pytest.mark.parametrize(
+    ("source", "candidate", "expected"),
+    [
+        ("Sales saw an increase of 12% this year.", "Sales were down 12% this year.", True),
+        ("Продажи выросли на 12%.", "Продажи упали на 12%.", True),
+        ("Sales grew 12% this year.", "Sales were up 12% this year.", False),
+        ("Save up to 20% now.", "Prices are down 20% now.", False),
+        ("Sales rose 12% while costs fell 12%.", "Costs fell 12%. Sales changed too.", False),
+    ],
+)
+def test_percent_change_keeps_its_direction(source, candidate, expected):
+    assert text_module._reverses_percent_change(source, candidate) is expected
 
 
 @pytest.mark.parametrize(
@@ -633,6 +736,19 @@ def test_raiw_rewriter_retries_high_overlap_copy_and_falls_back_cleanly(monkeypa
         ),
         ("shipped RAIW at https://wiltodelta.com/projects/.", "shipped RAIW at https://example.com/.", False),
         ("tracked 141 days of coding.", "tracked 141 days and 99 nights of coding.", False),
+        ("grew from 14 to 19 people.", "now has 14, up to 19.", True),
+        ("grew from 14 to 19 people.", "now has 14, up to 18.", False),
+        ("3.400 Besucher und 1 200 Kinder", "3400 Besucher und 1200 Kinder", True),
+        ("3.400 Besucher", "3.500 Besucher", False),
+        ("прибыль 2,5 млн", "прибыль 2.5 млн", True),
+        ("needs 4 GB of memory", "needs 4GB of memory", True),
+        ("пришли двенадцать человек", "пришли 12 человек", True),
+        ("расходы упали до 25 тысяч долларов", "расходы упали до 25 000 долларов", True),
+        ("raised 40 000 dollars", "raised 40 thousand dollars", True),
+        ("raised 40 000 dollars", "raised 40 dollars", False),
+        ("Participaron veinte alumnos y tres de ellos", "Participaron 20 alumnos y 3 de ellos", True),
+        ("Participaron veinte alumnos", "Participaron 20 alumnos y 3 profesores", False),
+        ("Erano venti studenti e due docenti", "Erano 20 studenti e 2 docenti", True),
     ],
 )
 def test_native_raiw_fact_guard_allows_paraphrases_and_blocks_fact_drift(source, candidate, expected):

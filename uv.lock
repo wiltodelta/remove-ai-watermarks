@@ -3960,7 +3960,7 @@ wheels = [
 
 [[package]]
 name = "remove-ai-watermarks"
-version = "0.94.3"
+version = "0.94.4"
 source = { editable = "." }
 dependencies = [
     { name = "c2pa-python" },

@@ -4423,6 +4423,12 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   `_has_masking_artifacts` rejects malformed output that the fact checks cannot
   see, because every value is still present. Each check compares with the source,
   so text that already had the same form passes:
+  - `_repair_placeholder_brackets` runs first. When a candidate's placeholders or
+    brackets differ from the source, it rewrites every bracket run around a
+    placeholder to `[[RAIW_SPAN_n]]`, so `$[[[RAIW_SPAN_1]]` and a bare
+    `RAIW_SPAN_1` are retried as valid text instead of rejected. A source with a
+    legitimate bracket beside a placeholder still fails the bracket check after
+    the repair. `_rewrite_paragraph_cluster` applies the same repair.
   - `_keeps_square_brackets` runs before unmasking. It rejects added square
     brackets, a balanced source that becomes unbalanced, and a placeholder that
     moves into or out of brackets. This stops `[[[RAIW_SPAN_1]]` from becoming
@@ -4441,8 +4447,22 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
     rejected, because it is usually a fragment.
   `_mask_local_rewrite_facts` masks a currency sign together with the amount
   beside it (`$4.8`, `30 €`, `R$40`), so placeholder equality rejects a changed
-  or dropped sign. Amounts that are not masked, such as `₩300으로`, have no such
-  protection, and neither do native RAIW backends, which skip fact masking.
+  or dropped sign. A citation such as `[1]` is masked with its brackets; a link
+  label `[12](url)` is not. Numerals are read whole beside CJK letters
+  (`₩15,000이며`, `3,000人`), so they are masked and fact-checked.
+  `_preserves_amount_currency` covers every mode, native RAIW backends included,
+  which skip fact masking: a sign attached to an amount in either text must be
+  attached to or named near (`dollars`, `евро`, `円`) the same amount in the other.
+  `_reverses_percent_change` rejects a percentage whose single direction word
+  (English or Russian, such as `rose` or `упали`) flips to the opposite one.
+  In German text (`_capitalizes_every_noun`, a confident language-classifier
+  verdict), capitalized words are masked as names only in runs of two or more
+  or when written in capitals, because every noun is capitalized.
+  The native fact check reads thousands groupings (`3,400`, `3.400`, `3 400`),
+  a decimal comma, a unit glued to a number (`4GB`) and a number before a full
+  stop as one value. `_unscale_numbers` pairs `25 тысяч` with `25 000` when the
+  text names the scale, and written numbers in English, Russian, Spanish,
+  Portuguese, French, German and Italian allow the same count of extra digits.
   Quote pairing is not checked: German closes with the mark English opens with,
   and inch marks and multi-paragraph quotes are legitimately unpaired. The guard
   does not detect an invented comparison that adds no number.
