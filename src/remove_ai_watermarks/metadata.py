@@ -1119,6 +1119,9 @@ def generator_from_metadata(candidates: Iterable[str], scan: bytes = b"") -> str
             continue
         if app_generator := app_generator_from_metadata(cleaned):
             return app_generator
+        # Some camera exports prefix JSON with bare ASCII, without EXIF NUL padding.
+        if cleaned.startswith("ASCII{"):
+            cleaned = cleaned[5:]
         if structured_generator := _structured_generator_from_metadata(cleaned):
             return structured_generator
         if cleaned.startswith(("{", "[")):
@@ -1150,14 +1153,19 @@ def _structured_generator_from_metadata(value: str) -> str | None:
         if model and len(model) <= 200 and "\x00" not in model:
             return f"mflux ({model})"
         return "mflux"
+    from remove_ai_watermarks._internal.constants import AI_GENERATOR_TOKENS
+
+    generator = parsed_dict.get("Generator")
+    if isinstance(generator, str):
+        generator = generator.strip()
+        if generator.lower() in AI_GENERATOR_TOKENS:
+            return generator
     generation_params = parsed_dict.get("generationParams")
     if not isinstance(generation_params, dict):
         return None
     model_name = cast("dict[object, object]", generation_params).get("modelName")
     if not isinstance(model_name, str) or not model_name.strip() or len(model_name) > 200:
         return None
-    from remove_ai_watermarks._internal.constants import AI_GENERATOR_TOKENS
-
     normalized = model_name.strip()
     return normalized if any(token in normalized.lower() for token in AI_GENERATOR_TOKENS) else None
 

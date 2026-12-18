@@ -967,6 +967,24 @@ class TestExifGenerator:
     def test_clean_image_is_none(self, tmp_clean_png: Path):
         assert exif_generator(tmp_clean_png) is None
 
+    @pytest.mark.parametrize(
+        ("software", "expected"),
+        [
+            ('{"Generator":"Midjourney"}', "Midjourney"),
+            ('ASCII{"Camera":"' + "x" * 240 + '","Generator":"Midjourney"}', "Midjourney"),
+            ('ASCII{"Comment":"Midjourney"}', None),
+            ('ASCII{"Generator":"not Midjourney"}', None),
+            ('ASCII{"Generator":{"name":"Midjourney"}}', None),
+        ],
+    )
+    def test_json_generator_declaration(self, tmp_path: Path, software: str, expected: str | None):
+        info = PngInfo()
+        info.add_text("Software", software)
+        source = tmp_path / "camera.png"
+        Image.new("RGB", (16, 16)).save(source, pnginfo=info)
+
+        assert exif_generator(source) == expected
+
     def test_nested_generation_model_in_webp_user_comment(self, tmp_path: Path):
         import json
 

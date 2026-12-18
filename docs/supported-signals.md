@@ -118,7 +118,8 @@ The inspection and stripping code handles signals in these groups:
 
 - C2PA Content Credentials and supported cloud manifest references;
 - EXIF and XMP generator fields, including structured
-  `generationParams.modelName` values from supported generators;
+  `generationParams.modelName` values and top-level JSON `Generator` fields
+  that match a supported name, including in ASCII-prefixed PNG text;
 - exact app-export provenance and AIGC disclosures from supported
   ByteDance-family products, with product-only provenance excluded from the
   generated-image verdict;

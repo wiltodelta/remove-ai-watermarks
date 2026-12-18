@@ -1392,7 +1392,10 @@ Key contracts:
   before structured JSON parsing and tag matching, and structured
   `generationParams.modelName` or `mflux_version`/`model` JSON is reduced to
   its recognized generator/model name before attribution so local paths,
-  prompts, and surrounding JSON never become a platform label.
+  prompts, and surrounding JSON never become a platform label. A top-level
+  JSON `Generator` string must match a known generator name exactly after
+  trimming whitespace and ignoring case. This also covers `ASCII{` records
+  without the usual NUL padding.
 - Native audio creation comments use `_internal/audio_creation.py`: exact
   `made with suno[ studio]; created=<ISO timestamp>[; id=<UUID>]` declarations
   become the unsigned `audio_generator` field. Non-Studio declarations require
