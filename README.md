@@ -601,7 +601,7 @@ stripping, and diffusion usage.
 Coding agents can install the published skill and drive this CLI:
 
 ```bash
-npx skills add wiltodelta/remove-ai-watermarks
+npx skills add wiltodelta/remove-ai-watermarks --skill remove-ai-watermarks
 ```
 
 Claude Code can add this repository as a plugin marketplace:

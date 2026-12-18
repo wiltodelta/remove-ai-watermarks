@@ -45,11 +45,15 @@ def test_skill_frontmatter_matches_agent_skills_spec() -> None:
     frontmatter = _frontmatter(text)
     name = _scalar(frontmatter, "name")
     description = _scalar(frontmatter, "description")
+    license_name = _scalar(frontmatter, "license")
+    compatibility = _scalar(frontmatter, "compatibility")
 
     assert name == SKILL.parent.name
     assert _NAME_RE.fullmatch(name)
     assert 1 <= len(name) <= 64
     assert 1 <= len(description) <= 1024
+    assert license_name == "Apache-2.0"
+    assert 1 <= len(compatibility) <= 500
     raw_description = re.search(r"(?m)^description:\s*(.*)$", frontmatter)
     assert raw_description is not None
     raw_value = raw_description.group(1)

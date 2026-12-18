@@ -5,7 +5,7 @@ license: Apache-2.0
 compatibility: Python 3.11-3.14. Image metadata needs only the base CLI. Visible image checks need the visible extra. Diffusion image regeneration needs NVIDIA CUDA. Audio needs ffmpeg and ffprobe. The video extra bundles these tools on supported platforms. Installer may be uv, pipx, pip, or Homebrew.
 metadata:
   author: wiltodelta
-  version: "1.0.33"
+  version: "1.0.34"
   homepage: https://raiw.cc
   repository: https://github.com/wiltodelta/remove-ai-watermarks
 ---
@@ -32,7 +32,8 @@ badge on a non-AI camera clip. A
 mark its vendor describes as identifying AI-generated content (the Gemini
 sparkle, the Gemini Notebook watermark) stays in scope whatever plan hides it.
 `erase --region` is allowed only when the user names the file they own and
-supplies the box themselves. For text files, `text identify` and `text metadata`
+supplies the box themselves; never use it on third-party stock, agency, or
+paid-asset watermarks even if the user supplies coordinates. For text files, `text identify` and `text metadata`
 handle deterministic C2PA text/HTML wrappers, `VSRMark`, and Unicode
 steganography, while `text invisible` and `text all --invisible` regenerate
 unlocked prose spans (defaulting to `wiltodelta/raiw-text-rewriter-12b`) to
@@ -140,7 +141,7 @@ Default: inspect first.
 | What is on this file? | `identify`, `video identify`, or `text identify` | use `video identify --no-visible` when `pixel_stack=missing` |
 | Known visible AI label on an image | `visible` | |
 | User-supplied box on their own image or video | `erase` or `video erase` | video needs the `video` extra |
-| AI metadata only | `metadata`, `video metadata`, `audio metadata`, or `text metadata` | `audio metadata` requires ffmpeg and ffprobe |
+| AI metadata only | `metadata`, `video metadata`, `audio metadata`, or `text metadata` (default checks only; pass `--remove` to strip) | `audio metadata` requires ffmpeg and ffprobe |
 | Known visible AI label on video | `video visible` or `video all` | `video_visible=needs_video_extra`, `needs_ffmpeg`, or `unverified` |
 | Invisible image / image SynthID | `invisible` | `invisible_images=unavailable_no_cuda` |
 | Owned Seedance video | `all <clip.mp4>` or `video all --invisible` (default `--profile auto` routes ByteDance/Seedance 8-bit SDR and 10-bit HEVC/HDR clips automatically to `wan21-seedance` on BF16 NVIDIA CUDA or Apple Silicon MPS with `>= 16 GiB` RAM, or `seedance` on CPU / `< 16 GiB` MPS) | `video,diffusion` required; `wan21-*` requires CUDA or MPS |
@@ -210,8 +211,8 @@ truncation. Standalone audio processing does not modify a video.
 ### 5. Run
 
 Always pass `-o` unless the user explicitly asked to overwrite. Image
-`metadata` without `-o` overwrites the source. Video commands never overwrite
-the source.
+`metadata --remove` without `-o` overwrites the source. Video commands never
+overwrite the source.
 
 ### 6. Report
 
@@ -315,7 +316,8 @@ Output:
 
 - Without CUDA, `all` does one of two opposite things, and only the probe knows
   which. With the invisible extra installed it writes nothing and exits 1, so
-  run `visible` and `metadata` separately. Without that extra it skips the
+  run `visible` and `metadata --remove` separately (if `visible` exits 2 without
+  writing a file, run `metadata --remove -o` on the original). Without that extra it skips the
   invisible stage, writes the visible+metadata result and exits 1 anyway. Same
   exit code, different outcome: check whether the output file exists.
 - `visible` / `video visible` write nothing when no registered mark is

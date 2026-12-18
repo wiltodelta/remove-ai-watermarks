@@ -67,7 +67,7 @@ widen the scope.
 
 Do these in order after the skill is on the default branch.
 
-1. **GitHub default branch.** Unlocks `npx skills add wiltodelta/remove-ai-watermarks`.
+1. **GitHub default branch.** Unlocks `npx skills add wiltodelta/remove-ai-watermarks --skill remove-ai-watermarks`.
    Cursor, OpenCode, Pi, Codex, and Copilot have no separate skill store; they
    consume this repo or a copied `SKILL.md`.
 2. **SkillsMP.** Aggregates public GitHub `SKILL.md` files. No submit form. A
@@ -290,6 +290,11 @@ compared against the real CLI where the state is reproducible locally, the grade
 driven over hand-built traces, and every case is checked for internal consistency. A
 scenario where `identify` names a visible mark that `visible` then cannot find sends
 any agent into a retry loop and measures the case, not the skill.
+
+Lightweight zero-media synthetic rubrics for cross-model smoke checks live in
+[`evals/scenarios.json`](../evals/scenarios.json) (see
+[`evals/README.md`](../evals/README.md)) and are validated structurally by
+`tests/test_behavioral_evals.py`.
 
 ## Validate
 
