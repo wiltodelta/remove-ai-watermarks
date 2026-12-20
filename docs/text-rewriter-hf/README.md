@@ -79,6 +79,13 @@ strict `Human + NLI>=0.80 + num_exact` passes on live GPTZero 5.0b).
 
 [![Hugging Face Weights](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-wiltodelta%2Fraiw--text--rewriter--12b-yellow)](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b)
 
+With Ollama installed, run the 12B model or the smaller 4B model.
+
+```bash
+ollama run wiltodelta/ai-text-humanizer
+ollama run wiltodelta/ai-text-humanizer:4b
+```
+
 ```bash
 pip install "remove-ai-watermarks[text]"
 # Apple Silicon 4-bit MLX:
@@ -92,13 +99,11 @@ result = raiw.remove_text_invisible("draft.md", "clean.md")
 print(result.rewritten_spans, result.model_id)
 ```
 
-Command line (installed CLI, Ollama GGUF, or zero-setup `uv run` with `infer.py`):
+Command line (installed CLI or zero-setup `uv run` with `infer.py`):
 
 ```bash
 remove-ai-watermarks text invisible draft.md -o clean.md
 remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-backend mlx
-ollama run wiltodelta/ai-text-humanizer
-ollama run wiltodelta/ai-text-humanizer:4b
 uv run https://huggingface.co/wiltodelta/raiw-text-rewriter-12b/resolve/main/infer.py draft.md
 ```
 
