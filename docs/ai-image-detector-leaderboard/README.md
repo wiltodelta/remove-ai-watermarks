@@ -7,7 +7,15 @@ sdk: static
 app_file: index.html
 pinned: true
 license: apache-2.0
-short_description: "20 open AI detectors on FPR traps, recall, and attribution"
+short_description: "Compare AI image detectors by false alarms and recall"
+tags:
+  - leaderboard
+  - benchmark
+  - image-classification
+  - ai-image-detection
+  - attribution
+datasets:
+  - wiltodelta/ai-image-detector-false-positives-bench
 models:
   - wiltodelta/raiw-source-classify
   - wiltodelta/ai-image-detector
@@ -34,6 +42,8 @@ models:
 # Open AI image detector and attribution leaderboard
 
 Reproducible open-weights evaluation across 578 SHA-deduplicated third-party images streamed at immutable Hugging Face commit SHAs, built by [Victor Kuznetsov](https://wiltodelta.com/).
+
+[Try the CPU demo](https://huggingface.co/spaces/wiltodelta/ai-image-detector) or inspect the [image manifest](https://huggingface.co/datasets/wiltodelta/ai-image-detector-false-positives-bench). Victor also develops the RAIW models in this comparison.
 
 Run the entire benchmark locally with one `uv` command:
 

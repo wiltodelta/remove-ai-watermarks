@@ -54,23 +54,32 @@ model-index:
             value: 50.0
 ---
 
-# RAIW Factual AI Text Humanizer 12B - GGUF (`gemma4-12b-v11-2-dpo`)
+# AI Text Humanizer 12B GGUF
 
-Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`google/gemma-4-12B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio**.
+| Draft | Hand-edited example |
+| --- | --- |
+| On May 6, 2025, Mina Park conducted a review of 40 applications. Of those, 25% required a second review. | On May 6, 2025, Mina Park reviewed 40 applications. Of those, 25% needed a second look. |
 
-Rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT, ZH, JA, KO`) into natural human cadence in **1 shot** while preserving concrete facts, numbers, dates, and Markdown structure (`0.991` Non-EN bidirectional NLI, `18/18` exact numbers and lists in fact-masked API mode, `6/12` Human on live GPTZero 5.0b with `3/12` strict `Human + NLI>=0.80 + num_exact`).
+Both versions say **Mina Park** reviewed **40** applications on **May 6, 2025**.
+The **25%** refers to applications that needed another review. Check that the
+rewrite keeps that distinction. Saying the second review already happened
+would change the meaning even if every number matched. Either model can make mistakes.
 
-![RAIW Text Rewriter 12B AI text humanizer benchmark card](humanizer-card.png)
+Budget about 10 GB for 12B at 4 bits. On an 8 GB machine, try [4B](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b) with a short draft.
 
-## Quickstart (Ollama, 1 command)
+Use the older [Qwen3.5-9B](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) to reproduce a previous evaluation or run a workflow pinned to that checkpoint.
+
+Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`google/gemma-4-12B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio**. Start with Q4_K_M for the smaller download.
+
+The bundled [Modelfile](Modelfile) uses Q4_K_M.
+
+## Run with Ollama
 
 ```bash
-ollama run wiltodelta/ai-text-humanizer
-# Compact 4B for 8 GB machines:
-ollama run wiltodelta/ai-text-humanizer:4b
+ollama run wiltodelta/ai-text-humanizer "On May 6, 2025, Mina Park conducted a review of 40 applications. Of those, 25% required a second review."
 ```
 
-Or pull directly from Hugging Face (`ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M`) or build from the bundled [`Modelfile`](Modelfile).
+For the smaller model, run `ollama run wiltodelta/ai-text-humanizer:4b`. To pull 12B from Hugging Face, run `ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M`.
 
 ## Available files
 
@@ -78,6 +87,8 @@ Or pull directly from Hugging Face (`ollama run hf.co/wiltodelta/ai-text-humaniz
 | --- | --- | ---: | ---: |
 | `raiw-text-rewriter-12b-v11-Q4_K_M.gguf` | `Q4_K_M` (4-bit) | 6.9 GiB | 10 GB+ |
 | `raiw-text-rewriter-12b-v11-Q8_0.gguf` | `Q8_0` (8-bit) | 11.8 GiB | 16 GB+ |
+
+![RAIW Text Rewriter 12B AI text humanizer benchmark card](humanizer-card.png)
 
 ## Links
 
@@ -87,3 +98,5 @@ Or pull directly from Hugging Face (`ollama run hf.co/wiltodelta/ai-text-humaniz
 - **Interactive benchmark & dataset:** [`wiltodelta/ai-text-humanizer-leaderboard`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) · [`wiltodelta/ai-text-humanizer-bench`](https://huggingface.co/datasets/wiltodelta/ai-text-humanizer-bench)
 - **Legacy Qwen3.5-9B / Compact 4B:** [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) / [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b)
 - **GitHub (CLI & library):** [`wiltodelta/remove-ai-watermarks`](https://github.com/wiltodelta/remove-ai-watermarks)
+
+Checkpoint `gemma4-12b-v11-2-dpo` (Apache-2.0).

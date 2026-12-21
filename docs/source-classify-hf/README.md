@@ -70,11 +70,39 @@ model-index:
             value: 97.16
 ---
 
-# RAIW multi-provider source-pipeline classifier (`multi-provider-source-v12`)
+# RAIW multi-provider source-pipeline classifier
+
+Run this AI image detector on your CPU to check a single image or scan a folder. The classifier reports a synthetic score and, when the pixel evidence is strong enough, a likely provider and sometimes a model version. A resized image can still look synthetic even when the provider is `unknown`.
+
+The estimate comes from pixels. It cannot authenticate metadata or prove who created the image. If you need to confirm a signed origin claim, verify the content credentials separately.
 
 By [Victor Kuznetsov](https://wiltodelta.com/) · [project page](https://wiltodelta.com/projects/raiw-source-classify/) · part of [remove-ai-watermarks](https://github.com/wiltodelta/remove-ai-watermarks) and [raiw.cc](https://raiw.cc).
 
-This repository contains the unified (`61.34 MB`), CPU-only, Apache-2.0, pickle-free (`allow_pickle=False`) **AI image detector** and open-set **10-provider source-pipeline classifier** (`openai`, `google`, `bytedance`, `flux`, `stable_diffusion`, `meta`, `midjourney`, `ideogram`, `firefly`, `xai` plus `unknown`, also mirrored at [`wiltodelta/ai-image-detector`](https://huggingface.co/wiltodelta/ai-image-detector)). It combines a `512-d` unresampled pixel-forensics branch with a dual-branch ONNX `ViT-S/16@384` for Stage-2 model/export version attribution (`version_subfamily`) and calibrated binary synthetic detection (`synthetic_detected`, `synthetic_probability`) under foreign resize, social recompression, localized inpainting, and container transcoding.
+## Check one image
+
+```bash
+pip install raiw-source-classify
+raiw-source-classify image.jpg --json
+```
+
+For example, these fields can appear together in the JSON output:
+
+```json
+{
+  "synthetic_detected": true,
+  "label": "unknown",
+  "version_subfamily": null,
+  "reason": "abstained"
+}
+```
+
+Here the image crossed the AI detection threshold, but the classifier could not name a provider or version. A negative result can miss AI images. If `reason` is `feature_unavailable`, the classifier could not evaluate the image.
+
+**Which files do I need?**
+
+- **Python or CLI:** The package downloads the weights on first use. Inference uses NumPy and ONNX Runtime on CPU.
+- **Offline CPU:** Install the package and its dependencies in advance. Copy `multi-provider-source-v12.npz` from [Hugging Face](https://huggingface.co/wiltodelta/raiw-source-classify/tree/main) or [GitHub Releases](https://github.com/wiltodelta/raiw-source-classify/releases) and set `RAIW_SOURCE_CLASSIFY_WEIGHTS` to its path. The bundle includes the ONNX model.
+- **Transformers:** Use the model ID in the pipeline example below so Transformers can load the configuration and custom Python modules. The weights file alone does not include those files.
 
 ![20-detector AI image detector benchmark card](benchmark-card.png)
 
@@ -103,10 +131,6 @@ Evaluated on the reproducible 578-image open benchmark (`200` non-AI false-posit
 
 ### 1. Standalone Python package (no `remove-ai-watermarks` required)
 
-```bash
-pip install raiw-source-classify
-```
-
 ```python
 from raiw_source_classify import SourceClassifier
 
@@ -118,10 +142,9 @@ print(res.label, res.version_subfamily, res.synthetic_detected, round(res.synthe
 # e.g. 'unknown' None False 0.0084                 (camera photo, UI screenshot, diagram, or scanned document)
 ```
 
-Or via the standalone CLI (single file, recursive dataset scan, or spatial `24x24` heatmap):
+Add a spatial `24x24` heatmap or scan a directory:
 
 ```bash
-raiw-source-classify image.jpg --json
 raiw-source-classify image.jpg --json --heatmap
 raiw-source-classify scan ./dataset --recursive --workers 4 --out report.jsonl
 ```
@@ -193,9 +216,19 @@ Install as a [Voxel51 FiftyOne](https://github.com/voxel51/fiftyone-plugins) dat
 fiftyone plugins download https://github.com/wiltodelta/raiw-source-classify
 ```
 
+Run **RAIW: Classify AI image source (CPU)** with the default field prefix. In a Python session with the same FiftyOne `dataset`, select flagged images whose provider needs review:
+
+```python
+from fiftyone import ViewField as F
+
+review = dataset.match((F("raiw_synthetic") == True) & (F("raiw_provider") == "unknown"))
+```
+
 The verified `multi-provider-source-v12.npz` bundle is published identically on [Hugging Face](https://huggingface.co/wiltodelta/raiw-source-classify) and [GitHub Releases](https://github.com/wiltodelta/raiw-source-classify/releases) (automatic SHA-256-verified fallback when Hugging Face is unreachable). Try it in your browser on the [Remove AI Watermarks Hugging Face Space](https://huggingface.co/spaces/wiltodelta/remove-ai-watermarks) or at [raiw.cc](https://raiw.cc). Set `RAIW_SOURCE_CLASSIFY_WEIGHTS` to `multi-provider-source-v12.npz` or its parent directory for air-gapped deployments.
 
 ## Model architecture
+
+The Apache-2.0 bundle loads with `allow_pickle=False`. Its provider labels are `openai`, `google`, `bytedance`, `flux`, `stable_diffusion`, `meta`, `midjourney`, `ideogram`, `firefly`, `xai` and `unknown`. The same model is available at [wiltodelta/ai-image-detector](https://huggingface.co/wiltodelta/ai-image-detector).
 
 - **Physics, sublattice, sensor, and codec branch (`512-d`, `extract_512d_v4_features`):**
   - `112-d` adaptive overlapping native-tile truncated SRM micro-residuals across flat and textured regions.

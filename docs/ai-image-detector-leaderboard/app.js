@@ -28,8 +28,8 @@
     filterPermissive: false,
     filterZeroFpr: false,
     filterAttribution: false,
-    sortBy: "default",
-    sortAsc: false,
+    sortBy: "fpr",
+    sortAsc: true,
     expandedIds: new Set(["wiltodelta/raiw-source-classify"]),
   };
 
@@ -64,6 +64,7 @@
 
   const SORT_VALUE = {
     fpr: (r) => r.non_ai_fpr_pct,
+    recall: (r) => r.ai_recall_pct,
     native_recall: (r) => r.native_ai.recall_pct,
     native_attr: (r) => r.native_ai.provider_attribution_pct,
     arena_recall: (r) => r.arena_ai.recall_pct,
@@ -82,6 +83,7 @@
     return rows.slice().sort((a, b) => {
       const va = getter(a);
       const vb = getter(b);
+      if (va === vb && state.sortBy === "fpr") return b.ai_recall_pct - a.ai_recall_pct;
       if (va === vb) return a.non_ai_fpr_pct - b.non_ai_fpr_pct;
       return (va - vb) * dir;
     });
@@ -157,7 +159,7 @@
     }).join("");
 
     return (
-      '<tr class="drawer-row"><td colspan="11"><div class="drawer-inner">' +
+      '<tr class="drawer-row"><td colspan="12"><div class="drawer-inner">' +
       '<div class="drawer-panel">' +
       "<h3>False-positive breakdown on 200 real non-AI traps</h3>" +
       '<div class="bar-list">' +
@@ -223,7 +225,7 @@
 
     if (filtered.length === 0) {
       tbody.innerHTML =
-        '<tr><td colspan="11" class="empty-state">No evaluated detectors match all active filters. Clear one of the filter buttons above to compare the full table.</td></tr>';
+        '<tr><td colspan="12" class="empty-state">No evaluated detectors match all active filters. Clear one of the filter buttons above to compare the full table.</td></tr>';
       return;
     }
 
@@ -256,6 +258,16 @@
           escapeHtml(r.model_id) +
           "</span>" +
           "</div></td>" +
+          '<td><span class="metric-chip ' +
+          fprClass(r.non_ai_fpr_pct) +
+          '">' +
+          r.non_ai_fpr_pct.toFixed(1) +
+          "% (" +
+          r.non_ai_fp +
+          "/" +
+          r.non_ai_total +
+          ")</span></td>" +
+          `<td>${r.ai_recall_pct.toFixed(1)}% (${r.ai_tp}/${r.ai_total})</td>` +
           '<td class="col-left"><span class="license-pill ' +
           licCls +
           '">' +
@@ -270,15 +282,6 @@
           "<td>" +
           Math.round(r.median_cpu_ms) +
           " ms</td>" +
-          '<td><span class="metric-chip ' +
-          fprClass(r.non_ai_fpr_pct) +
-          '">' +
-          r.non_ai_fpr_pct.toFixed(1) +
-          "% (" +
-          r.non_ai_fp +
-          "/" +
-          r.non_ai_total +
-          ")</span></td>" +
           '<td class="slice-quad">' +
           quad +
           "</td>" +
@@ -386,6 +389,15 @@
           state.sortBy = col;
           state.sortAsc = defaultAsc;
         }
+        const value = col + (state.sortAsc ? ":asc" : ":desc");
+        const custom = sortSelect.querySelector("[data-custom]");
+        if (custom) custom.remove();
+        if (![...sortSelect.options].some((option) => option.value === value)) {
+          const option = new Option(btn.textContent + (state.sortAsc ? " ↑" : " ↓"), value);
+          option.dataset.custom = "";
+          sortSelect.add(option);
+        }
+        sortSelect.value = value;
         renderTable();
       });
     });

@@ -31,13 +31,20 @@ tags:
   - remove-ai-watermarks
 ---
 
-# RAIW Factual AI Text Humanizer E4B (`gemma4-e4b-v11-2-dpo`)
+# AI Text Humanizer 4B
 
-Compact open-weight (`bf16`, Apache-2.0) **Google Gemma-4-E4B** factual prose
-rewriter trained with the exact same completion-only 9-language SFT + fact- and
-Markdown-filtered structural DPO pipeline as
-[`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b).
-Designed for **8-16 GB Apple Silicon Macs**, fast local inference, and low-cost serving.
+| Draft | Hand-edited example |
+| --- | --- |
+| On May 6, 2025, Mina Park conducted a review of 40 applications. Of those, 25% required a second review. | On May 6, 2025, Mina Park reviewed 40 applications. Of those, 25% needed a second look. |
+
+Both versions say **Mina Park** reviewed **40** applications on **May 6, 2025**.
+The **25%** refers to applications that needed another review. Check that the
+rewrite keeps that distinction. Saying the second review already happened
+would change the meaning even if every number matched. Either model can make mistakes.
+
+Choose 4B when memory is tight. On an 8 GB Mac, start with [4-bit MLX](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit) and a short draft.
+
+Use these original bf16 weights with Transformers. For the CLI, install Python 3.11-3.14 and save your text as `draft.md`. Choose one setup below.
 
 **Quantized builds:**
 - **Apple Silicon MLX (`4-bit`, 3.94 GiB):** [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)
@@ -48,7 +55,7 @@ Designed for **8-16 GB Apple Silicon Macs**, fast local inference, and low-cost 
 ## Quickstart
 
 ```bash
-# Apple Silicon 4-bit MLX (3.94 GiB, runs on 8 GB+ Macs):
+# Apple Silicon 4-bit MLX (3.94 GiB, allow extra memory for context):
 pip install "remove-ai-watermarks[text-mlx]"
 remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-backend mlx --rewriter-model wiltodelta/raiw-text-rewriter-4b-mlx-4bit
 
@@ -64,3 +71,5 @@ ollama run wiltodelta/ai-text-humanizer:4b
 
 - **28-text multilingual H2H (native):** **`0.910`** ALL bidirectional NLI (`mDeBERTa-v3`), **`0.998`** Non-EN NLI, **`9/12` (75%)** exact numbers on long real-world EN posts/blogs, and **`0.077`** mean Desklib AI probability.
 - **18-document fact-masked API mode (`0.7 / 0.9`, RAIW guards):** **`18/18` (100%)** `doc_fact_ok`, **`18/18` (100%)** `num_exact`, **`18/18` (100%)** `list_preserved`, **`0`** full rejects, **`7`** candidate fact failures (3x fewer than `v7` at `21`), **`25.0%`** unrewritten spans, **`0.969`** NLI.
+
+Checkpoint `gemma4-e4b-v11-2-dpo` (Apache-2.0).

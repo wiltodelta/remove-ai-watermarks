@@ -30,42 +30,16 @@ async function init() {
   const data = await resp.json();
   const rows = data.results || [];
   let activeFilter = "all";
-  let activeSort = "strict";
   let currentRows = [];
 
-  const flagship = rows.find((r) => r.checkpoint_tag === data.flagship_checkpoint) || rows[0];
-  const compact = rows.find((r) => r.is_compact);
-  const compactPct = compact ? Math.round((100 * compact.en12_num_exact) / compact.en12_total) : 0;
-  document.getElementById("kpi-grid").innerHTML = `
-    <div class="kpi">
-      <div class="kpi-label">FLAGSHIP NON-EN NLI</div>
-      <div class="kpi-val good">${fmtNum(flagship.non_en_nli_min, 3)}</div>
-      <div class="kpi-sub">mDeBERTa-v3 across 8 non-EN languages (${data.languages.join(" · ")})</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">API-MODE FACT FIDELITY</div>
-      <div class="kpi-val">${flagship.api_num_exact_docs}/${flagship.api_total_docs} (100%)</div>
-      <div class="kpi-sub">Exact numbers &amp; lists · 0 full rejects · ${flagship.api_fact_fail} candidate fact fails</div>
-    </div>
-    <div class="kpi">
-      <div class="kpi-label">STRICT 1-SHOT PASS</div>
-      <div class="kpi-val">${flagship.strict_pass_count}/${flagship.gptzero_total}</div>
-      <div class="kpi-sub">Live GPTZero 5.0b Human + NLI &ge; 0.80 + exact numbers (3x #1 HF)</div>
-    </div>
-    ${
-      compact
-        ? `<div class="kpi">
-      <div class="kpi-label">COMPACT 4B FACT SCORE</div>
-      <div class="kpi-val">${compact.en12_num_exact}/${compact.en12_total} (${compactPct}%)</div>
-      <div class="kpi-sub">${esc(compact.base_family)} · ${fmtNum(compact.non_en_nli_min, 3)} Non-EN NLI · ${esc(compact.local_footprint)}</div>
-    </div>`
-        : ""
-    }
-  `;
+  const language = document.getElementById("language");
+  const sort = document.getElementById("sort-select");
+  const names = new Intl.DisplayNames(["en"], { type: "language" });
+  for (const code of data.languages) language.add(new Option(names.of(code), code));
 
   document.getElementById("footnote").textContent =
     `Live GPTZero ${data.gptzero_version} evaluated 1-shot (no Best-of-K) on 12 real long posts/blogs; ` +
-    `28-text multilingual H2H covers ${data.languages.join(", ")}.`;
+    `The 28 texts cover ${data.languages.join(", ")}. A dash means unmeasured. Prior RAIW rows are earlier checkpoints.`;
 
   const apiRows = rows.filter((r) => r.api_num_exact_docs !== null);
   document.getElementById("api-grid").innerHTML = apiRows
@@ -83,6 +57,7 @@ async function init() {
     .join("");
 
   function render() {
+    const activeSort = sort.value;
     const filtered = rows.filter((r) => {
       if (activeFilter === "apache") return r.license.toLowerCase() === "apache-2.0";
       if (activeFilter === "gemma4") return r.base_family.startsWith("Gemma-4");
@@ -92,6 +67,7 @@ async function init() {
 
     const val = (v, fallback) => (v === null || v === undefined ? fallback : v);
     filtered.sort((a, b) => {
+      if (activeSort === "all_nli") return b.all_nli_min - a.all_nli_min;
       if (activeSort === "non_en_nli") return val(b.non_en_nli_min, -1) - val(a.non_en_nli_min, -1);
       if (activeSort === "num_exact") return val(b.en12_num_exact, -1) - val(a.en12_num_exact, -1);
       if (activeSort === "gptzero") return val(b.gptzero_human_count, -1) - val(a.gptzero_human_count, -1);
@@ -104,6 +80,28 @@ async function init() {
     });
 
     currentRows = filtered;
+    const first = filtered[0];
+    const pooled = language.value !== "EN" && language.value !== "all";
+    const scope = pooled
+      ? `${names.of(language.value)} has no separate score. NLI is pooled across ${data.languages.filter((code) => code !== "EN").join(", ")}.`
+      : "Exact numbers and strict passes use the English posts.";
+    const strictPasses = first.strict_pass_count === null ? "unmeasured" : `${first.strict_pass_count}/${first.gptzero_total}`;
+    const numbers = `${first.en12_num_exact}/${first.en12_total} exact numbers`;
+    const meaning = `${fmtNum(first.non_en_nli_min)} non-English NLI`;
+    const headline = {
+      strict: `English strict passes ${strictPasses}`,
+      num_exact: `English · ${numbers}`,
+      non_en_nli: meaning,
+      all_nli: `${fmtNum(first.all_nli_min)} all-language NLI`,
+      gptzero: first.gptzero_human_count === null ? "GPTZero unmeasured" : `${first.gptzero_human_count}/${first.gptzero_total} GPTZero Human`,
+      desklib: `${fmtNum(first.en12_desklib_ai)} Desklib AI`,
+    };
+    const details = ["num_exact", "non_en_nli", "strict"].filter((key) => key !== activeSort);
+    document.getElementById("summary").innerHTML = `
+      <div class="kpi-label">FIRST ROW · ${esc(first.display_name)}</div>
+      <div class="kpi-val">${headline[activeSort]}</div>
+      <div>${details.map((key) => headline[key]).join(" · ")}</div>
+      <div class="kpi-sub">${esc(scope)}</div>`;
     const tbody = document.getElementById("board-body");
     tbody.innerHTML = filtered
       .map((r, idx) => {
@@ -158,16 +156,25 @@ async function init() {
 
   const pills = Array.from(document.querySelectorAll(".pill"));
   pills.forEach((pill) => {
+    pill.setAttribute("aria-pressed", pill.classList.contains("active"));
     pill.addEventListener("click", () => {
-      pills.forEach((p) => p.classList.remove("active"));
+      pills.forEach((p) => {
+        p.setAttribute("aria-pressed", p === pill);
+        p.classList.remove("active");
+      });
       pill.classList.add("active");
       activeFilter = pill.dataset.filter;
       render();
     });
   });
 
-  document.getElementById("sort-select").addEventListener("change", (ev) => {
-    activeSort = ev.target.value;
+  language.addEventListener("change", () => {
+    sort.value = language.value === "all" ? "all_nli" : language.value === "EN" ? "num_exact" : "non_en_nli";
+    render();
+  });
+
+  sort.addEventListener("change", () => {
+    language.value = "all";
     render();
   });
 

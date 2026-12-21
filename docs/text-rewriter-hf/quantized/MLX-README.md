@@ -52,22 +52,35 @@ model-index:
             value: 50.0
 ---
 
-# RAIW Factual AI Text Humanizer 12B - MLX 4-bit (`gemma4-12b-v11-2-dpo`)
+# AI Text Humanizer 12B MLX 4-bit
 
-Apple Silicon 4-bit (`q_bits=4, q_group_size=64`, `4.501 bpw`, **6.27 GiB**) MLX quantization of [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`google/gemma-4-12B-it`, Apache-2.0) built with `mlx-lm`. Automatically selected by `remove-ai-watermarks text invisible --rewriter-backend mlx`.
+| Draft | Hand-edited example |
+| --- | --- |
+| On May 6, 2025, Mina Park conducted a review of 40 applications. Of those, 25% required a second review. | On May 6, 2025, Mina Park reviewed 40 applications. Of those, 25% needed a second look. |
 
-Rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT, ZH, JA, KO`) into natural human cadence in **1 shot** while preserving concrete facts, numbers, dates, and Markdown structure (`0.991` Non-EN bidirectional NLI, `18/18` exact numbers and lists in API mode).
+Both versions say **Mina Park** reviewed **40** applications on **May 6, 2025**.
+The **25%** refers to applications that needed another review. Check that the
+rewrite keeps that distinction. Saying the second review already happened
+would change the meaning even if every number matched. Either model can make mistakes.
 
-![RAIW Text Rewriter 12B AI text humanizer benchmark card](humanizer-card.png)
+Budget about 10 GB for 12B at 4 bits. On an 8 GB machine, try [4B](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b) with a short draft.
 
-## Quickstart (Apple Silicon)
+Use the older [Qwen3.5-9B](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) to reproduce a previous evaluation or run a workflow pinned to that checkpoint.
+
+Apple Silicon 4-bit (`q_bits=4, q_group_size=64`, `4.501 bpw`, **6.27 GiB**) MLX quantization of [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`google/gemma-4-12B-it`, Apache-2.0) built with `mlx-lm`.
+
+Use macOS on Apple silicon with Python 3.11-3.14. Save the draft as `draft.md`.
 
 ```bash
 pip install "remove-ai-watermarks[text-mlx]"
 remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-backend mlx
 ```
 
+![RAIW Text Rewriter 12B AI text humanizer benchmark card](humanizer-card.png)
+
 - **GGUF for Ollama / `llama.cpp`:** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer)
 - **Full `bf16` weights & benchmarks:** [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b)
 - **Legacy Qwen3.5-9B / Compact 4B MLX:** [`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit) / [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)
 - **GitHub (CLI & library):** [`wiltodelta/remove-ai-watermarks`](https://github.com/wiltodelta/remove-ai-watermarks)
+
+Checkpoint `gemma4-12b-v11-2-dpo` (Apache-2.0).

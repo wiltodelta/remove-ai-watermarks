@@ -2,21 +2,44 @@
 
 By [Victor Kuznetsov](https://wiltodelta.com/) · [project page](https://wiltodelta.com/projects/remove-ai-watermarks/) · hosted at [raiw.cc](https://raiw.cc).
 
-Remove AI provenance marks from images, video, and audio you generated yourself:
+Check provenance and remove AI watermarks from images, video, audio, and text you generated or edited.
 
-- known visible labels such as the Google Gemini sparkle watermark and vendor text marks;
-- invisible pixel watermarks through direct local-format disruption or diffusion regeneration;
-- compatible public audio watermarks, with source and saved-output decoder checks;
-- C2PA, EXIF, XMP, IPTC, and related AI metadata.
+- [Check where an image came from](https://github.com/wiltodelta/remove-ai-watermarks/blob/main/docs/cli.md#inspect-an-image) with `identify`. It reads the file without changing it.
+- [Inspect or strip AI metadata](https://github.com/wiltodelta/remove-ai-watermarks/blob/main/docs/cli.md#strip-ai-metadata) with `metadata --check` or `metadata --remove -o copy.png`. Always specify an output path to keep the original.
+- [Remove a visible AI label](https://github.com/wiltodelta/remove-ai-watermarks/blob/main/docs/cli.md#remove-known-visible-marks) such as the Gemini sparkle, or [choose a command for your file](https://github.com/wiltodelta/remove-ai-watermarks#choose-what-you-want-to-do).
+
+## Try a read-only check
+
+Use Python 3.11 through 3.14 in a fresh virtual environment and an empty directory.
+The base package includes Pillow. This example creates a blank PNG with a sample
+generation tag, then reads it back.
+
+```bash
+python -m pip install remove-ai-watermarks
+python -c "from PIL import Image, PngImagePlugin
+info = PngImagePlugin.PngInfo()
+info.add_text('parameters', 'Steps: 20, Sampler: Euler')
+Image.new('RGB', (64, 64)).save('sample.png', pnginfo=info)"
+remove-ai-watermarks identify sample.png
+```
+
+Look for `Embedded generation parameters`. The verdict comes from the tag we
+added. Run `remove-ai-watermarks identify image.png` on your own file next.
+An unknown origin means the installed checks found no conclusive signal.
+
+| Task | Package | Hardware or tools |
+| --- | --- | --- |
+| Read or strip image metadata | `remove-ai-watermarks` | CPU |
+| Detect or remove visible image labels | `remove-ai-watermarks[visible]` | CPU |
+| Process visible video labels | `remove-ai-watermarks[video]` | CPU, bundled FFmpeg on supported platforms |
+| Check compatible AudioSeal marks | `remove-ai-watermarks[audio-detect]` | ffmpeg and ffprobe |
+| Regenerate images to remove invisible marks | `remove-ai-watermarks[qwen-zimage]` | NVIDIA GPU with CUDA |
+
+See [installation modes](https://github.com/wiltodelta/remove-ai-watermarks#installation-modes) for other detectors and model requirements, or [install the agent skill](https://github.com/wiltodelta/remove-ai-watermarks/blob/main/docs/agent-skill.md#install).
 
 | Before | After |
 | --- | --- |
 | ![Image with a visible Gemini watermark](https://raw.githubusercontent.com/wiltodelta/remove-ai-watermarks/main/demo_banana_before.png) | ![Image after visible watermark removal](https://raw.githubusercontent.com/wiltodelta/remove-ai-watermarks/main/demo_banana_after.png) |
-
-```bash
-uv tool install "remove-ai-watermarks[visible]"   # CLI for visible marks and metadata
-npx skills add wiltodelta/remove-ai-watermarks    # agent skill for Claude Code, Codex, Cursor, and other agents
-```
 
 Video support covers provenance identification, complete visible-plus-metadata
 cleaning, directory batches, visible AI video marks (including Sora, Veo,

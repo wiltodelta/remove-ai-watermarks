@@ -3,30 +3,33 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Open Factual AI Text Humanizer Leaderboard</title>
+  <meta name="description" content="Compare AI text humanizers on exact numbers, multilingual meaning and GPTZero labels after one rewrite." />
+  <title>Open factual AI text humanizer leaderboard</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <main class="wrap">
     <header class="hero">
       <div class="eyebrow">OPEN 1-SHOT BENCHMARK · 9 LANGUAGES · APACHE-2.0</div>
-      <h1>Open Factual AI Text Humanizer Leaderboard</h1>
+      <h1>Open factual AI text humanizer leaderboard</h1>
       <p class="lead">
-        Most AI humanizers flip detector labels by distorting numbers, dates, lists, or non-English meaning.
-        This benchmark tracks <strong>strict 1-shot factual humanization</strong> (live GPTZero 5.0b Human +
-        bidirectional <code>mDeBERTa-v3</code> NLI &ge; 0.80 + exact numbers) alongside 18-doc fact-masked API reliability.
+        Each model gets one rewrite. A strict English pass requires unchanged numbers, a Human label from GPTZero 5.0b
+        and a bidirectional meaning score (mDeBERTa-v3 NLI) of at least 0.80. Higher NLI means stronger agreement between the two texts.
       </p>
       <div class="links">
-        <a class="btn btn-primary" href="https://huggingface.co/spaces/wiltodelta/ai-text-humanizer" target="_blank" rel="noopener">Try ZeroGPU Demo</a>
+        <a class="btn btn-primary" href="https://huggingface.co/spaces/wiltodelta/ai-text-humanizer" target="_blank" rel="noopener">Try the demo</a>
         <a class="btn" href="https://ollama.com/wiltodelta/ai-text-humanizer" target="_blank" rel="noopener">Ollama (12B / 4B)</a>
         <a class="btn" href="https://huggingface.co/wiltodelta/raiw-text-rewriter-4b" target="_blank" rel="noopener">Compact E4B (3.94 GiB)</a>
-        <a class="btn" href="https://huggingface.co/datasets/wiltodelta/ai-text-humanizer-bench" target="_blank" rel="noopener">Benchmark Dataset</a>
+        <a class="btn" href="https://huggingface.co/datasets/wiltodelta/ai-text-humanizer-bench" target="_blank" rel="noopener">Benchmark dataset</a>
+        <a class="btn" href="data/leaderboard.json">Raw results</a>
       </div>
     </header>
 
-    <section class="kpis" id="kpi-grid"></section>
-
     <section class="controls">
+      <div class="sort-wrap">
+        <label for="language">Language</label>
+        <select id="language"><option value="all">All languages</option></select>
+      </div>
       <div class="filters" role="group" aria-label="Filter models">
         <button class="pill active" data-filter="all">All models</button>
         <button class="pill" data-filter="apache">Apache-2.0</button>
@@ -36,12 +39,23 @@
       <div class="sort-wrap">
         <label for="sort-select">Sort by</label>
         <select id="sort-select">
-          <option value="strict">Strict pass (Human + NLI + num)</option>
-          <option value="non_en_nli">Non-EN NLI (9 languages)</option>
+          <option value="strict">English strict passes</option>
+          <option value="non_en_nli">Non-English NLI (pooled)</option>
+          <option value="all_nli">All languages by NLI</option>
           <option value="num_exact">EN12 exact numbers</option>
           <option value="gptzero">Live GPTZero 5.0b Human</option>
           <option value="desklib">Lowest Desklib AI prob</option>
         </select>
+      </div>
+    </section>
+
+    <section class="kpis">
+      <div class="kpi" id="summary" aria-live="polite"></div>
+      <div class="kpi">
+        <div class="kpi-label">ILLUSTRATIVE EXAMPLE · NOT A MODEL OUTPUT</div>
+        <p>Source <q>The trial lasted 12 weeks.</q><br />
+          Rewrite <q>The trial ran for <strong>21 weeks</strong>.</q></p>
+        <div class="kpi-sub">The duration changed. This fails the exact number check and the strict test, even with a Human label.</div>
       </div>
     </section>
 

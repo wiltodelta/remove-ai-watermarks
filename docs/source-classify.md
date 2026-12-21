@@ -1,8 +1,10 @@
 # Source-pipeline classification
 
-`classify_source` (and the CLI command `classify-source`) is an opt-in,
-metadata-free pixel source-pipeline classifier across **10 AI provider families**
-with Stage-2 model-version attribution.
+Use `classify_source` or `classify-source` to check an image on CPU for
+signs of AI generation and estimate which provider exported it. The model
+can flag an image as synthetic while returning `unknown` for the provider.
+It reads pixels without consulting metadata. Verify signed provenance
+separately if you need to authenticate a source claim.
 
 This is not a SynthID detector. It does not decode or verify a watermark
 payload, and it must not be used to claim that SynthID is present or absent
@@ -78,8 +80,8 @@ ONNX forward-pass cost.
 
 When an external platform resizes an AI output to a foreign canvas (such as a
 square `1024x1024` JPEG or WebP container) and overwrites native quantization
-tables, aspect ratios, and VAE sublattice phase, exact 10-provider attribution
-abstains as `unknown` rather than guessing a generator family, while the unified
+tables, aspect ratios, and VAE sublattice phase, provider attribution
+can return `unknown`, while the unified
 multimodal synthetic head still evaluates `synthetic_detected` and
 `synthetic_probability` in the same call:
 
@@ -90,9 +92,8 @@ multimodal synthetic head still evaluates `synthetic_detected` and
   10-provider family attribution, `result.label` stays `"unknown"`
   (`result.reason == "abstained"`) while `result.synthetic_detected` remains
   `True` whenever the multimodal synthetic head clears its calibrated threshold.
-- Camera photographs, UI screenshots, scientific diagrams, vectors, and scanned
-  documents are jointly guarded against false positives across both
-  native and recompressed containers.
+- False positives and missed detections are possible. For example, a
+  negative result after recompression does not establish camera origin.
 
 The first call downloads the exact pinned revision of
 [`wiltodelta/raiw-source-classify`](https://huggingface.co/wiltodelta/raiw-source-classify)
@@ -105,3 +106,26 @@ for an offline deployment.
 This classifier is never invoked by `identify`, `has_invisible_target`, or `all`.
 The [model card](source-classify-hf/README.md) records the evaluation and
 robustness limits.
+
+## Sync the model card, GitHub README and PyPI description
+
+Edit [the model card](source-classify-hf/README.md) here. Keep the
+`Model architecture` and `Evaluation` headings intact for the project site.
+Check standalone CLI examples against `scripts/templates/raiw-source-classify/`
+and evaluation claims against [the metrics manifest](source-classify-hf/metrics.json).
+
+1. Preview the standalone repository locally from the project root with
+   `uv run python scripts/publish_source_classify_hf.py --stage-github-only "$(mktemp -d)"`.
+   Inspect the generated README. It should match the card without its YAML
+   front matter. The weights ship separately.
+2. On a push to `main` that changes the card, the
+   [publication workflow](../.github/workflows/publish-source-classify-hf.yml)
+   publishes the full card to the Hugging Face models
+   `wiltodelta/raiw-source-classify` and `wiltodelta/ai-image-detector`
+   and stages the stripped README for GitHub in `wiltodelta/raiw-source-classify`.
+   Compare both model pages and the standalone README with the source.
+3. The standalone [package metadata](../scripts/templates/raiw-source-classify/pyproject.toml)
+   uses that README for PyPI. A README-only push does not trigger the
+   [PyPI workflow](../scripts/templates/raiw-source-classify/pypi.yml),
+   which skips published versions. Check the rendered description on PyPI
+   after the next package release.

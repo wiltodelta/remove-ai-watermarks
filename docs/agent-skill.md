@@ -6,13 +6,38 @@ coding agents to drive the `remove-ai-watermarks` CLI on content the user
 generated or edited. It is not a fifth release surface: it ships with this
 repository and updates when the skill files change.
 
+## Try it on your own image
+
+After [installation](#install), give the agent these requests in order. Replace
+`photo.png` with your file and choose an unused name for the copy.
+
+1. "I generated photo.png. Check its provenance and metadata without changing it. Show me the evidence and tell me which checks you skipped."
+2. "Remove only the AI metadata from photo.png. Save the result as photo-copy.png and compare both provenance reports."
+
+The first report might list embedded generation parameters. If the second
+report no longer lists them, that confirms the change to that field. Pixel
+watermarks can still be present.
+
+## Local requirements
+
+The skill supplies instructions. The agent needs terminal access and a local
+CLI with Python 3.11 through 3.14. Both PNG metadata operations above work on
+CPU with the base package. To inspect visible labels too, install the
+`visible` extra. Image regeneration with `qwen-zimage` requires NVIDIA CUDA.
+Audio needs ffmpeg and ffprobe. Check the [installation guide](installation.md)
+for platform support and model downloads before choosing other operations.
+
 ## Install
 
-Any agent that speaks the [Agent Skills](https://agentskills.io/specification)
-format:
+For an [Agent Skills](https://agentskills.io/specification) client, use Node.js
+with `npx` to install the skill. Install the CLI separately in an environment
+the agent can access. For example, with `uv` installed, use the following
+commands for the PNG checks above, including visible label detection.
 
 ```bash
-npx skills add wiltodelta/remove-ai-watermarks
+npx skills add wiltodelta/remove-ai-watermarks --skill remove-ai-watermarks
+uv tool install "remove-ai-watermarks[visible]"
+remove-ai-watermarks --version
 ```
 
 Claude Code, from this repository as a marketplace:

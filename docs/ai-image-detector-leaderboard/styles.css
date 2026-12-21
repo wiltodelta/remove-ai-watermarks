@@ -162,6 +162,7 @@ input:focus-visible {
 }
 
 .sort-group {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -514,6 +515,13 @@ input:focus-visible {
 }
 
 @media (max-width: 900px) {
+  .panel-box {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .cmd-block {
+    flex-wrap: wrap;
+  }
   .drawer-inner,
   .lower-grid {
     grid-template-columns: 1fr;

@@ -28,12 +28,27 @@ tags:
   - remove-ai-watermarks
 ---
 
-# RAIW Factual AI Text Humanizer E4B - GGUF (`gemma4-e4b-v11-2-dpo`)
+# AI Text Humanizer 4B GGUF
 
-Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b) (`google/gemma-4-E4B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio**.
+| Draft | Hand-edited example |
+| --- | --- |
+| On May 6, 2025, Mina Park conducted a review of 40 applications. Of those, 25% required a second review. | On May 6, 2025, Mina Park reviewed 40 applications. Of those, 25% needed a second look. |
+
+Both versions say **Mina Park** reviewed **40** applications on **May 6, 2025**.
+The **25%** refers to applications that needed another review. Check that the
+rewrite keeps that distinction. Saying the second review already happened
+would change the meaning even if every number matched. Either model can make mistakes.
+
+Choose 4B when memory is tight. On an 8 GB Mac, start with [4-bit MLX](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit) and a short draft.
+
+Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b) (`google/gemma-4-E4B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio**. Start with Q4_K_M for the smaller download.
+
+The bundled [Modelfile](Modelfile) uses Q4_K_M.
+
+## Run with Ollama
 
 ```bash
-ollama run wiltodelta/ai-text-humanizer:4b
+ollama run wiltodelta/ai-text-humanizer:4b "On May 6, 2025, Mina Park conducted a review of 40 applications. Of those, 25% required a second review."
 ```
 
 | File | Quantization | Size | Recommended RAM / VRAM |
@@ -45,3 +60,5 @@ ollama run wiltodelta/ai-text-humanizer:4b
 - **Interactive benchmark & demo:** [`wiltodelta/ai-text-humanizer-leaderboard`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) · [`wiltodelta/ai-text-humanizer`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer)
 - **Apple Silicon MLX 4-bit (3.94 GiB):** [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)
 - **Flagship 12B GGUF:** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer)
+
+Checkpoint `gemma4-e4b-v11-2-dpo` (Apache-2.0).

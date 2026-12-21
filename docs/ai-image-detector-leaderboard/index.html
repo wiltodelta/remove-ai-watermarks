@@ -30,13 +30,15 @@
             <a href="https://huggingface.co/wiltodelta/raiw-source-classify/blob/main/benchmark.py" target="_blank" rel="noopener">Benchmark script</a>
             <a href="https://huggingface.co/blog/wiltodelta/ai-image-detector-false-positives-benchmark" target="_blank" rel="noopener">Technical report</a>
             <a href="https://huggingface.co/wiltodelta/raiw-source-classify" target="_blank" rel="noopener">Model card</a>
+            <a href="https://huggingface.co/spaces/wiltodelta/ai-image-detector" target="_blank" rel="noopener">Try the CPU demo</a>
+            <a href="https://huggingface.co/datasets/wiltodelta/ai-image-detector-false-positives-bench" target="_blank" rel="noopener">Image manifest</a>
             <a href="https://raiw.cc/which-ai-made-this-image" target="_blank" rel="noopener">Test your own image</a>
             <a href="https://github.com/wiltodelta/remove-ai-watermarks" target="_blank" rel="noopener">GitHub</a>
           </nav>
         </div>
         <h1 class="headline">Open AI image detector and attribution leaderboard</h1>
         <p class="lede">
-          Standard AI detector benchmarks test stock photos and hide born-digital false positives. Every checkpoint below is scored on the exact same 578 SHA-deduplicated files streamed at immutable Hugging Face commit SHAs, separating real human screenshots, diagrams, and scanned documents from untouched native exports and container-laundered arena images.
+          Lower false positive rates (FPR) mean fewer real images flagged as AI. Higher recall means more generated images detected. Every checkpoint below is scored on the exact same 578 SHA-deduplicated files streamed at immutable Hugging Face commit SHAs, separating real human screenshots, diagrams, and scanned documents from untouched native exports and container-laundered arena images.
         </p>
         <div class="protocol-bar" role="region" aria-label="Dataset slices">
           <span><strong>200 real non-AI traps:</strong> 50 camera photos, 50 ScreenSpot UI screenshots, 50 AI2D diagrams, 50 DocVQA scanned documents</span>
@@ -47,23 +49,13 @@
 
       <main>
         <div class="controls-row">
-          <div class="filter-group" role="group" aria-label="Filter detectors">
-            <button type="button" id="btn-permissive" class="filter-btn" aria-pressed="false">
-              Commercial license only (Apache-2.0 / MIT)
-            </button>
-            <button type="button" id="btn-zero-fpr" class="filter-btn" aria-pressed="false">
-              Zero false positives (0% FPR)
-            </button>
-            <button type="button" id="btn-attribution" class="filter-btn" aria-pressed="false">
-              Supports generator attribution
-            </button>
-          </div>
           <div class="sort-group">
             <span id="visible-count" aria-live="polite">Loading benchmark matrix...</span>
-            <label for="sort-select">Sort by</label>
+            <label for="sort-select">Goal</label>
             <select id="sort-select" class="sort-select">
+              <option value="fpr:asc">Minimize false alarms</option>
+              <option value="recall:desc">Detect more AI images</option>
               <option value="default">Curated forensic order</option>
-              <option value="fpr:asc">Lowest non-AI FPR</option>
               <option value="native_attr:desc">Highest native attribution</option>
               <option value="native_recall:desc">Highest native AI recall</option>
               <option value="arena_recall:desc">Highest arena AI recall</option>
@@ -72,7 +64,18 @@
               <option value="latency:asc">Fastest CPU latency</option>
               <option value="updated:desc">Newest model update</option>
             </select>
+          </div>          <div class="filter-group" role="group" aria-label="Filter detectors">
+            <button type="button" id="btn-permissive" class="filter-btn" aria-pressed="false">
+              Apache-2.0 / MIT / BSD-3-Clause
+            </button>
+            <button type="button" id="btn-zero-fpr" class="filter-btn" aria-pressed="false">
+              Zero false positives (0% FPR)
+            </button>
+            <button type="button" id="btn-attribution" class="filter-btn" aria-pressed="false">
+              Supports generator attribution
+            </button>
           </div>
+
         </div>
 
         <div class="matrix-frame">
@@ -80,11 +83,12 @@
             <thead>
               <tr>
                 <th class="col-left">Model (click a row to inspect slices)</th>
+                <th><button type="button" class="th-sort" data-col="fpr">Non-AI FPR (200)</button></th>
+                <th><button type="button" class="th-sort" data-col="recall">AI recall</button></th>
                 <th class="col-left">License</th>
                 <th><button type="button" class="th-sort" data-col="updated">Updated</button></th>
                 <th><button type="button" class="th-sort" data-col="weights">Weights</button></th>
                 <th><button type="button" class="th-sort" data-col="latency">CPU median</button></th>
-                <th><button type="button" class="th-sort" data-col="fpr">Non-AI FPR (200)</button></th>
                 <th>Photo / UI / Diag / Doc</th>
                 <th><button type="button" class="th-sort" data-col="native_recall">Native recall (125)</button></th>
                 <th><button type="button" class="th-sort" data-col="native_attr">Native attr (125)</button></th>

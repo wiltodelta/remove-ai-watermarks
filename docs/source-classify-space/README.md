@@ -1,5 +1,5 @@
 ---
-title: AI Image Detector & 10-Provider Classifier (raiw-source-classify)
+title: AI image detector and source classifier
 emoji: 🔎
 colorFrom: green
 colorTo: gray
@@ -8,7 +8,14 @@ sdk_version: 5.25.0
 app_file: app.py
 pinned: false
 license: apache-2.0
-short_description: "CPU AI image detector & 10-generator attribution (0% FPR)"
+short_description: "Try AI detection, provider estimates and patch heatmaps"
+tags:
+  - image-classification
+  - ai-image-detection
+  - image-forensics
+  - explainability
+  - onnx
+  - cpu
 models:
   - wiltodelta/raiw-source-classify
   - wiltodelta/ai-image-detector
@@ -16,7 +23,13 @@ models:
 
 # RAIW Source Classify (`wiltodelta/raiw-source-classify`)
 
-Interactive CPU demo for the compact, Apache-2.0, pickle-free (ONNX, no PyTorch) AI image detector and 10-provider generator/version classifier.
+Check an image for AI generation on CPU. Select a sample to see the detector score, estimated provider and patch heatmap. The model can return `unknown` for the provider even when it detects AI.
+
+The landscape and animal examples are resized JPEG copies of [GPT Image 1 Mini exports](https://github.com/wiltodelta/remove-ai-watermarks/tree/main/data/evaluations/engine-selection/originals/openai) (00 and 03). The sine and cosine chart was drawn with Pillow.
+
+The [benchmark results](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard/blob/main/data/leaderboard.json) report both false alarms and missed generations. The heatmap shows patch scores on the model input, including padding. It cannot establish which pixels were edited or verify provenance.
+
+The hosted demo processes uploads on the Space server. For private images, install the classifier locally and run `raiw-source-classify image.jpg --json --heatmap`.
 
 - **PyPI:** `pip install raiw-source-classify`
 - **Docker HTTP API:** `docker run -p 8000:8000 ghcr.io/wiltodelta/raiw-source-classify:latest`

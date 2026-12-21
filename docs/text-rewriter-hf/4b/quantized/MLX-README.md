@@ -28,9 +28,22 @@ tags:
   - remove-ai-watermarks
 ---
 
-# RAIW Factual AI Text Humanizer E4B - MLX 4-bit (`gemma4-e4b-v11-2-dpo`)
+# AI Text Humanizer 4B MLX 4-bit
 
-Compact Apple Silicon 4-bit (`q_bits=4, q_group_size=64`, **3.94 GiB**) MLX quantization of [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b) (`google/gemma-4-E4B-it`, Apache-2.0). Fits comfortably on **8 GB+ Apple Silicon Macs** while preserving `0.998` Non-EN bidirectional NLI, `0.077` Desklib AI, and `18/18` exact numbers in API mode.
+| Draft | Hand-edited example |
+| --- | --- |
+| On May 6, 2025, Mina Park conducted a review of 40 applications. Of those, 25% required a second review. | On May 6, 2025, Mina Park reviewed 40 applications. Of those, 25% needed a second look. |
+
+Both versions say **Mina Park** reviewed **40** applications on **May 6, 2025**.
+The **25%** refers to applications that needed another review. Check that the
+rewrite keeps that distinction. Saying the second review already happened
+would change the meaning even if every number matched. Either model can make mistakes.
+
+Choose 4B when memory is tight. On an 8 GB Mac, start with [4-bit MLX](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit) and a short draft.
+
+Compact Apple Silicon 4-bit (`q_bits=4, q_group_size=64`, **3.94 GiB**) MLX quantization of [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b) (`google/gemma-4-E4B-it`, Apache-2.0).
+
+Use macOS on Apple silicon with Python 3.11-3.14. Save the draft as `draft.md`.
 
 ```bash
 pip install "remove-ai-watermarks[text-mlx]"
@@ -41,3 +54,5 @@ remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-backend mlx 
 - **GGUF for Ollama / `llama.cpp`:** [`ollama.com/wiltodelta/ai-text-humanizer:4b`](https://ollama.com/wiltodelta/ai-text-humanizer:4b) · [`wiltodelta/raiw-text-rewriter-4b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-GGUF)
 - **Full `bf16` weights & benchmarks:** [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b)
 - **Flagship 12B MLX 4-bit (6.27 GiB):** [`wiltodelta/raiw-text-rewriter-12b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit)
+
+Checkpoint `gemma4-e4b-v11-2-dpo` (Apache-2.0).

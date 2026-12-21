@@ -8,6 +8,8 @@ import time
 import gradio as gr
 import spaces
 import torch
+from comparison import compare
+from examples_text import EXAMPLES
 from transformers import AutoModelForImageTextToText, AutoTokenizer
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -80,75 +82,73 @@ def rewrite_text(text: str, temperature: float, max_new_tokens: int) -> tuple[st
     return rewritten, stats
 
 
-EXAMPLES = [
-    [
-        (
-            "Artificial intelligence has fundamentally transformed modern software engineering by enabling "
-            "automated code generation, comprehensive test synthesis, and rapid vulnerability triage. "
-            "In 2025, engineering teams reported a 34.2% reduction in median pull-request review latency "
-            "after adopting local 9B-parameter models running on consumer workstations with 16 GB of unified memory."
-        ),
-        1.0,
-        768,
-    ],
-    [
-        (
-            "Современные локальные языковые модели позволяют обрабатывать документы полностью на устройстве "
-            "пользователя без передачи данных во внешние облачные сервисы. По результатам тестирования в марте "
-            "2026 года, квантованная модель размером 5,3 ГБ обеспечила 98,3% точности сохранения числовых фактов "
-            "на 9 языках."
-        ),
-        1.0,
-        768,
-    ],
-    [
-        (
-            "Die Umstellung auf lokale Inferenz reduziert nicht nur die laufenden API-Kosten um bis zu 68 %, "
-            "sondern erleichtert auch die Einhaltung strenger Datenschutzvorgaben in europäischen Unternehmen."
-        ),
-        1.0,
-        512,
-    ],
-]
-
-with gr.Blocks(title="AI Text Humanizer - 9-Language Factual Rewriter (Gemma-4-12B)") as demo:
-    gr.Markdown(
-        """
-# AI Text Humanizer (`wiltodelta/ai-text-humanizer`)
-
-Apache-2.0, **9-language** factual prose rewriter built on **Google Gemma-4-12B** (`gemma4-12b-v11-2-dpo`).
-Preserves every number, date, percentage, proper noun, list, and technical identifier while removing
-synthetic phrasing (`0.991` Non-EN bidirectional NLI, `18/18` exact numeric and list preservation in
-fact-masked API mode, and `3/12` strict `Human + NLI>=0.80 + num_exact` passes on live GPTZero 5.0b).
-"""
+def example(language: str) -> tuple[str, str, str, str, str]:
+    original, edited, terms = EXAMPLES[language]
+    return (
+        original,
+        edited,
+        terms,
+        "Hand-edited example. Click **Rewrite** for a model result.",
+        compare(original, edited, terms),
     )
-    with gr.Row():
-        with gr.Column(scale=1):
-            text_in = gr.Textbox(
-                lines=10,
-                label="Input text (EN, RU, DE, FR, ES, PT, ZH, JA, KO)",
-                placeholder="Paste AI-drafted prose here...",
-            )
-            with gr.Row():
-                temp_slider = gr.Slider(0.1, 1.2, value=1.0, step=0.05, label="Temperature")
-                max_tok = gr.Slider(128, 1600, value=768, step=64, label="Max new tokens")
-            btn = gr.Button("Humanize text", variant="primary")
-        with gr.Column(scale=1):
-            text_out = gr.Textbox(lines=10, label="Humanized output", show_copy_button=True)
-            stats_out = gr.Markdown("Paste text and click **Humanize text**.")
 
-    btn.click(fn=rewrite_text, inputs=[text_in, temp_slider, max_tok], outputs=[text_out, stats_out])
-    gr.Examples(examples=EXAMPLES, inputs=[text_in, temp_slider, max_tok])
+
+def run(text: str, temperature: float, tokens: int, terms: str) -> tuple[str, str, str]:
+    if not text.strip():
+        return "", "Paste a passage or choose an example.", ""
+    result, stats = rewrite_text(text, temperature, tokens)
+    return result, stats, compare(text, result, terms)
+
+
+CSS = """
+.review {overflow-wrap:anywhere}
+.review h3 {margin:1em 0 .4em}
+.review .edits {white-space:pre-wrap;line-height:1.85}
+.review del {background:#ffe0df;color:#842124}
+.review ins {background:#cef5e6;color:#085340}
+.review table {width:100%;text-align:left;border-collapse:collapse;margin-top:.7em;table-layout:fixed}
+.review th,.review td {padding:.45em;border-bottom:1px solid var(--border-color-primary)}
+.review td:nth-child(2),.review td:nth-child(3) {font-variant-numeric:tabular-nums}
+"""
+original, edited, terms, note, review = example("English")
+with gr.Blocks(title="AI Text Humanizer", css=CSS) as demo:
+    gr.Markdown(
+        "# AI Text Humanizer\nRewrite a passage in the same language. "
+        "Compare the edits and check what happened to names, dates and numbers."
+    )
+    language = gr.Radio(list(EXAMPLES), value="English", label="Load an example")
+    with gr.Row():
+        text_in = gr.Textbox(value=original, lines=5, label="Original", interactive=True)
+        text_out = gr.Textbox(value=edited, lines=5, label="Rewrite", interactive=False, show_copy_button=True)
+    stats_out = gr.Markdown(note)
+    checks = gr.Textbox(
+        value=terms, lines=2, label="Names, dates or phrases to check (one per line, case-sensitive)", interactive=True
+    )
+    with gr.Accordion("Generation settings", open=False), gr.Row():
+        temp_slider = gr.Slider(0.1, 1.2, value=1.0, step=0.05, label="Temperature")
+        max_tok = gr.Slider(128, 1600, value=768, step=64, label="Max new tokens")
+    btn = gr.Button("Rewrite", variant="primary")
+    comparison = gr.HTML(review)
+    language.input(example, language, [text_in, text_out, checks, stats_out, comparison], queue=False)
+    text_in.input(lambda: ("", "", "", ""), None, [text_out, checks, stats_out, comparison], queue=False)
+    checks.input(compare, [text_in, text_out, checks], comparison, queue=False)
+    btn.click(run, [text_in, temp_slider, max_tok, checks], [text_out, stats_out, comparison])
 
     gr.Markdown(
         """
 ---
-**Run locally in 1 command (Ollama, 6.9 GiB GGUF):**
+This demo runs Gemma-4-12B (`gemma4-12b-v11-2-dpo`, Apache-2.0) on ZeroGPU.
+[Compare models](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) ·
+[Benchmark dataset](https://huggingface.co/datasets/wiltodelta/ai-text-humanizer-bench)
+
+**Run locally with Ollama (Ollama, 6.9 GiB GGUF):**
 ```bash
 ollama run wiltodelta/ai-text-humanizer
+# For smaller machines
+ollama run wiltodelta/ai-text-humanizer:4b
 ```
 [Ollama](https://ollama.com/wiltodelta/ai-text-humanizer) ·
-[Leaderboard](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) ·
+[Compact 4B GGUF](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-GGUF) ·
 [GGUF weights](https://huggingface.co/wiltodelta/ai-text-humanizer) ·
 [bf16 weights](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) ·
 [MLX 4-bit (Apple Silicon)](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit) ·
