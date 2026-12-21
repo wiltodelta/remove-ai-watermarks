@@ -188,7 +188,7 @@ def test_slots_support_multiple_accounts_and_networks(tmp_path: Path) -> None:
                         "account_label": None,
                         "browser_profile": None,
                         "network_label": "west-egress",
-                        "proxy_url_env": "OPENAI_WEST_PROXY",
+                        "egress": "vpn-us",
                     },
                     {
                         "name": "openai-api-1",
@@ -203,8 +203,8 @@ def test_slots_support_multiple_accounts_and_networks(tmp_path: Path) -> None:
                         "surface": "synthid-web",
                         "account_label": None,
                         "browser_profile": None,
-                        "network_label": "thordata",
-                        "proxy_url_env": "THORDATA_PROXY",
+                        "network_label": "residential",
+                        "egress": "residential",
                     },
                 ],
             }
@@ -223,12 +223,12 @@ def test_slots_support_multiple_accounts_and_networks(tmp_path: Path) -> None:
     }
     assert slots["synthid-proxy"]["browser_profile"] is None
     assert slots["synthid-proxy"]["account_label"] is None
-    assert slots["synthid-proxy"]["proxy_url_env"] == "THORDATA_PROXY"
+    assert slots["synthid-proxy"]["egress"] == "residential"
     assert slots["synthid-proxy"]["google_account_index"] is None
     assert slots["gemini-research"]["account_label"] == "research-b"
     assert slots["gemini-research"]["google_account_index"] == 2
     assert slots["openai-west"]["network_label"] == "west-egress"
-    assert slots["openai-west"]["proxy_url_env"] == "OPENAI_WEST_PROXY"
+    assert slots["openai-west"]["egress"] == "vpn-us"
     assert slots["openai-api-1"]["api_key_env"] == "OPENAI_API_KEY_1"
 
 
@@ -263,7 +263,7 @@ def test_named_slot_uses_repository_local_config_by_default(
     assert slot["api_key_env"] == "OPENAI_API_KEY_1"
 
 
-def test_proxy_is_only_for_an_unauthenticated_oracle(tmp_path: Path) -> None:
+def test_egress_is_only_for_an_unauthenticated_oracle(tmp_path: Path) -> None:
     for surface in oracles.SURFACES.values():
         slot: dict[str, str | int | None] = {
             "name": "probe",
@@ -271,7 +271,7 @@ def test_proxy_is_only_for_an_unauthenticated_oracle(tmp_path: Path) -> None:
             "account_label": "account" if surface.account_slots else None,
             "browser_profile": "Profile 1" if surface.automation == "real_browser" else None,
             "network_label": "route",
-            "proxy_url_env": "THORDATA_ROUTE_US",
+            "egress": "residential",
         }
         if surface.key == "gemini-web":
             slot["google_account_index"] = 0
@@ -281,12 +281,12 @@ def test_proxy_is_only_for_an_unauthenticated_oracle(tmp_path: Path) -> None:
         config.write_text(json.dumps({"format_version": 1, "slots": [slot]}), encoding="utf-8")
 
         if surface.account_slots:
-            with pytest.raises(ValueError, match="does not use proxy_url_env"):
+            with pytest.raises(ValueError, match="does not use egress"):
                 oracles.load_slots(config)
             continue
 
         loaded = oracles.load_slots(config)
-        assert loaded["probe"]["proxy_url_env"] == "THORDATA_ROUTE_US"
+        assert loaded["probe"]["egress"] == "residential"
         assert loaded["probe"]["account_label"] is None
 
 
@@ -306,9 +306,9 @@ def test_slots_override_requires_a_named_slot(tmp_path: Path) -> None:
                 "browser_profile": "Profile 2",
                 "google_account_index": 0,
                 "network_label": "home",
-                "proxy_url_env": "GOOGLE_PROXY",
+                "egress": "vpn-us",
             },
-            "does not use proxy_url_env",
+            "does not use egress",
         ),
         (
             {
@@ -328,10 +328,32 @@ def test_slots_override_requires_a_named_slot(tmp_path: Path) -> None:
                 "account_label": "project-1",
                 "browser_profile": None,
                 "network_label": "proxy",
-                "proxy_url_env": "THORDATA_ROUTE_US",
+                "egress": "residential",
                 "api_key_env": "OPENAI_API_KEY_1",
             },
-            "does not use proxy_url_env",
+            "does not use egress",
+        ),
+        (
+            {
+                "name": "openai-web-unknown-route",
+                "surface": "openai-web",
+                "account_label": None,
+                "browser_profile": None,
+                "network_label": "proxy",
+                "egress": "tor",
+            },
+            "invalid egress",
+        ),
+        (
+            {
+                "name": "openai-web-old-proxy",
+                "surface": "openai-web",
+                "account_label": None,
+                "browser_profile": None,
+                "network_label": "proxy",
+                "proxy_url_env": "THORDATA_ROUTE_US",
+            },
+            "unsupported fields: proxy_url_env",
         ),
         (
             {
@@ -673,23 +695,19 @@ def test_openai_check_selects_a_named_key_from_dotenv(
     assert "test-second-key" not in result.output
 
 
-def test_secret_environment_interpolates_proxy_routes_without_mutating_process(
+def test_secret_environment_interpolates_references_without_mutating_process(
     tmp_path: Path,
 ) -> None:
     env_path = tmp_path / ".env"
     env_path.write_text(
-        "THORDATA_PASSWORD=test-thordata-password\n"
-        "THORDATA_ROUTE_US=http://td-customer-user-country-US:${THORDATA_PASSWORD}"
-        "@proxy.thordata.test:9999\n",
+        "KEY_SUFFIX=test-suffix\nOPENAI_API_KEY_1=sk-${KEY_SUFFIX}\n",
         encoding="utf-8",
     )
 
     values = oracles.secret_environment(env_path, environ={})
 
-    assert values["THORDATA_PASSWORD"] == "test-thordata-password"
-    assert values["THORDATA_ROUTE_US"] == (
-        "http://td-customer-user-country-US:test-thordata-password@proxy.thordata.test:9999"
-    )
+    assert values["KEY_SUFFIX"] == "test-suffix"
+    assert values["OPENAI_API_KEY_1"] == "sk-test-suffix"
 
 
 def test_nonempty_process_secret_overrides_dotenv(tmp_path: Path) -> None:

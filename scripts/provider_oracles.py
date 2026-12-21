@@ -117,7 +117,7 @@ class ExecutionSlot(TypedDict):
     browser_profile: str | None
     google_account_index: NotRequired[int | None]
     network_label: str
-    proxy_url_env: NotRequired[str | None]
+    egress: NotRequired[str | None]
     api_key_env: NotRequired[str | None]
 
 
@@ -553,7 +553,7 @@ def load_slots(path: Path) -> dict[str, ExecutionSlot]:
         "browser_profile",
         "google_account_index",
         "network_label",
-        "proxy_url_env",
+        "egress",
         "api_key_env",
     }
     slots: dict[str, ExecutionSlot] = {}
@@ -572,7 +572,7 @@ def load_slots(path: Path) -> dict[str, ExecutionSlot]:
         account_label = slot.get("account_label")
         browser_profile = slot.get("browser_profile")
         google_account_index = slot.get("google_account_index")
-        proxy_url_env = slot.get("proxy_url_env")
+        egress = slot.get("egress")
         api_key_env = slot.get("api_key_env")
         if not isinstance(name, str) or not name.strip():
             raise ValueError(f"slot {index} needs a nonempty name")
@@ -590,10 +590,11 @@ def load_slots(path: Path) -> dict[str, ExecutionSlot]:
             or google_account_index < 0
         ):
             raise ValueError(f"slot {name} has an invalid google_account_index")
-        if proxy_url_env is not None and (
-            not isinstance(proxy_url_env, str) or re.fullmatch(r"[A-Z][A-Z0-9_]*", proxy_url_env) is None
+        # The VPN exits are claude-config's egress.py choice list; it rejects an unknown one.
+        if egress is not None and (
+            not isinstance(egress, str) or re.fullmatch(r"residential|vpn-[a-z]+", egress) is None
         ):
-            raise ValueError(f"slot {name} has an invalid proxy_url_env")
+            raise ValueError(f"slot {name} has an invalid egress; use residential or vpn-<exit>")
         if api_key_env is not None and (
             not isinstance(api_key_env, str) or re.fullmatch(r"[A-Z][A-Z0-9_]*", api_key_env) is None
         ):
@@ -612,9 +613,9 @@ def load_slots(path: Path) -> dict[str, ExecutionSlot]:
             raise ValueError(f"API surface {surface_key} does not use a browser_profile")
         if surface_key not in real_browser and browser_profile is not None:
             raise ValueError("only a real-browser surface uses a browser_profile")
-        # A proxy belongs to Playwright pages. Gemini and API calls stay direct.
-        if proxy_url_env is not None and surface_key not in playwright:
-            raise ValueError(f"surface {surface_key} does not use proxy_url_env")
+        # An egress route belongs to Playwright pages. Gemini and API calls stay direct.
+        if egress is not None and surface_key not in playwright:
+            raise ValueError(f"surface {surface_key} does not use egress")
         if surface_key in API_KEY_SURFACES and api_key_env is None:
             raise ValueError(f"surface {surface_key} requires an api_key_env")
         if surface_key not in API_KEY_SURFACES and api_key_env is not None:
@@ -628,7 +629,7 @@ def load_slots(path: Path) -> dict[str, ExecutionSlot]:
             "browser_profile": browser_profile,
             "google_account_index": google_account_index,
             "network_label": network_label,
-            "proxy_url_env": proxy_url_env,
+            "egress": egress,
             "api_key_env": api_key_env,
         }
     return slots
@@ -1262,7 +1263,7 @@ def guide(surface: str, slots_path: Path | None, slot_name: str | None) -> None:
     click.echo(f"Result rule: {oracle.clean_result_note}")
     if slot is not None:
         google_account_index = slot.get("google_account_index")
-        proxy_url_env = slot.get("proxy_url_env")
+        egress = slot.get("egress")
         api_key_env = slot.get("api_key_env")
         click.echo(f"Execution slot: {slot['name']}")
         click.echo(f"Account: {slot['account_label'] or 'not recorded'}")
@@ -1270,8 +1271,8 @@ def guide(surface: str, slots_path: Path | None, slot_name: str | None) -> None:
         if google_account_index is not None:
             click.echo(f"Google account index: {google_account_index}")
         click.echo(f"Network: {slot['network_label']}")
-        if proxy_url_env is not None:
-            click.echo(f"Proxy environment variable: {proxy_url_env}")
+        if egress is not None:
+            click.echo(f"Egress route: {egress}")
         if api_key_env is not None:
             click.echo(f"API key environment variable: {api_key_env}")
     if oracle.automation == "playwright":
@@ -1309,7 +1310,7 @@ def slots(config: Path, as_json: bool) -> None:
         click.echo(
             f"{slot['name']}\t{slot['surface']}\t{slot['account_label'] or '-'}\t"
             f"{slot['browser_profile'] or '-'}\t{google_index_text}\t"
-            f"{slot['network_label']}\t{slot.get('proxy_url_env') or '-'}\t"
+            f"{slot['network_label']}\t{slot.get('egress') or '-'}\t"
             f"{slot.get('api_key_env') or '-'}"
         )
 
@@ -1390,13 +1391,6 @@ def verify(manifest: Path, require_complete: bool) -> None:
 @click.option("--headed/--headless", default=True, help="Show the isolated Playwright browser window.")
 @click.option("--timeout", "timeout_seconds", type=click.FloatRange(min=1), default=120.0, show_default=True)
 @click.option(
-    "--env-file",
-    type=click.Path(dir_okay=False, path_type=Path),
-    default=Path(".env"),
-    show_default=True,
-    help="Read the selected proxy URL variable from this dotenv file.",
-)
-@click.option(
     "--quota-hold",
     "quota_hold_path",
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
@@ -1407,7 +1401,6 @@ def run_web(
     acknowledge_uploads: bool,
     headed: bool,
     timeout_seconds: float,
-    env_file: Path,
     quota_hold_path: Path | None,
 ) -> None:
     """Submit a prepared anonymous Web batch through isolated Playwright."""
@@ -1419,7 +1412,6 @@ def run_web(
         acknowledge_uploads=acknowledge_uploads,
         headed=headed,
         timeout_seconds=timeout_seconds,
-        env_file=env_file,
     )
     click.echo(json.dumps(report, sort_keys=True))
 

@@ -179,7 +179,6 @@ def test_web_results_survive_later_browser_failure(monkeypatch, tmp_path):
     saved = []
     monkeypatch.setattr(web.oracles, "verify_batch", lambda *a, **k: {})
     monkeypatch.setattr(web.oracles, "load_batch", lambda *a: (manifest, results))
-    monkeypatch.setattr(web, "proxy_settings", lambda *a, **k: None)
     monkeypatch.setattr(web.oracles, "record_result", lambda *a, **k: saved.append(k))
 
     def submit(*args, **kwargs):
@@ -429,7 +428,7 @@ def test_web_real_iterator_persists_before_late_page_failure(monkeypatch, tmp_pa
         "browser_profile": None,
         "google_account_index": None,
         "network_label": "direct",
-        "proxy_url_env": None,
+        "egress": None,
     }
     manifest = oracles.prepare_batch(
         "meta-web", sources, output_dir=tmp_path / "batch", repository_root=ROOT, slot=slot
@@ -452,7 +451,7 @@ def test_web_real_iterator_persists_before_late_page_failure(monkeypatch, tmp_pa
     monkeypatch.setattr(web, "_new_context", lambda *a, **k: context)
     monkeypatch.setattr(web, "_check_page", lambda *a: web.WebVerdict("detected", "unavailable", "settled response"))
     with pytest.raises(RuntimeError, match="later page failed"):
-        web.run_web_batch(manifest, acknowledge_uploads=True, environ={})
+        web.run_web_batch(manifest, acknowledge_uploads=True)
     saved = json.loads((manifest.parent / "results.json").read_text())
     assert saved["rows"][0]["watermark_result"] == "detected"
     assert saved["rows"][1]["watermark_result"] is None
@@ -463,7 +462,7 @@ def test_web_real_iterator_persists_before_late_page_failure(monkeypatch, tmp_pa
         return [web.WebVerdict("not_detected", "unavailable", "second settled")]
 
     monkeypatch.setattr(web, "_submit_batch", remaining)
-    web.run_web_batch(manifest, acknowledge_uploads=True, environ={})
+    web.run_web_batch(manifest, acknowledge_uploads=True)
     assert len(submitted) == 1
 
 

@@ -45,8 +45,8 @@ Walk `plan PROVIDER`. That command only prints the order. The order itself stays
    first Web oracle is the first row.
 3. The remaining configured account slots of those surfaces. A signed-in
    account is required only for Gemini, and that slot stays on the direct
-   route. Every other Web surface may use isolated Playwright and a proxy.
-   That proxy exit is chosen when the run starts.
+   route. Every other Web surface may use isolated Playwright and an `egress`
+   route. That route's exit is chosen when the run starts.
 
 When the current surface, slot, or route is exhausted by a refusal, quota
 response, transport error, or indeterminate verdict, record the exact response
@@ -116,12 +116,12 @@ session. When no usable Gemini session remains, record that and continue with
 ### SynthID Detector
 
 Use the isolated Playwright runner at `https://synthid.com/`. The page does not
-require an account login, so the slot may name a proxy. Do not start a sign-in.
+require an account login, so the slot may name an `egress` route. Do not start a sign-in.
 The portal's terms forbid bulk verification and quota evasion, so one invocation
 submits the prepared rows once and does not retry.
 
 1. Validate a `synthid-web` slot. It does not name `account_label`,
-   `browser_profile`, or `google_account_index`. It may name `proxy_url_env`.
+   `browser_profile`, or `google_account_index`. It may name `egress`.
 2. Prepare an immutable batch outside the repository. Inspect images the same
    way as for Gemini, and do not submit a file that still shows a provider logo.
 3. Run `run-web` with the upload acknowledgement. The runner attaches one
@@ -148,13 +148,14 @@ real Chrome:
 
 ```bash
 uv run python scripts/provider_oracles.py run-web /outside/repo/batch/manifest.json \
-  --acknowledge-uploads --env-file .env
+  --acknowledge-uploads
 ```
 
 The runner is headed by default because OpenAI's Cloudflare gate blocks the
 same isolated Chromium in headless mode. Use `--headless` only when the selected
-surface has been verified to work that way. If a slot names `proxy_url_env`,
-confirm that environment variable is present; never print its value. One
+surface has been verified to work that way. If a slot names `egress`, the
+runner takes its address from `~/Documents/GitHub/claude-config/bin/egress.py`;
+never print that address, which carries the proxy password. One
 invocation does not retry. CAPTCHA, bot checks, throttling, transport
 failure, and unknown page wording remain distinct recorded outcomes. After any
 of those, or after a refusal, run the next configured route or surface.
@@ -164,10 +165,12 @@ wait (`docs/provider-oracles.md`). Treat OpenAI's exact `Something went wrong` r
 settled `indeterminate` result, not as a clean result. Do not resubmit that
 same page in the same batch; continue with the next configured route or surface.
 
-A ThorData credential may live in one gitignored environment variable. Do not
-prepare a country or a session in that URL or in a slot: each run picks its own
-exit session (`docs/provider-oracles.md`). After a refusal, start the next run;
-do not walk a list of prepared country routes.
+Proxy and VPN credentials live only in `claude-config` (`docs/network-egress.md`
+there), never in this repository's `.env` or a slot. Do not prepare a country
+or a session in a slot: each `residential` run picks its own sticky exit
+(`docs/provider-oracles.md`). After a refusal, start the next run or the next
+configured route; do not walk a list of prepared country routes. Residential traffic
+is billed: run `egress.py balance` before a `residential` batch.
 
 ### OpenAI API
 

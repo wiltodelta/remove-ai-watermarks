@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import provider_oracle_web as web
 import provider_oracles as oracles
@@ -14,15 +14,15 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def _thordata_slot() -> oracles.ExecutionSlot:
+def _residential_slot() -> oracles.ExecutionSlot:
     return {
-        "name": "openai-thordata-us",
+        "name": "openai-residential",
         "surface": "openai-web",
         "account_label": None,
         "browser_profile": None,
         "google_account_index": None,
-        "network_label": "thordata-us-residential",
-        "proxy_url_env": "THORDATA_ROUTE_US",
+        "network_label": "residential",
+        "egress": "residential",
     }
 
 
@@ -349,79 +349,67 @@ def test_react_uploads_wait_for_surface_readiness_before_assigning_the_file(
     assert events == expected_events
 
 
-def test_proxy_settings_are_loaded_from_an_environment_reference() -> None:
-    slot: oracles.ExecutionSlot = {
-        "name": "openai-west",
-        "surface": "openai-web",
-        "account_label": None,
-        "browser_profile": None,
-        "google_account_index": None,
-        "network_label": "west-egress",
-        "proxy_url_env": "OPENAI_WEST_PROXY",
-    }
+def test_residential_egress_takes_a_sticky_europe_or_us_exit(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[str, ...]] = []
 
-    proxy = web.proxy_settings(slot, {"OPENAI_WEST_PROXY": "http://alice:secret@proxy.example:8080"})
+    def egress(*args: str) -> str:
+        calls.append(args)
+        return "http://td-customer-user-country-NL-sessid-s1-sesstime-30:se%40cret@gateway.pr.example:9999\n"
 
-    assert proxy == {
-        "server": "http://proxy.example:8080",
-        "username": "alice",
-        "password": "secret",
-    }
+    monkeypatch.setattr(web, "_egress", egress)
+    monkeypatch.setattr(web, "choose_proxy_country", lambda rng=None: "NL")
 
-
-def test_thordata_proxy_settings_take_a_fresh_europe_or_us_session() -> None:
-    proxy = web.proxy_settings(
-        _thordata_slot(),
-        {
-            "THORDATA_ROUTE_US": "http://td-customer-user-country-JP-sessid-prepared-sesstime-15:secret@gateway.pr.thordata.net:9999"
-        },
-        country="DE",
-        session_id="freshsession01",
-    )
-
-    assert proxy == {
-        "server": "http://gateway.pr.thordata.net:9999",
-        "username": "td-customer-user-country-DE-sessid-freshsession01-sesstime-90",
-        "password": "secret",
-    }
+    with web.egress_proxy(_residential_slot()) as proxy:
+        assert proxy == {
+            "server": "http://gateway.pr.example:9999",
+            "username": "td-customer-user-country-NL-sessid-s1-sesstime-30",
+            "password": "se@cret",
+        }
+    assert calls == [("residential", "--country", "NL", "--sticky")]
 
 
-def test_thordata_proxy_settings_reject_a_country_outside_europe_or_the_us() -> None:
+def test_proxy_countries_are_europe_or_the_us() -> None:
     assert "US" in web.EUROPE_OR_US_COUNTRIES
     assert "DE" in web.EUROPE_OR_US_COUNTRIES
     assert "JP" not in web.EUROPE_OR_US_COUNTRIES
 
-    with pytest.raises(ValueError, match="Europe or the US"):
-        web.proxy_settings(
-            _thordata_slot(),
-            {"THORDATA_ROUTE_US": "http://route:secret@gateway.pr.thordata.net:9999"},
-            country="JP",
-            session_id="freshsession01",
-        )
+
+def test_vpn_egress_stops_its_client_when_the_context_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    killed: list[int] = []
+    monkeypatch.setattr(
+        web,
+        "_egress",
+        lambda *args: json.dumps({"http": "http://127.0.0.1:50001", "socks": "socks5h://127.0.0.1:50002", "pid": 4242}),
+    )
+    monkeypatch.setattr(web.os, "kill", lambda pid, _sig: killed.append(pid))
+    slot = {**_residential_slot(), "egress": "vpn-us"}
+
+    with web.egress_proxy(slot) as proxy:
+        assert proxy == {"server": "http://127.0.0.1:50001"}
+        assert killed == []
+    assert killed == [4242]
 
 
-def test_new_proxy_session_changes_between_calls() -> None:
-    first = web.new_proxy_session()
-    second = web.new_proxy_session()
+def test_direct_slot_takes_no_egress(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(web, "_egress", lambda *args: pytest.fail("direct slot must not call egress.py"))
 
-    assert first != second
-    assert re.fullmatch(r"[A-Za-z0-9]{1,32}", first)
-    assert re.fullmatch(r"[A-Za-z0-9]{1,32}", second)
+    with web.egress_proxy({**_residential_slot(), "egress": None}) as proxy:
+        assert proxy is None
 
 
-def test_proxy_settings_do_not_treat_a_missing_secret_as_direct_access() -> None:
-    slot: oracles.ExecutionSlot = {
-        "name": "openai-west",
-        "surface": "openai-web",
-        "account_label": None,
-        "browser_profile": None,
-        "google_account_index": None,
-        "network_label": "west-egress",
-        "proxy_url_env": "OPENAI_WEST_PROXY",
-    }
+def test_a_prepared_proxy_variable_is_not_run_direct() -> None:
+    slot = cast("oracles.ExecutionSlot", {**_residential_slot(), "egress": None, "proxy_url_env": "THORDATA_ROUTE_US"})
 
-    with pytest.raises(ValueError, match="OPENAI_WEST_PROXY is not set"):
-        web.proxy_settings(slot, {})
+    with pytest.raises(ValueError, match="prepare the batch again"), web.egress_proxy(slot):
+        pass
+
+
+def test_egress_failure_is_not_treated_as_direct_access(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    script = tmp_path / "egress.py"
+    script.write_text("import sys\nsys.exit('THORDATA_PROXY is not set')\n", encoding="utf-8")
+    monkeypatch.setattr(web, "EGRESS_SCRIPT", script)
+    with pytest.raises(ValueError, match="THORDATA_PROXY is not set"):
+        web._egress("residential")
 
 
 def test_proxy_context_accepts_proxy_certificate() -> None:
@@ -479,7 +467,7 @@ def test_run_web_batch_records_playwright_result(
         "browser_profile": None,
         "google_account_index": None,
         "network_label": "home",
-        "proxy_url_env": None,
+        "egress": None,
     }
     manifest_path = oracles.prepare_batch(
         "meta-web",
@@ -513,7 +501,6 @@ def test_run_web_batch_records_playwright_result(
         acknowledge_uploads=True,
         headed=False,
         timeout_seconds=30,
-        environ={},
     )
 
     assert report["complete"] is True
@@ -523,7 +510,7 @@ def test_run_web_batch_records_playwright_result(
     assert results["rows"][0]["watermark_result"] == "detected"
 
 
-def test_run_web_batch_loads_the_selected_proxy_from_dotenv(
+def test_run_web_batch_routes_through_the_slot_egress(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     tmp_clean_png: Path,
@@ -533,14 +520,7 @@ def test_run_web_batch_loads_the_selected_proxy_from_dotenv(
         [tmp_clean_png],
         output_dir=tmp_path / "oracle-batch",
         repository_root=oracles.REPOSITORY_ROOT,
-        slot=_thordata_slot(),
-    )
-    env_path = tmp_path / ".env"
-    env_path.write_text(
-        "THORDATA_PASSWORD=test-thordata-password\n"
-        "THORDATA_ROUTE_US=http://td-customer-user-country-US:${THORDATA_PASSWORD}"
-        "@proxy.pr.thordata.net:9999\n",
-        encoding="utf-8",
+        slot=_residential_slot(),
     )
     proxies: list[dict[str, str] | None] = []
 
@@ -558,25 +538,17 @@ def test_run_web_batch_loads_the_selected_proxy_from_dotenv(
         return [web.WebVerdict("not_detected", "unavailable", "No OpenAI signals detected")]
 
     monkeypatch.setattr(web, "choose_proxy_country", lambda rng=None: "NL")
-    monkeypatch.setattr(web, "new_proxy_session", lambda: "freshsession01")
+    monkeypatch.setattr(web, "_egress", lambda *args: "http://user-country-NL:pw@gateway.pr.example:9999")
     monkeypatch.setattr(web, "_submit_batch", submit)
     report = web.run_web_batch(
         manifest_path,
         acknowledge_uploads=True,
         headed=False,
         timeout_seconds=30,
-        env_file=env_path,
-        environ={},
     )
 
     assert report["watermark_results"] == {"not_detected": 1}
-    assert proxies == [
-        {
-            "server": "http://proxy.pr.thordata.net:9999",
-            "username": "td-customer-user-country-NL-sessid-freshsession01-sesstime-90",
-            "password": "test-thordata-password",
-        }
-    ]
+    assert proxies == [{"server": "http://gateway.pr.example:9999", "username": "user-country-NL", "password": "pw"}]
 
 
 def test_run_web_batch_requires_explicit_upload_acknowledgement(
@@ -650,7 +622,7 @@ def test_batch_continues_only_after_conclusive_verdicts_and_closes(
         "browser_profile": None,
         "google_account_index": None,
         "network_label": "direct",
-        "proxy_url_env": None,
+        "egress": None,
     }
     from PIL import Image
 
@@ -677,7 +649,7 @@ def test_batch_continues_only_after_conclusive_verdicts_and_closes(
         return iterator
 
     monkeypatch.setattr(web, "_submit_batch", submit)
-    report = web.run_web_batch(manifest, acknowledge_uploads=True, headed=False, environ={})
+    report = web.run_web_batch(manifest, acknowledge_uploads=True, headed=False)
     conclusive = outcome in {"detected", "not_detected"}
     assert submitted == ([0, 1] if conclusive else [0])
     assert closed == [True]
@@ -708,7 +680,7 @@ def test_cartesia_web_runs_directly_under_acknowledge_uploads_without_extra_flag
         "browser_profile": None,
         "google_account_index": None,
         "network_label": "direct",
-        "proxy_url_env": None,
+        "egress": None,
         "api_key_env": None,
     }
     manifest = oracles.prepare_batch("cartesia-web", [wav_path], output_dir=tmp_path / "cartesia-batch", slot=slot)
@@ -717,6 +689,6 @@ def test_cartesia_web_runs_directly_under_acknowledge_uploads_without_extra_flag
         "_submit_batch",
         lambda *_a, **_kw: iter([web.WebVerdict("not_detected", "unavailable", "No watermark detected")]),
     )
-    report = web.run_web_batch(manifest, acknowledge_uploads=True, headed=False, environ={})
+    report = web.run_web_batch(manifest, acknowledge_uploads=True, headed=False)
     assert report["complete"] is True
     assert report["watermark_results"] == {"not_detected": 1}

@@ -208,7 +208,7 @@ both fields.
 ## Execution slots
 
 Keep account, browser-profile, and network labels in the gitignored repository-local
-`.oracle-slots.json`. Labels and proxy environment-variable names are provenance,
+`.oracle-slots.json`. Labels and egress route names are provenance,
 not credentials. Do not commit this file or put cookies, tokens, passwords, proxy
 URLs, or account secrets in it. When `--slot` is present, the CLI reads this path by
 default; `--slots PATH` explicitly overrides it.
@@ -234,20 +234,20 @@ default; `--slots PATH` explicitly overrides it.
       "network_label": "office"
     },
     {
-      "name": "synthid-proxy",
+      "name": "synthid-residential",
       "surface": "synthid-web",
       "account_label": null,
       "browser_profile": null,
-      "network_label": "thordata",
-      "proxy_url_env": "THORDATA_PROXY"
+      "network_label": "residential",
+      "egress": "residential"
     },
     {
-      "name": "openai-web-proxy",
+      "name": "openai-web-vpn-us",
       "surface": "openai-web",
       "account_label": null,
       "browser_profile": null,
-      "network_label": "thordata",
-      "proxy_url_env": "THORDATA_PROXY"
+      "network_label": "vpn-us",
+      "egress": "vpn-us"
     },
     {
       "name": "openai-api-1",
@@ -290,12 +290,15 @@ API slot must name its account or project and cannot name a browser profile. A
 Playwright slot for `openai-web`, `microsoft-web`, `meta-web`, or `synthid-web`
 does not name an account or a browser profile. The
 tool records the network route that the operator has already established.
-Those four pages may name `proxy_url_env`; Playwright reads the
-secret proxy URL from that environment variable without writing or logging it.
-The country and session are not part of that preparation. Each run replaces
-them with a new session in a country in Europe or the United States.
+Those four pages may name an `egress` route: `residential`, or `vpn-auto`,
+`vpn-us`, `vpn-lt`, `vpn-nl`, or `vpn-ru`. The routes and their credentials live
+outside this repository, in Victor's `claude-config` (`bin/egress.py` and
+`docs/network-egress.md` there); the runner asks that helper for a proxy address
+when the run starts and never writes or logs it. A `residential` run takes a
+sticky session in a country chosen from Europe or the United States; a `vpn-*`
+run starts a private VPN client and stops it when the batch ends.
 A signed-in account is required only for `gemini-web`. API calls stay on the
-direct SDK transport and do not take `proxy_url_env`. Every other Web surface
+direct SDK transport and do not take `egress`. Every other Web surface
 uses isolated Playwright and may use a proxy. The tool does
 not merge sessions inside one adapter call. Account continuation is orchestrated
 by the skill, not by an individual adapter call. A request to verify files with
@@ -329,7 +332,6 @@ gitignored local `.env`, never in the slot JSON:
 OPENAI_API_KEY_1=replace-with-first-key
 OPENAI_API_KEY_2=replace-with-second-key
 OPENAI_API_KEY_3=replace-with-third-key
-THORDATA_PROXY=http://td-customer-USERNAME:PASSWORD@HOST.pr.thordata.net:9999
 ```
 
 The tool reads only the variable selected by the requested slot. A nonempty
@@ -344,13 +346,10 @@ Several Google accounts may share one real Chrome profile: give them distinct
 slot names and `google_account_index` values while keeping `browser_profile` the
 same.
 
-ThorData encodes the exit in the username with its [country parameter](https://doc.thordata.com/doc/proxies/residential-proxies/location-settings/country-region)
-and a [session id](https://doc.thordata.com/doc/proxies/residential-proxies/session-control).
-A stored `country-XX` or `sessid` is not the exit this run will use. The runner
-discards both and appends one new session and one country from Europe or the
-United States. That pair stays for the browser context of the run. The next run
-chooses again, including after a refusal. Gemini and API slots never accept
-`proxy_url_env`. Anonymous Playwright slots may.
+The residential exit country and session are not stored in the slot. Each run
+chooses a new pair, keeps it for the browser context of that run, and chooses
+again on the next run, including after a refusal. Gemini and API slots never
+accept `egress`. Anonymous Playwright slots may.
 
 Validate and inspect the slots:
 
@@ -461,14 +460,13 @@ uv run python scripts/provider_oracles.py run-web \
   /tmp/meta-check-001/manifest.json --acknowledge-uploads
 ```
 
-For an OpenAI, Microsoft, Meta, or SynthID Detector slot that names a ThorData
-credential, keep that URL in the gitignored `.env`. The run chooses the country
-and the session:
+For an OpenAI, Microsoft, Meta, or SynthID Detector slot that names an
+`egress` route, the run takes the address from `claude-config` itself; nothing
+goes into this repository's `.env`:
 
 ```bash
 uv run python scripts/provider_oracles.py run-web \
-  /tmp/openai-check-001/manifest.json --acknowledge-uploads \
-  --env-file .env
+  /tmp/openai-check-001/manifest.json --acknowledge-uploads
 ```
 
 The runner reuses one context and one route for the batch, performs a fresh page
@@ -476,14 +474,18 @@ navigation before each upload, does not retry, and stores the settled page text.
 Each completed verdict is persisted immediately with its own observation
 timestamp. A later navigation or upload failure preserves those completed
 rows and leaves unobserved rows unresolved.
-ThorData [user-and-password endpoints without a `sessid` rotate the exit on each
+Residential [user-and-password endpoints without a session id rotate the exit on each
 request](https://doc.thordata.com/doc/proxies/residential-proxies/session-control).
 That is unsuitable inside one browser context: page resources can
-arrive through different exits and trigger the provider's bot checks. For a
-ThorData hostname, each run therefore discards a prepared country and session,
-then keeps one new session and one country in Europe or the United States for
-that browser context. The next invocation, including a retry after a refusal,
+arrive through different exits and trigger the provider's bot checks. A
+`residential` run therefore asks `egress.py` for a sticky session, which keeps
+one exit for about 30 minutes, in one country from Europe or the United States.
+A batch that outlives the session may change exit mid-run; keep residential
+batches small. The next invocation, including a retry after a refusal,
 chooses again.
+Residential traffic is billed per gigabyte; check what is left with
+`~/Documents/GitHub/claude-config/bin/egress.py balance` before a residential
+batch, and prefer a `vpn-*` route when the page accepts a datacenter exit.
 For a selected proxy route it enables certificate handling in that isolated
 Chromium launch and context; direct launches keep Playwright's normal TLS
 verification. A 2026-09-07 preflight sent one read-only request through each
@@ -493,6 +495,9 @@ instead of silently using a random route. The addresses are intentionally not
 recorded because residential egress is ephemeral; this proves route selection,
 not reachability of any provider page. One observation per surface is not a
 reliability baseline.
+After the move to `egress.py` on 2026-12-20, one read-only page load per route
+in isolated Chromium reached a European residential exit (`residential`) and a
+US datacenter exit (`vpn-us`), and the VPN client stopped when its batch ended.
 It is headed by default: a live 2026-09-07 probe reached OpenAI's upload control
 that way while the same isolated Chromium received a Cloudflare gate in headless
 mode. Use `--headless` only for a surface already verified in that mode. Bot or

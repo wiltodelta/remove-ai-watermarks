@@ -3,28 +3,35 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import random
 import re
-import secrets
+import signal
+import subprocess
+import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 from urllib.parse import unquote, urlsplit
 
 import provider_oracles as oracles
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
-    from pathlib import Path
+    from collections.abc import Iterator
 
     from playwright.sync_api import Browser, BrowserContext, BrowserType, Page, ProxySettings
 
 log = logging.getLogger(__name__)
 
 PLAYWRIGHT_SURFACES = oracles._automation_keys("playwright")
+# The VPN and residential routes, and their credentials, live in Victor's
+# claude-config; this runner only asks its helper for a proxy address.
+EGRESS_SCRIPT = Path.home() / "Documents/GitHub/claude-config/bin/egress.py"
 # A proxy exit is chosen when the run starts. These are the countries that
 # choice may use: the United States and European ISO codes.
 EUROPE_OR_US_COUNTRIES = (
@@ -50,9 +57,6 @@ EUROPE_OR_US_COUNTRIES = (
     "SE",
     "US",
 )
-_THORDATA_COUNTRY = re.compile(r"-country-[A-Za-z]{2}", re.IGNORECASE)
-_THORDATA_SESSION = re.compile(r"-sessid-[A-Za-z0-9]+", re.IGNORECASE)
-_THORDATA_SESSION_TIME = re.compile(r"-sesstime-\d+", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -259,57 +263,62 @@ def choose_proxy_country(rng: random.Random | None = None) -> str:
     return picker.choice(EUROPE_OR_US_COUNTRIES)
 
 
-def new_proxy_session() -> str:
-    """Return a new ThorData session id. A later call does not reuse it."""
-    return "s" + secrets.token_hex(8)
+def _egress(*args: str) -> str:
+    """Run the claude-config egress helper. Its output carries credentials and is never logged."""
+    completed = subprocess.run(  # noqa: S603 - fixed local script, arguments from a validated route
+        [sys.executable, str(EGRESS_SCRIPT), *args],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if completed.returncode != 0:
+        raise ValueError(f"egress.py {args[0]} failed: {completed.stderr.strip()[-500:]}")
+    return completed.stdout
 
 
-def fresh_thordata_username(username: str, *, country: str, session_id: str) -> str:
-    """Drop a prepared country and session, then attach the ones for this run."""
-    if country not in EUROPE_OR_US_COUNTRIES:
-        raise ValueError("proxy country must be in Europe or the US")
-    if re.fullmatch(r"[A-Za-z0-9]{1,32}", session_id) is None:
-        raise ValueError("proxy session id must be 1-32 ASCII letters or digits")
-    base = _THORDATA_SESSION_TIME.sub("", username)
-    base = _THORDATA_SESSION.sub("", base)
-    base = _THORDATA_COUNTRY.sub("", base).strip("-")
-    return f"{base}-country-{country}-sessid-{session_id}-sesstime-90"
-
-
-def proxy_settings(
-    slot: oracles.ExecutionSlot,
-    environ: Mapping[str, str] = os.environ,
-    *,
-    country: str | None = None,
-    session_id: str | None = None,
-) -> ProxySettings | None:
-    """Resolve a secret proxy URL. A ThorData exit is chosen for this call."""
-    variable = slot.get("proxy_url_env")
-    if variable is None:
-        return None
-    value = environ.get(variable)
-    if not value:
-        raise ValueError(f"proxy environment variable {variable} is not set")
-    parsed = urlsplit(value)
+def _proxy_from_url(url: str) -> ProxySettings:
+    """Split credentials out of the server URL, which Chromium would otherwise ignore."""
+    parsed = urlsplit(url.strip())
     if parsed.scheme not in {"http", "https", "socks5"} or parsed.hostname is None:
-        raise ValueError(f"proxy environment variable {variable} is not a valid HTTP, HTTPS, or SOCKS5 URL")
-    host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
-    server = f"{parsed.scheme}://{host}"
+        raise ValueError("egress.py returned an invalid proxy URL")
+    server = f"{parsed.scheme}://{parsed.hostname}"
     if parsed.port is not None:
         server = f"{server}:{parsed.port}"
     settings: ProxySettings = {"server": server}
     if parsed.username is not None:
-        username = unquote(parsed.username)
-        is_thordata = parsed.hostname.endswith((".thordata.net", ".thordata.online"))
-        if is_thordata:
-            chosen_country = choose_proxy_country() if country is None else country
-            chosen_session = new_proxy_session() if session_id is None else session_id
-            username = fresh_thordata_username(username, country=chosen_country, session_id=chosen_session)
-            log.info("ThorData proxy exit country=%s session=%s", chosen_country, chosen_session)
-        settings["username"] = username
+        settings["username"] = unquote(parsed.username)
     if parsed.password is not None:
         settings["password"] = unquote(parsed.password)
     return settings
+
+
+@contextmanager
+def egress_proxy(slot: oracles.ExecutionSlot) -> Iterator[ProxySettings | None]:
+    """Hold the slot's egress route for one browser context, then release it."""
+    # Manifests prepared before egress routes recorded proxy_url_env in their slot.
+    if cast("dict[str, object]", slot).get("proxy_url_env") is not None:
+        raise ValueError(f"slot {slot['name']} predates egress routes; prepare the batch again")
+    route = slot.get("egress")
+    if route is None:
+        yield None
+    elif route == "residential":
+        # A sticky session keeps every page resource on one exit; a rotating
+        # one trips the providers' bot checks (docs/provider-oracles.md).
+        country = choose_proxy_country()
+        log.info("Residential egress country=%s", country)
+        yield _proxy_from_url(_egress("residential", "--country", country, "--sticky"))
+    else:
+        exit_name = route.removeprefix("vpn-")
+        started = json.loads(_egress("vpn", "--exit", exit_name))
+        log.info("VPN egress exit=%s pid=%s", exit_name, started["pid"])
+        try:
+            yield _proxy_from_url(started["http"])
+        finally:
+            try:
+                os.kill(started["pid"], signal.SIGTERM)
+            except ProcessLookupError:
+                log.warning("VPN egress process %s had already exited", started["pid"])
 
 
 def _new_context(browser: Browser, proxy: ProxySettings | None) -> BrowserContext:
@@ -464,8 +473,6 @@ def run_web_batch(
     acknowledge_uploads: bool,
     headed: bool = True,
     timeout_seconds: float = 120.0,
-    env_file: Path | None = None,
-    environ: Mapping[str, str] = os.environ,
 ) -> dict[str, object]:
     """Run unrecorded rows until a refusal, incomplete result, or transport failure."""
     if not acknowledge_uploads:
@@ -481,8 +488,6 @@ def run_web_batch(
     slot = manifest["slot"]
     if slot is None:
         raise ValueError("Playwright batches require an explicit execution slot")
-    secret_values = dict(environ) if env_file is None else oracles.secret_environment(env_file, environ=environ)
-    proxy = proxy_settings(slot, secret_values)
     pending = [
         (manifest_row, result_row)
         for manifest_row, result_row in zip(manifest["rows"], results["rows"], strict=True)
@@ -491,28 +496,29 @@ def run_web_batch(
     if not pending:
         return oracles.verify_batch(manifest_path, require_complete=True)
     uploads = [manifest_path.parent / row["upload_path"] for row, _result in pending]
-    verdicts = _submit_batch(
-        surface,
-        uploads,
-        proxy,
-        headed=headed,
-        timeout_seconds=timeout_seconds,
-    )
-    try:
-        for (manifest_row, _result), verdict in zip(pending, verdicts, strict=True):
-            checked_at = datetime.now(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
-            oracles.record_result(
-                manifest_path,
-                artifact_id=manifest_row["artifact_id"],
-                watermark_result=verdict.watermark_result,
-                provenance_result=verdict.provenance_result,
-                raw_response=verdict.raw_response,
-                checked_at=checked_at,
-            )
-            if verdict.watermark_result not in {"detected", "not_detected"}:
-                break
-    finally:
-        close = getattr(verdicts, "close", None)
-        if callable(close):
-            close()
+    with egress_proxy(slot) as proxy:
+        verdicts = _submit_batch(
+            surface,
+            uploads,
+            proxy,
+            headed=headed,
+            timeout_seconds=timeout_seconds,
+        )
+        try:
+            for (manifest_row, _result), verdict in zip(pending, verdicts, strict=True):
+                checked_at = datetime.now(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+                oracles.record_result(
+                    manifest_path,
+                    artifact_id=manifest_row["artifact_id"],
+                    watermark_result=verdict.watermark_result,
+                    provenance_result=verdict.provenance_result,
+                    raw_response=verdict.raw_response,
+                    checked_at=checked_at,
+                )
+                if verdict.watermark_result not in {"detected", "not_detected"}:
+                    break
+        finally:
+            close = getattr(verdicts, "close", None)
+            if callable(close):
+                close()
     return oracles.verify_batch(manifest_path)
