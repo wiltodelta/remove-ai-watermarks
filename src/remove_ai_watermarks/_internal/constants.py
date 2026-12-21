@@ -357,6 +357,10 @@ C2PA_AI_VENDORS: tuple[C2paAiVendor, ...] = (
     # over multiple underlying models; kept with the re-signing services so a
     # generating vendor in the chain still wins.
     _vendor(b"Runware", "Runware", "Runware", "Runware", generator_names_platform=False),
+    # Leonardo.Ai signs generated media under "Leonardo.Ai" (claim generator "Leonardo").
+    _vendor(b"Leonardo.Ai", "Leonardo.Ai", "Leonardo.Ai", "Leonardo.Ai", generator_names_platform=False),
+    # Prequel signs AI-enhanced edits under "Prequel Inc" (claim generator "Prequel").
+    _vendor(b"Prequel Inc", "Prequel Inc", "Prequel", "Prequel", generator_names_platform=False),
     _vendor(b"Truepic", "Truepic", None, None),
 )
 

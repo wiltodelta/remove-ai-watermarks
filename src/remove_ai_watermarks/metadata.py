@@ -1942,6 +1942,8 @@ def _strip_with_ffmpeg(source_path: Path, output_path: Path, *, keep_standard: b
         attachment_exclusions.extend(["-map", f"-0:t:{ord_idx}"])
     kept_attachment_tags = ["-map_metadata:s:t", "0:s:t"] if total_attachments > len(c2pa_ords) else []
 
+    suffix = output_path.suffix.lower()
+    wav_exclusions = ["-map", "-0:v"] if suffix == ".wav" else []
     cmd = [
         ffmpeg,
         "-y",
@@ -1951,12 +1953,14 @@ def _strip_with_ffmpeg(source_path: Path, output_path: Path, *, keep_standard: b
         str(source_path),
         "-map",
         "0",
+        *wav_exclusions,
         *attachment_exclusions,
     ]
     # The bare form also blanks chapter titles, which only kept chapters need.
     drop_all = ["-map_metadata", "-1", *kept_attachment_tags, "-map_chapters", "-1"]
     drop_file_and_streams = ["-map_metadata:g", "-1", "-map_metadata:s", "-1", *kept_attachment_tags]
     kept = _ordinary_media_metadata_args(source_path) if keep_standard else []
+    audio_fallback_suffixes = {".mka", ".mp3", ".flac", ".ogg", ".oga", ".opus", ".aac"}
     with atomic_video_output(output_path) as temporary_output:
 
         def run(extra: list[str]) -> subprocess.CompletedProcess[str]:
@@ -1981,6 +1985,12 @@ def _strip_with_ffmpeg(source_path: Path, output_path: Path, *, keep_standard: b
         if kept and (result.returncode != 0 or get_ai_metadata(temporary_output)):
             logger.warning("Ordinary tags could not be kept for %s; retrying without them", source_path)
             result = run([])
+        if suffix in audio_fallback_suffixes and (result.returncode != 0 or get_ai_metadata(temporary_output)):
+            logger.warning(
+                "Attached picture stream prevented clean strip for %s; retrying without video streams",
+                source_path,
+            )
+            result = run(["-map", "-0:v"])
         if result.returncode != 0:
             raise RuntimeError(f"ffmpeg failed to strip metadata from {source_path}: {result.stderr.strip()[:300]}")
     logger.info("Stripped container metadata via ffmpeg -> %s", output_path)

@@ -2809,6 +2809,26 @@ class TestSignalDiscovery20261027Gaps:
                 "OpenAI (ChatGPT / GPT Image / DALL·E / Sora)",
             ),
             (
+                {
+                    "has_c2pa": True,
+                    "issuer": "Leonardo.Ai",
+                    "claim_generator": "Leonardo",
+                    "source_type": "trainedAlgorithmicMedia (AI-generated)",
+                    "ai_source_kind": "generated",
+                },
+                "Leonardo.Ai",
+            ),
+            (
+                {
+                    "has_c2pa": True,
+                    "issuer": "Prequel Inc",
+                    "claim_generator": "Prequel",
+                    "source_type": "compositeWithTrainedAlgorithmicMedia (AI-enhanced)",
+                    "ai_source_kind": "enhanced",
+                },
+                "Prequel",
+            ),
+            (
                 # A Lightroom photo edit under a Magnific Seedream edit: only
                 # Magnific's manifest declares the AI step.
                 {
