@@ -119,6 +119,10 @@ STANDALONE_TEMPLATE_MAP: dict[str, Path] = {
         GITHUB_TEMPLATE_DIR / "raiw_source_classify" / "_internal" / "__init__.py"
     ),
     "examples/filter_hf_dataset.py": GITHUB_TEMPLATE_DIR / "examples" / "filter_hf_dataset.py",
+    "examples/fiftyone.ipynb": GITHUB_TEMPLATE_DIR / "examples/fiftyone.ipynb",
+    "fiftyone_plugin/README.md": GITHUB_TEMPLATE_DIR / "fiftyone_plugin/README.md",
+    "fiftyone_plugin/grid.png": GITHUB_TEMPLATE_DIR / "fiftyone_plugin" / "grid.png",
+    "fiftyone_plugin/sorted.png": GITHUB_TEMPLATE_DIR / "fiftyone_plugin" / "sorted.png",
     "examples/fiftyone_tagger.py": GITHUB_TEMPLATE_DIR / "examples" / "fiftyone_tagger.py",
 }
 STANDALONE_SOURCE_MAP: dict[str, Path] = {

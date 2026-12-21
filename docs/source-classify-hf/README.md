@@ -216,6 +216,8 @@ Install as a [Voxel51 FiftyOne](https://github.com/voxel51/fiftyone-plugins) dat
 fiftyone plugins download https://github.com/wiltodelta/raiw-source-classify
 ```
 
+Before the first run, declare `raiw_version` as a FiftyOne string field so the first result can have an empty version. [Run the FiftyOne notebook](https://github.com/wiltodelta/raiw-source-classify/blob/main/examples/fiftyone.ipynb) to score ten illustrations and verify that two controls stay unscored. See the [plugin guide](https://github.com/wiltodelta/raiw-source-classify/blob/main/fiftyone_plugin/README.md) for setup and field definitions.
+
 Run **RAIW: Classify AI image source (CPU)** with the default field prefix. In a Python session with the same FiftyOne `dataset`, select flagged images whose provider needs review:
 
 ```python
