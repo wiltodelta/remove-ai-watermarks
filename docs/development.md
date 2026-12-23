@@ -14,7 +14,7 @@ Read this reference for environment setup, dependency recovery, CI behavior, and
 - On an unreliable connection, sync `dev` plus only the required feature extras, such as `diffusion`, and run the checks directly instead of downloading every optional learned backend.
 - Run `uv` from the repository root or it may create a bare environment without the project dependencies.
 
-`maintain.sh` starts with `uv sync --all-extras`, so a lean environment is replaced whenever the gate runs. Syncing back down can leave `opencv-python-headless` half-removed: `import cv2` then succeeds against an empty namespace while `cv2.INTER_LINEAR` is gone, which surfaces as a suite that stalls or reports hundreds of unrelated failures. Repair it with `uv sync --frozen --extra dev --reinstall-package opencv-python-headless` rather than re-reading the diff. `opencv-python-headless`, `opencv-python` (from the dev group's `invisible-watermark`) and `opencv-contrib-python` (from PaddleX under `text-draft`, pinned at 4.10.0.84) all install into one `cv2` directory, so the `text-draft` extra and a `[tool.uv]` constraint hold all three at that version. Mixed versions made a fresh `uv sync --all-extras` fail with `partially initialized module 'cv2' has no attribute 'gapi_wip_gst_GStreamerPipeline'` until 2026-10-23; if it reappears after a PaddleX upgrade, move the pin to PaddleX's new version rather than reinstalling packages.
+`maintain.sh` defaults to a deterministic commit gate (`uv sync --frozen --all-extras`, `pyright src/`, `pytest -n auto`, plus a fix-aware lockfile audit when `uv.lock` or `pyproject.toml` changed). Use `./maintain.sh --release` (or `GATE_RELEASE=1`) before a release or tag to run `uv sync --all-extras` and the unconditional fix-aware lockfile audit, and `./maintain.sh --deps` to check `uv-outdated` alongside the security audit. Syncing back down from `--all-extras` to `--extra dev` can leave `opencv-python-headless` half-removed: `import cv2` then succeeds against an empty namespace while `cv2.INTER_LINEAR` is gone, which surfaces as a suite that stalls or reports hundreds of unrelated failures. Repair it with `uv sync --frozen --extra dev --reinstall-package opencv-python-headless` rather than re-reading the diff. `opencv-python-headless`, `opencv-python` (from the dev group's `invisible-watermark`) and `opencv-contrib-python` (from PaddleX under `text-draft`, pinned at 4.10.0.84) all install into one `cv2` directory, so the `text-draft` extra and a `[tool.uv]` constraint hold all three at that version. Mixed versions made a fresh `uv sync --all-extras` fail with `partially initialized module 'cv2' has no attribute 'gapi_wip_gst_GStreamerPipeline'` until 2026-10-23; if it reappears after a PaddleX upgrade, move the pin to PaddleX's new version rather than reinstalling packages.
 
 Pyright is only meaningful with the extras its imports need. Scoped to `src/`, a lean environment reports `TrustMark`, `transformers` and `huggingface_hub` as unresolved, which reads as a type error and is not one; add `--extra trustmark --extra diffusion --extra source-classify` before believing it.
 
@@ -22,12 +22,7 @@ The optional TrustMark decoder downloads weights into its installed package dire
 
 ### Known security-gate blocks
 
-`maintain.sh` treats both vulnerability findings and scanner failures as fatal.
-A success sentence followed by a nonzero scanner exit is still a failed check;
-`tests/test_maintenance.py` exercises that case with isolated command stubs.
-Do not add advisory ignores or suppress the scanner's exit status. Run and
-report Ruff, Pyright scoped to `src/`, and tests separately when security blocks
-the gate.
+`maintain.sh` and the CI `security` job run a fix-aware `uv audit --locked --output-format json` check (or `~/.claude/bin/audit-lockfile.py` when present): every vulnerability is printed without suppression, and the check blocks only when a fixed version is published, an adverse status exists, or the scanner itself fails. `tests/test_maintenance.py` exercises fixable, unfixed, and nonzero-scanner-exit cases with isolated command stubs. Do not add advisory ignores or suppress scanner output. Run and report Ruff, Pyright scoped to `src/`, and tests separately when a fixable security finding blocks the gate.
 
 Rechecked on 2026-10-02 against the locked versions and the advisory sources:
 

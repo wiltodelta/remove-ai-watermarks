@@ -25,9 +25,11 @@ def test_lock_does_not_mix_opencv_builds() -> None:
     assert len(versions) == 1, "OpenCV distributions share cv2 and must use the same build"
 
 
-# Use the shipping CI matrix rather than a second list of supported Python minors.
-MATRIX = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["test"]["strategy"]["matrix"][
-    "include"
+# Use the shipping CI matrices (Linux PR + cross-OS main) rather than a second list.
+_WORKFLOW_JOBS = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+MATRIX = [
+    *_WORKFLOW_JOBS["test"]["strategy"]["matrix"]["include"],
+    *_WORKFLOW_JOBS["test-cross-os"]["strategy"]["matrix"]["include"],
 ]
 
 
