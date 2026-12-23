@@ -836,3 +836,49 @@ def test_context_control_uses_the_effective_checkpoint_tokenizer(tmp_path, monke
     with pytest.raises(ValueError, match="different tokenizer configurations"):
         rank.freeze(bank, tokenizer_file, mismatched, context_weight_model=standalone)
     assert not mismatched.exists()
+
+
+def test_paired_benchmark_accepts_posthoc_classifier_receipts_including_low_cgp_mixed(inputs):
+    manifest, _, reviews, detections = inputs
+    data = json.loads(manifest.read_bytes())
+    data["detectors"] = {"gptzero-5b": 1}
+    for pair in data["pairs"]:
+        pair["detector"] = "gptzero-5b"
+    write(manifest, data)
+
+    old_obs = json.loads(detections.read_bytes())
+    new_obs = []
+    marked_src_sha = bench.text_digest(data["pairs"][0]["marked"]["source"])
+    for row in old_obs:
+        if row["sha256"] == marked_src_sha:
+            # Mixed with cgp < 0.50 must still qualify as detected=True (non-human).
+            new_obs.append(
+                {
+                    "detector": "gptzero-5b",
+                    "sha256": row["sha256"],
+                    "predicted_class": "mixed",
+                    "completely_generated_prob": 0.4785,
+                    "version": "2026-11-04-base",
+                }
+            )
+        else:
+            new_obs.append(
+                {
+                    "detector": "gptzero-5b",
+                    "sha256": row["sha256"],
+                    "predicted_class": "ai" if row["detected"] else "human",
+                    "completely_generated_prob": 0.99 if row["detected"] else 0.02,
+                    "version": "2026-11-04-base",
+                }
+            )
+    write(detections, new_obs)
+
+    run = manifest.parent / "classifier-run"
+    bench.bind(manifest, run)
+    packet = json.loads((run / "blind-pairs.json").read_bytes())
+    write(reviews, {row["id"]: {"faithful": True, "reason": "Verified."} for row in packet})
+    bench.seal(run, reviews)
+    report = bench.score(manifest, run, reviews, detections, baseline="strict")
+    groups = {(row["side"], row["arm"]): row for row in report["groups"]}
+    assert groups["marked", "repair"]["joint"] == 1
+    assert groups["marked", "strict"]["joint"] == 0

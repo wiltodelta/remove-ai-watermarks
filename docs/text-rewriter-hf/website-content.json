@@ -7,8 +7,8 @@
       "Trained on Google Gemma-4-12B with completion-only 9-language SFT on pre-2022 human pairs followed by fact- and Markdown-filtered structural DPO, reaching 0.991 bidirectional NLI across non-English languages and 18/18 exact numeric and list preservation in API mode with 2.6x fewer fact rejections than v7."
     ],
     [
-      "Stronger live GPTZero 5.0b evasion with 3x more clean factual passes",
-      "In 1-shot evaluation on 12 real-world long posts and blogs, 12B-v11 reaches 6/12 (50%) Human on live GPTZero 5.0b (up from 4/12 on v7) and 3/12 strict Human + NLI>=0.80 + exact-number passes (3x higher than v7 and #1 HF jialinyyzz/humanizer, tying abacusai/Smaug-Humanizer while preserving nearly double the exact numbers)."
+      "Strict factual + live GPTZero 5.0b performance across 68 texts",
+      "In 1-shot live GPTZero 5.0b evaluation across 68 texts (28 adversarial H2H + 40 blind held-out), 12B-v11 converts 15/20 (75%) AI-flagged blind texts to Human and leads on strict Human + NLI>=0.80 + exact-number passes (6/28 on H2H vs 4/28 for Smaug and 2/28 for jialinyyzz; 30/68 combined vs 28/68 for Smaug)."
     ],
     [
       "bf16, GGUF, and Apple Silicon MLX 4-bit builds",
@@ -16,7 +16,7 @@
     ],
     [
       "Open weights inside Remove AI Watermarks",
-      "Ships as the default local rewriter for remove-ai-watermarks text invisible (auto-selecting MLX 4-bit on Apple Silicon) and runs standalone with Transformers, MLX, Ollama, llama.cpp, or vLLM under Apache 2.0."
+      "Ships as the default local rewriter for remove-ai-watermarks text invisible (transformers default, --rewriter-backend mlx for Apple Silicon 4-bit, or --rewriter-backend ollama/api) and runs standalone with Transformers, MLX, Ollama, llama.cpp, or vLLM under Apache 2.0."
     ]
   ]
 }

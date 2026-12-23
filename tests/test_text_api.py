@@ -3080,3 +3080,63 @@ def test_cli_api_backend_option_validation(endpoint, tmp_path, monkeypatch, extr
     assert res.exit_code == 2, res.output
     assert error_fragment in res.output
     assert not endpoint.requests
+
+
+def test_chat_completion_client_validates_and_sends_top_p(endpoint):
+    endpoint.body = completion("Guests used the room.")
+    client = api.build_chat_completion_client(
+        base_url=endpoint.url, model="test-model", temperature=1.0, top_p=0.95, seed=7
+    )
+    assert client([{"role": "user", "content": "Visitors used the room."}]) == "Guests used the room."
+    payload = endpoint.requests[0]["payload"]
+    assert payload["temperature"] == 1.0
+    assert payload["top_p"] == 0.95
+    assert payload["seed"] == 7
+    with pytest.raises(ValueError, match="top_p"):
+        api.build_chat_completion_client(base_url=endpoint.url, model="test-model", top_p=0.0)
+
+
+def test_build_text_api_rewriter_uses_native_raiw_mode_for_raiw_models(endpoint):
+    endpoint.body = completion("Guests stayed in the hall for 3 hours.")
+    rewrite = api.build_text_api_rewriter(base_url=endpoint.url, model="wiltodelta/ai-text-humanizer", seed=42)
+    assert getattr(rewrite, "_raiw_native", False) is True
+    out = rewrite("Visitors stayed in the room for 3 hours.")
+    assert out == "Guests stayed in the hall for 3 hours."
+    payload = endpoint.requests[0]["payload"]
+    assert payload["temperature"] == 1.0
+    assert payload["top_p"] == 0.95
+    assert payload["seed"] == 42
+    assert len(payload["messages"]) == 1
+    assert payload["messages"][0]["role"] == "user"
+    assert "[[RAIW_SPAN_" not in payload["messages"][0]["content"]
+
+
+def test_cli_api_and_ollama_route_raiw_models_to_native_rewriter(endpoint, tmp_path):
+    from click.testing import CliRunner
+
+    from remove_ai_watermarks.cli import main
+
+    source = tmp_path / "draft.txt"
+    source.write_text("First paragraph stays clear.\n\nSecond paragraph stays clear.")
+    endpoint.body = completion("Opening paragraph reads cleanly.\n\nClosing paragraph reads cleanly.")
+    runner = CliRunner()
+    res = runner.invoke(
+        main,
+        [
+            "text",
+            "invisible",
+            str(source),
+            "--rewriter-backend",
+            "api",
+            "--rewriter-model",
+            "wiltodelta/raiw-text-rewriter-12b",
+            "--api-url",
+            endpoint.url,
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    payload = endpoint.requests[0]["payload"]
+    assert payload["temperature"] == 1.0
+    assert payload["top_p"] == 0.95
+    assert len(payload["messages"]) == 1
+    assert "First paragraph stays clear.\n\nSecond paragraph stays clear." in payload["messages"][0]["content"]

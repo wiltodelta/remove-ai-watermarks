@@ -93,6 +93,7 @@ def build_chat_completion_client(
     timeout: float = 60.0,
     completion_token_field: Literal["max_completion_tokens", "max_tokens"] | None = None,
     temperature: float | None = None,
+    top_p: float | None = None,
     seed: int | None = None,
     disable_reasoning: bool = False,
 ) -> _ChatCompletion:
@@ -146,6 +147,10 @@ def build_chat_completion_client(
         if type(temperature) not in (int, float) or not math.isfinite(temperature) or temperature < 0:
             raise ValueError("temperature must be a nonnegative finite number.")
         sampling["temperature"] = temperature
+    if top_p is not None:
+        if type(top_p) not in (int, float) or not math.isfinite(top_p) or not 0 < top_p <= 1:
+            raise ValueError("top_p must be a finite number in (0, 1].")
+        sampling["top_p"] = top_p
     if seed is not None:
         if type(seed) is not int:
             raise ValueError("seed must be an integer.")
