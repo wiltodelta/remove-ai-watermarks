@@ -11,6 +11,8 @@ updates:
       - "python"
     groups:
       minor-and-patch:
+        exclude-patterns:
+          - "torch"
         update-types:
           - "minor"
           - "patch"
