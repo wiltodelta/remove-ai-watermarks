@@ -4027,6 +4027,7 @@ audio-detect = [
     { name = "numpy" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "torch" },
 ]
 audio-perth = [
     { name = "librosa", version = "0.11.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -4086,6 +4087,7 @@ dev = [
     { name = "ruff" },
     { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "torch" },
 ]
 diffusion = [
     { name = "accelerate" },
@@ -4295,11 +4297,12 @@ requires-dist = [
     { name = "tokenizers", marker = "extra == 'diffusion'", specifier = ">=0.22,<0.24" },
     { name = "tokenizers", marker = "extra == 'text'", specifier = ">=0.22,<0.24" },
     { name = "torch", marker = "extra == 'audio-codec'", specifier = ">=2.0.0" },
+    { name = "torch", marker = "extra == 'audio-detect'", specifier = "<2.16" },
     { name = "torch", marker = "extra == 'audio-perth'", specifier = ">=2.0.0" },
     { name = "torch", marker = "extra == 'audio-silentcipher'", specifier = ">=2.6" },
     { name = "torch", marker = "extra == 'diffusion'", specifier = ">=2.0.0" },
     { name = "torch", marker = "extra == 'text'", specifier = ">=2.0.0" },
-    { name = "torch", marker = "extra == 'video-detect'", specifier = ">=2.6" },
+    { name = "torch", marker = "extra == 'video-detect'", specifier = ">=2.6,<2.16" },
     { name = "torchaudio", marker = "extra == 'audio-perth'", specifier = ">=2.11" },
     { name = "torchvision", marker = "extra == 'qwen-zimage'", specifier = ">=0.20.0" },
     { name = "transformers", marker = "extra == 'audio-codec'", specifier = ">=5,<6" },

@@ -102,7 +102,8 @@ video = [
     "filelock>=3.20",
 ]
 # Known-message decoding for the pinned public VideoSeal and PixelSeal models.
-video-detect = ["remove-ai-watermarks[video]", "torch>=2.6"]
+# PyTorch 2.16 removed torch.jit.load for these graphs and torch.jit.script used by AudioSeal.
+video-detect = ["remove-ai-watermarks[video]", "torch>=2.6,<2.16"]
 # Audio sample processing stays independent of OpenCV and the ML stack.
 audio = [
     "numpy>=1.24.0; python_version < '3.13'",
@@ -114,6 +115,7 @@ audio = [
 audio-detect = [
     "remove-ai-watermarks[audio]",
     "audioseal==0.2.1",
+    "torch<2.16",
     "huggingface-hub>=0.20.0,<3",
 ]
 # Compatible public WavMark decoding, separate from production provider claims.
