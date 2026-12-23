@@ -1,0 +1,19 @@
+{
+  "name": "remove-ai-watermarks",
+  "owner": {
+    "name": "wiltodelta",
+    "url": "https://github.com/wiltodelta"
+  },
+  "metadata": {
+    "description": "Agent skill and Claude Code plugin for the remove-ai-watermarks CLI.",
+    "version": "1.0.34"
+  },
+  "plugins": [
+    {
+      "name": "remove-ai-watermarks",
+      "description": "Identify and remove AI provenance marks from images, video, audio, and text the user generated or edited. Use when the user asks to strip Gemini sparkles, SynthID, Microsoft InvisMark, Meta Content Seal, C2PA, EXIF/XMP AI metadata, AudioSeal/WavMark/Perth/SilentCipher audio marks, Sora/Veo/Seedance/Doubao/Dola/Hailuo/Vidu/Kling labels, or other AI watermarks, or asks whether a file was AI-generated. Do not use for stock-agency, marketplace, classifieds, or other third-party paid-asset watermarks.",
+      "source": "./skills",
+      "strict": false
+    }
+  ]
+}
