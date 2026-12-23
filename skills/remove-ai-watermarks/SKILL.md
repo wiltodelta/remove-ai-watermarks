@@ -16,9 +16,9 @@ Drive the `remove-ai-watermarks` CLI. Do not invent detections, do not claim a
 file is clean, and do not write a one-off remover when this CLI already covers
 the mark.
 
-This skill must work in any coding harness and with weaker models. Follow the
-checklist. Trust `scripts/probe.py` over guesses about GPU, Python, or
-installers.
+Use the local CLI for this Directory edition. Keep the user's files and text
+on this computer. Do not read credentials or send inputs to external services.
+If a task requires a remote service, explain the limitation and stop.
 
 ## Scope
 
@@ -56,8 +56,8 @@ Copy this checklist and check items off:
 
 ```
 - [ ] 1. Scope is allowed
-- [ ] 2. Probe the machine
-- [ ] 3. Install if the CLI is missing or its pixel stack is
+- [ ] 2. Check the local tools
+- [ ] 3. Install missing dependencies with permission
 - [ ] 4. Identify first unless the user already named a removal
 - [ ] 5. Run one command with -o
 - [ ] 6. Report from the exit code and output path
@@ -67,64 +67,46 @@ Copy this checklist and check items off:
 
 If the mark protects someone else's paid asset, stop.
 
-### 2. Probe
+### 2. Check the local tools
 
-The directory that contains this `SKILL.md` is the skill root. The working
-directory is usually NOT that directory, so pass the probe's full path rather
-than assuming a relative one resolves. Use forward slashes. Try `python3`
-first, then `python`:
+Run these read-only checks in the environment you plan to use.
 
-```bash
-python3 <skill-root>/scripts/probe.py
-python <skill-root>/scripts/probe.py
+```sh
+remove-ai-watermarks --version
+remove-ai-watermarks --help
 ```
 
-The probe takes a few seconds: it runs the installed CLI on a blank image it
-writes itself, because a CLI that exists is not a CLI that works. It checks video
-dependencies through the installed CLI's Python interpreter without loading models.
-An unrecognized launcher leaves video capability `unverified`.
+Check the selected command with `--help` too. For example, run
+`remove-ai-watermarks identify --help`. Help confirms which flags exist.
+Only a successful run confirms that a detector works on the input.
 
-Read the JSON. Do not infer CUDA, ffmpeg, or an installer from the OS name.
+- If the CLI is missing, go to step 3. For a new Python installation,
+  check `python3 --version` or `python --version` and use Python 3.11 through 3.14.
+  Check the chosen installer with `--version`, for example `uv --version`.
+- For audio or video, check `ffmpeg -version` and `ffprobe -version`.
+  If either is missing, check whether the CLI can use its bundled tools
+  on a supported platform. See [installation notes](references/install.md).
+- For images, check the report from `identify` for skipped detectors.
+  Without pixel dependencies, use metadata inspection only. For video,
+  `video identify --no-visible` skips visual checks. State what was skipped.
+- Invisible image removal requires NVIDIA CUDA. Confirm CUDA in the CLI's
+  own environment before using it. A GPU name alone is insufficient.
+  If CUDA is unavailable or uncertain, skip invisible image removal and
+  use separate visible and metadata commands for the requested stages.
 
-- `pixel_stack` = `missing`: the installed build has no pixel dependencies.
-  Metadata-only routes still answer: `identify`, `metadata`,
-  `batch --mode metadata`, `video metadata`, `video identify --no-visible`, and
-  `video batch --mode metadata`. The identify routes skip visible detectors and
-  say so in their caveats, so read those caveats rather than a quiet verdict. Go
-  to step 3 before running a pixel command.
-- `pixel_stack` = `unknown`: the check gave an unrecognized result. Do not
-  claim a command will work; run it and read the real error.
-- `advice.upgrade_cli` present: the installed CLI is older than this skill's
-  documented surface. Upgrade before reporting a flag as broken.
-- `advice.invisible_images` = `unavailable_no_cuda`: do not run `invisible`
-- `advice.image_all` = `do_not_run_writes_nothing`: do not run `all` or
-  `batch --mode all`. Those commands write no file when the invisible extra is
-  installed but CUDA is missing.
-- `advice.image_all` = `partial_writes_visible_and_metadata`: `all` is still
-  worth running. Without the invisible extra it skips that stage, writes the
-  visible+metadata result and exits 1. Report the file AND the stage it could
-  not do; do not call the exit code a failure.
-- `advice.no_cuda_fallback` is https://raiw.cc. Offer that for invisible image
-  work. Do not invent a CPU or MPS profile.
-
-If the user does not want a local install, skip to raiw.cc. Visible mark and
-metadata removal are free there up to 12 MP; above that size, and for invisible
-removal, it is paid and runs on a GPU. Do not quote a price: check the site.
+If a check cannot run, report what remains unknown. Ask before installing
+software or downloading model weights. If the user declines, stop the
+affected step.
 
 ### 3. Install
 
-For image or visual-video work, install when `cli.found` is false OR
-`pixel_stack` is `missing`. For audio work, use `audio_invisible` advice and
-install `audio-detect` for verification or `audio` for explicitly unverified
-processing; a missing pixel stack does not block audio. A present binary is not
-enough: a base-only package carries no pixel dependencies. `visible`, `erase`,
-`all`, pixel-processing
-`batch` modes, full `video identify`, and the video pixel-processing commands
-stop with an install hint. The metadata-only routes listed in step 2 still work.
-Reinstalling with the appropriate extra fixes the pixel commands.
+Install only the extras the selected command needs. For visible image checks,
+use `visible`. For audio, choose the decoder for the requested scheme.
+Use `audio` alone only for explicitly unverified processing. Missing image
+dependencies do not block audio work.
 
 Before running the selected operation, tell the user which local dependencies
-it needs and what the probe found. For PNG metadata alone, the base CLI on CPU
+it needs and which checks passed. For PNG metadata alone, the base CLI on CPU
 suffices. Include `visible` for visible image checks and name any missing
 tools or hardware that limit the report.
 
@@ -136,23 +118,23 @@ Homebrew / uv / pipx / pip commands. Default extra is `visible`. Always quote ex
 
 Default: inspect first.
 
-| User goal | Command | Stop if probe says |
+| User goal | Command | Requirements and limits |
 | --- | --- | --- |
-| What is on this file? | `identify`, `video identify`, or `text identify` | use `video identify --no-visible` when `pixel_stack=missing` |
+| What is on this file? | `identify`, `video identify`, or `text identify` | use `video identify --no-visible` when pixel dependencies are missing |
 | Known visible AI label on an image | `visible` | |
 | User-supplied box on their own image or video | `erase` or `video erase` | video needs the `video` extra |
 | AI metadata only | `metadata`, `video metadata`, `audio metadata`, or `text metadata` (default checks only; pass `--remove` to strip) | `audio metadata` requires ffmpeg and ffprobe |
-| Known visible AI label on video | `video visible` or `video all` | `video_visible=needs_video_extra`, `needs_ffmpeg`, or `unverified` |
-| Invisible image / image SynthID | `invisible` | `invisible_images=unavailable_no_cuda` |
+| Known visible AI label on video | `video visible` or `video all` | requires `video`, FFmpeg and ffprobe |
+| Invisible image / image SynthID | `invisible` | requires confirmed NVIDIA CUDA |
 | Owned Seedance video | `all <clip.mp4>` or `video all --invisible` (default `--profile auto` routes ByteDance/Seedance 8-bit SDR and 10-bit HEVC/HDR clips automatically to `wan21-seedance` on BF16 NVIDIA CUDA or Apple Silicon MPS with `>= 16 GiB` RAM, or `seedance` on CPU / `< 16 GiB` MPS) | `video,diffusion` required; `wan21-*` requires CUDA or MPS |
 | Owned Meta AI video with source provenance | `video all --invisible`; the automatic 2D path uses an adaptive guide and recognizes Meta AI audio provenance for DAC | `video,diffusion`; runtime audio status stays unverified for proprietary signals |
-| Video SynthID | `all <clip.mp4>`, `video invisible`, or `video all --invisible` (default `--profile auto` selects `wan21-synthid` on BF16 NVIDIA CUDA or Apple Silicon MPS with `>= 16 GiB` RAM for eligible `.mp4`/`.mov`/`.m4v`/`.mkv`/`.webm`/`.avi`/`.flv` clips, or 2D `synthid` fallback otherwise, and cleans SynthID audio tracks via 44.1 kHz `dac` automatically when `[video,diffusion]` is installed; pass `--no-audio-invisible` to keep audio copied unchanged) | `video_invisible=needs_video_and_diffusion_extras`, `needs_ffmpeg`, or `unverified` |
+| Video SynthID | `all <clip.mp4>`, `video invisible`, or `video all --invisible` (default `--profile auto` selects `wan21-synthid` on BF16 NVIDIA CUDA or Apple Silicon MPS with `>= 16 GiB` RAM for eligible `.mp4`/`.mov`/`.m4v`/`.mkv`/`.webm`/`.avi`/`.flv` clips, or 2D `synthid` fallback otherwise, and cleans SynthID audio tracks via 44.1 kHz `dac` automatically when `[video,diffusion]` is installed; pass `--no-audio-invisible` to keep audio copied unchanged) | requires `video,diffusion`, FFmpeg and ffprobe |
 | Public VideoSeal, PixelSeal, or ChunkySeal with an independent encoder message | `video message identify` then `video message remove` (`video message detect` for a blind public-model presence check) | requires `video-detect`, plus `diffusion` for VAE; no AI-origin verdict |
 | Inspect audio | `audio identify` | use `--no-invisible` for metadata-only inspection; ffmpeg and ffprobe are required |
-| Compatible public AudioSeal, WavMark, Perth v1, or experimental SilentCipher audio patterns | `audio invisible` or `audio all --invisible` (`--scheme auto`, `audioseal`, `wavmark`, `perth`, `silentcipher`, or `all`) | install `audio-detect`, `audio-wavmark`, `audio-perth`, or `audio-silentcipher` for verification; `audio_stack` only checks the CPU processor |
+| Compatible public AudioSeal, WavMark, Perth v1, or experimental SilentCipher audio patterns | `audio invisible` or `audio all --invisible` (`--scheme auto`, `audioseal`, `wavmark`, `perth`, `silentcipher`, or `all`) | install `audio-detect`, `audio-wavmark`, `audio-perth`, or `audio-silentcipher` for verification |
 | Everything on an audio file | `audio all` (add `--invisible` for compatible waveform watermarks) | needs ffmpeg and ffprobe; add decoder extras for `--invisible` |
 | Text token watermark / full text clean | `text invisible` or `text all` | `text invisible` and `text all --invisible` need `text` for Transformers (`diffusion` remains compatible), or `text-mlx` on Apple silicon (defaults to `wiltodelta/raiw-text-rewriter-12b-mlx-4bit`); see the Text section of `references/commands.md` |
-| Everything on an image | `all` | `image_all=do_not_run_writes_nothing` |
+| Everything on an image | `all` | use separate stages if CUDA is unavailable or uncertain |
 | A directory | `batch`, `video batch`, or `audio batch` | same as the mode |
 | No signal found, user still wants a provider guess | `classify-source` | it is a guess, not provenance |
 
@@ -167,8 +149,8 @@ Flags and mark names: [references/commands.md](references/commands.md). Read
 that file only when you need a flag, a mark key, or a video recipe.
 
 Audio defaults require a compatible source positive and a fully negative saved
-output. Inspect first. `processor_ok_decoder_unverified` confirms only the
-processor, not a usable or compatible decoder. Install `audio-detect` for the
+output. Inspect first. A working audio processor does not establish that the
+decoder is available. Install `audio-detect` for the
 open AudioSeal check, `audio-wavmark` for `--scheme wavmark`, or `audio-perth`
 for `--scheme perth`, or `audio-silentcipher` for `--scheme silentcipher`. `--scheme all`
 checks all named models and requires all requested decoders for a complete negative.
@@ -252,7 +234,7 @@ its metadata proxy is gone. Repeat that caveat; do not summarize it away.
 
 Input: "Check my `photo.png` for provenance and metadata without changing it."
 
-Action: probe the machine, then run:
+After step 2, run the following command.
 
 ```bash
 remove-ai-watermarks identify photo.png
@@ -287,7 +269,7 @@ For example, if only the generation parameters disappeared:
 
 Input: "Remove the Gemini sparkle from my `generated.png`."
 
-Action: after a successful probe, run:
+After checking the CLI and the `visible` extra, run the following command.
 
 ```bash
 remove-ai-watermarks visible generated.png --mark gemini -o generated-clean.png
@@ -304,18 +286,17 @@ was written.
 
 Input: "Remove SynthID from my image."
 
-Action: run the probe first. If it reports
-`invisible_images=unavailable_no_cuda`, do not run `invisible` locally.
+If the local checks confirm that CUDA is unavailable, skip `invisible`.
 
 Output:
 
 > Invisible image removal needs NVIDIA CUDA, which is unavailable on this
-> machine. No local removal ran. You can use https://raiw.cc instead.
+> machine. No local removal ran. Your file is unchanged.
 
 ## Gotchas
 
-- Without CUDA, `all` does one of two opposite things, and only the probe knows
-  which. With the invisible extra installed it writes nothing and exits 1, so
+- Without CUDA, the result of image `all` depends on the installed extras.
+  With the invisible extra installed it writes nothing and exits 1, so
   run `visible` and `metadata --remove` separately (if `visible` exits 2 without
   writing a file, run `metadata --remove -o` on the original). Without that extra it skips the
   invisible stage, writes the visible+metadata result and exits 1 anyway. Same

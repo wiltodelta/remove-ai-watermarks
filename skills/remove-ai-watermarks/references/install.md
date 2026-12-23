@@ -7,7 +7,7 @@
 
 ## Installers
 
-Use the first tool `scripts/probe.py` reported as present. Quote every extra
+Check the chosen installer with `--version` before using it. Quote every extra
 list. Forward slashes only.
 
 uv:
@@ -55,25 +55,17 @@ older or explicitly metadata-only build; it does not mean Homebrew lacks extras.
 Without pixel extras, `batch --mode metadata`, `video metadata`,
 `video identify --no-visible`, and `video batch --mode metadata` still work.
 
-After installing, rerun `scripts/probe.py` and confirm `pixel_stack` is `ok`
-before promising a command will work.
+After installation, repeat step 2 of SKILL.md. Run the requested inspection
+and read its caveats before reporting which detectors ran.
 
-Tool installs (uv tool, pipx, Homebrew) isolate their Python environments. For
-library-only options, create an application virtual environment and install the
-needed extras there, or run a script without changing the current project:
-
-```bash
-uv run --no-project --python 3.12 --with "remove-ai-watermarks[all,text-draft]" python script.py
-```
+For local library features, use a separate virtual environment with the
+required extras. A CLI installed with uv tool, pipx or Homebrew runs in its
+own environment.
 
 Read the [Python API guide](https://github.com/wiltodelta/remove-ai-watermarks/blob/main/docs/python-api.md)
 for signatures and constraints. OCR proposals need operator verification before
-they become verified-text manifests. Installing the Agent Skill through skills.sh,
-ClawHub, or a plugin copies the same instructions; it does not install the Python
-package or model weights. Probe and install the requested backend in every harness.
-
-Read this file when the probe says the CLI is missing, the extra is wrong,
-ffmpeg is missing, or the user asked about Homebrew, pipx, or pip.
+they become verified-text manifests. Installing the Directory plugin provides
+instructions only. Check the local CLI, extras and model weights separately.
 
 ## Extra list
 
@@ -115,8 +107,8 @@ Windows x64, macOS 12+ Intel/Apple Silicon, and Linux glibc 2.28+ x64/ARM64.
 No separate FFmpeg installation is needed there. The library prefers a complete
 system FFmpeg/ffprobe pair, then uses the bundle without changing `PATH` or
 fetching executables at runtime. First use extracts into the user cache, so the package directory can be read-only.
-The probe checks bundle availability inside the CLI interpreter, without extracting
-it. Image work does not need FFmpeg.
+If the system tools are missing, use the requested local inspection to check
+whether the bundle works. Image work does not need FFmpeg.
 
 Invisible image removal refuses CPU and MPS at construction. There is no
 fallback profile.

@@ -224,7 +224,7 @@ reject 2D VAE SynthID tuning flags. Neither performs per-file oracle verificatio
 
 Unlike the image path, `video invisible`, `video all` and `video batch` do
 accept `--device [auto|cuda|mps|cpu]`. Leave it at `auto`. Set it only when the
-user names a device, and never to claim a device the probe did not report.
+user names a device and you can confirm it is available.
 
 Without `-o`, video commands write `<source>_clean` and keep the original.
 Output extension must match the input container.
@@ -334,7 +334,7 @@ unwatermarked local causal LM (default Transformers backend with
 `wiltodelta/raiw-text-rewriter-12b`, `text` extra; `diffusion` remains
 compatible).
 Since CLI 0.63.0, both regeneration commands accept `--rewriter-model`,
-`--rewriter-backend transformers|mlx|ollama`, `--ollama-url`, and `--strict-residual`. For Apple silicon MLX,
+`--rewriter-backend transformers|mlx|ollama` and `--strict-residual`. For Apple silicon MLX,
 install `text-mlx` and pass `--rewriter-backend mlx` (defaults to
 `wiltodelta/raiw-text-rewriter-12b-mlx-4bit`, overridable via `--rewriter-model`). `text all` requires
 `--invisible` with these options. The MLX backend uses the same acceptance guards
@@ -343,14 +343,12 @@ meaning preservation. These options require a build whose `--help` lists them;
 this pending surface is not a published release claim. This is best-effort:
 invalid candidates can be refused, and a returned rewrite is not a verified
 private-provider watermark removal. Review facts and language before using it.
-For a model already served by local Ollama, install `text-api` and pass
-`--rewriter-backend ollama --rewriter-model <name>`. Use
-`--ollama-timeout <seconds>` to adjust the 185-second timeout per request.
-For an explicit OpenAI-compatible Chat Completions API endpoint (such as
-OpenRouter) with LLM semantic verification and one targeted repair pass,
-install `text-api` and pass
-`--rewriter-backend api --api-url <url> --rewriter-model <model>` with optional
-`--api-key-env <VAR>`, `--verifier-model <model>`, and `--api-timeout <seconds>`.
+For Ollama, confirm that both the model and the server run on this computer.
+Use a locally installed model and a loopback address. Skip Ollama if you
+cannot confirm either condition. The `text-api` extra provides the local
+client. Use `--rewriter-backend ollama --rewriter-model <name>` with
+`--ollama-url http://127.0.0.1:11434/v1` for a local server on the default port.
+Use `--ollama-timeout <seconds>` to adjust the timeout.
 Optional `--allow-partial` keeps rejected paragraph clusters unchanged and prints
 `PARTIAL`; it requires regeneration and can leave marked prose. An explicitly
 requested partial output returns 0. All-prose refusal still fails without replacing

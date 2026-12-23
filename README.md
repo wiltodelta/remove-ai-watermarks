@@ -112,10 +112,9 @@ rewriter and its packaged language checker. Local text regeneration also support
 optional Apple silicon MLX models through
 `remove-ai-watermarks[text-mlx]` and
 `--rewriter-backend mlx --rewriter-model /path/to/checkpoint`.
-An explicitly configured API rewriter is available through the
-[Python API](https://github.com/wiltodelta/remove-ai-watermarks/blob/main/docs/python-api.md#optional-api-text-rewriter) with
-`remove-ai-watermarks[text-api]`. The same extra connects the CLI to a
-locally served Ollama model. Review generated prose for factual fidelity.
+For a model running on this computer, install
+`remove-ai-watermarks[text-api]` to connect the CLI to local Ollama.
+Review generated prose for factual fidelity.
 See the [text CLI](https://github.com/wiltodelta/remove-ai-watermarks/blob/main/docs/cli.md#identify-and-clean-text).
 
 Public VideoSeal, PixelSeal, and ChunkySeal video checks and processing
