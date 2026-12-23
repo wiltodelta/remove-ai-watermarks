@@ -49,20 +49,33 @@
     "en12_surrogate_ai": 0.253,
     "en12_trigram_jaccard": 0.215
   },
-  "evaluation_1shot_gptzero_v11_12_real_long": {
-    "version": "2026-11-04-base",
-    "total": 12,
-    "human_count": 6,
-    "mixed_count": 0,
-    "ai_count": 6,
-    "human_rate": 0.5,
-    "mean_cgp": 0.49,
-    "human_and_nli_ge_0_80": 4,
-    "human_and_num_exact": 3,
-    "human_and_both": 3
+  "evaluation_1shot_gptzero_v11_h2h_28": {
+    "versions": ["2026-11-04-base", "2026-11-25-multilingual", "2026-12-16-multilingual"],
+    "total": 28,
+    "human_count": 9,
+    "human_rate": 0.321,
+    "mean_cgp": 0.689,
+    "human_and_nli_ge_0_80": 7,
+    "human_and_num_exact": 6,
+    "human_and_both": 6,
+    "en9_pure_english_human": 3,
+    "en9_pure_english_strict": 1
+  },
+  "evaluation_1shot_gptzero_v11_blind_40": {
+    "versions": ["2026-11-04-base", "2026-12-16-multilingual"],
+    "total": 40,
+    "original_ai_flagged": 20,
+    "human_count_all": 35,
+    "human_count_ai_flagged": 15,
+    "human_rate_ai_flagged": 0.75,
+    "mean_cgp_ai_flagged": 0.269,
+    "human_and_both_all": 24,
+    "human_and_both_ai_flagged": 9,
+    "num_exact_all": 36
   },
   "evaluation_api_mode_18_doc": {
     "total_docs": 18,
+    "live_gptzero_human_docs": 0,
     "num_exact_docs": 18,
     "list_preserved_docs": 18,
     "full_reject_docs": 0,

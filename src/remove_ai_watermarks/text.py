@@ -131,11 +131,19 @@ _TEXT_REWRITE_RAIW_SYSTEM_PROMPT = (
     "polarity, causal claim, and Markdown structure with 100% fidelity. "
     "Do not add new facts, omit existing facts, or include preamble."
 )
+_TEXT_REWRITE_RAIW_PLACEHOLDER_SUFFIX = (
+    " Preserve every [[RAIW_SPAN_k]] token verbatim, once, in its exact position; "
+    "never invent, split, or drop placeholder tokens."
+)
 
 
-def _is_raiw_rewriter_model(model_id: str) -> bool:
+def is_raiw_rewriter_model(model_id: str) -> bool:
     """Return True when ``model_id`` targets a fine-tuned RAIW factual text rewriter."""
-    return "raiw-text-rewriter" in model_id.lower()
+    lowered = model_id.lower()
+    return "raiw-text-rewriter" in lowered or "ai-text-humanizer" in lowered
+
+
+_is_raiw_rewriter_model = is_raiw_rewriter_model
 
 
 DEFAULT_ALPHA_001_Z = 2.3263478740408408
@@ -8221,34 +8229,53 @@ _NATIVE_WRITTEN_NUM_RE = re.compile(
 )
 
 
+_NATIVE_SMALL_CARDINAL_WORDS: dict[str, str] = {
+    word: value for word, value in _WORD_NUMBERS.items() if int(value) <= 20
+}
+_NATIVE_SMALL_CARDINAL_VALUES: frozenset[str] = frozenset(_NATIVE_SMALL_CARDINAL_WORDS.values())
+_NATIVE_SMALL_CARDINAL_RE = re.compile(
+    r"\b(" + "|".join(sorted(_NATIVE_SMALL_CARDINAL_WORDS, key=len, reverse=True)) + r")\b",
+    re.IGNORECASE,
+)
+
+
 def _normalize_native_digits(text: str) -> Counter[str]:
     return Counter(m.replace(",", "") for m in _NATIVE_DIGIT_RE.findall(text))
+
+
+def _native_small_cardinals(text: str) -> Counter[str]:
+    return Counter(_NATIVE_SMALL_CARDINAL_WORDS[m.lower()] for m in _NATIVE_SMALL_CARDINAL_RE.findall(text))
 
 
 def _verify_native_raiw_facts(source_text: str, candidate_text: str) -> bool:
     """Verify concrete facts (digits, dates, URLs, ALL-CAPS terms) for trained RAIW models.
 
     Unlike ``verify_text_rewrite_facts`` (built for untrusted generic models), this allows
-    natural paraphrases such as ``one repo -> a single repo`` or ``stop sitting -> don't sit``
-    while still rejecting dropped or hallucinated numerals, dates, URLs, or ALL-CAPS tokens.
+    natural paraphrases such as ``one repo -> a single repo``, ``five -> 5``, or ``3 -> three``
+    while rejecting dropped or hallucinated numerals, dates, URLs, or ALL-CAPS tokens.
     """
     src_digits = _normalize_native_digits(source_text)
     cand_digits = _normalize_native_digits(candidate_text)
-    if any(cand_digits[num] < count for num, count in src_digits.items()):
-        return False
-    extra_digits = sum((cand_digits - src_digits).values())
-    if extra_digits > len(_NATIVE_WRITTEN_NUM_RE.findall(source_text)):
-        return False
+    src_small = _native_small_cardinals(source_text)
+    cand_small = _native_small_cardinals(candidate_text)
+    for num, missing in (src_digits - cand_digits).items():
+        if num not in _NATIVE_SMALL_CARDINAL_VALUES or cand_small[num] < missing:
+            return False
+    for num, extra in (cand_digits - src_digits).items():
+        if num not in _NATIVE_SMALL_CARDINAL_VALUES or src_small[num] < extra:
+            return False
     src_months = {m[:3].lower() for m in _NATIVE_MONTH_RE.findall(source_text)}
     if src_months:
         cand_months = {m[:3].lower() for m in _NATIVE_MONTH_RE.findall(candidate_text)}
         if not src_months.issubset(cand_months):
             return False
     src_urls = set(_NATIVE_URL_RE.findall(source_text))
-    if src_urls and not src_urls.issubset(set(_NATIVE_URL_RE.findall(candidate_text))):
+    cand_urls = set(_NATIVE_URL_RE.findall(candidate_text))
+    if src_urls != cand_urls:
         return False
     src_caps = set(_NATIVE_ALL_CAPS_RE.findall(source_text))
-    return not src_caps or src_caps.issubset(set(_NATIVE_ALL_CAPS_RE.findall(candidate_text)))
+    cand_caps = set(_NATIVE_ALL_CAPS_RE.findall(candidate_text))
+    return src_caps == cand_caps
 
 
 _MD_LINE_PREFIX_RE = re.compile(
@@ -8324,6 +8351,16 @@ def _apply_local_rewrite_guard(
     return _guard_local_rewrite_candidate(passage, masked_passage, factual_spans, candidate, validator)
 
 
+class _PlaceholderMismatchError(RuntimeError):
+    """Raised when every rewrite attempt drops, duplicates, or invents protected placeholders."""
+
+
+def _has_exact_placeholders(masked_passage: str, candidate: str) -> bool:
+    return sorted(_PLACEHOLDER_LIKE_RE.findall(candidate.strip())) == sorted(
+        _PLACEHOLDER_LIKE_RE.findall(masked_passage)
+    )
+
+
 def build_text_api_rewriter(
     *,
     base_url: str,
@@ -8332,38 +8369,95 @@ def build_text_api_rewriter(
     max_completion_tokens: int = 1024,
     timeout: float = 60.0,
     completion_token_field: Literal["max_completion_tokens", "max_tokens"] | None = None,
+    temperature: float | None = None,
+    top_p: float | None = None,
+    seed: int | None = None,
 ) -> Callable[[str], str]:
     """Build an explicitly configured API rewriter with the shared local guards.
 
-    Pass the callable as ``remove_text_invisible(rewriter=...)``. Each invocation
-    makes one Chat Completions POST, with no transport or quality retries.
-    An outer ``rewrite_validator`` can invoke it again under the existing retry
-    policy. Local processing remains the default. Guard acceptance does not
-    certify full meaning preservation or absence of a provider watermark.
+    Pass the callable as ``remove_text_invisible(rewriter=...)``. For generic
+    models, each invocation makes one Chat Completions POST with fact masking
+    and no transport or quality retries. For fine-tuned RAIW rewriter models
+    (``raiw-text-rewriter*`` or ``ai-text-humanizer``), it uses the native
+    unmasked user-folded prompt, ``1.0 / 0.95`` sampling defaults, up to 3
+    anti-copy/guard attempts, and ``_verify_native_raiw_facts``. Local
+    processing remains the default. Guard acceptance does not certify full
+    meaning preservation or absence of a provider watermark.
     """
     from remove_ai_watermarks.text_api import build_chat_completion_client
 
-    client = build_chat_completion_client(
-        base_url=base_url,
-        model=model,
-        api_key=api_key,
-        max_completion_tokens=max_completion_tokens,
-        timeout=timeout,
-        completion_token_field=completion_token_field,
-    )
-
-    def rewrite_api(passage: str) -> str:
-        masked, facts = _mask_local_rewrite_facts(passage)
-        candidate = client(
-            [{"role": "system", "content": _TEXT_REWRITE_SYSTEM_PROMPT}, {"role": "user", "content": masked}]
+    native_factual = _is_raiw_rewriter_model(model)
+    if not native_factual:
+        client = build_chat_completion_client(
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+            max_completion_tokens=max_completion_tokens,
+            timeout=timeout,
+            completion_token_field=completion_token_field,
+            temperature=temperature,
+            top_p=top_p,
+            seed=seed,
         )
-        checked = _guard_local_rewrite_candidate(passage, masked, facts, candidate, None)
-        if checked is None:
-            log.warning("Text API candidate failed the shared local acceptance guard.")
-            raise RuntimeError("Text API rewrite failed the shared local acceptance checks.")
-        return checked
 
-    return rewrite_api
+        def rewrite_api(passage: str) -> str:
+            masked, facts = _mask_local_rewrite_facts(passage)
+            candidate = client(
+                [{"role": "system", "content": _TEXT_REWRITE_SYSTEM_PROMPT}, {"role": "user", "content": masked}]
+            )
+            checked = _guard_local_rewrite_candidate(passage, masked, facts, candidate, None)
+            if checked is None:
+                log.warning("Text API candidate failed the shared local acceptance guard.")
+                raise RuntimeError("Text API rewrite failed the shared local acceptance checks.")
+            return checked
+
+        return rewrite_api
+
+    default_temp, default_top_p = _local_rewrite_sampling(True)
+    base_temp = default_temp if temperature is None else temperature
+    effective_top_p = default_top_p if top_p is None else top_p
+
+    def rewrite_native_api(passage: str) -> str:
+        prompt_text = _native_prompt_for_passage(_TEXT_REWRITE_RAIW_SYSTEM_PROMPT, passage)
+        messages = [{"role": "user", "content": f"{prompt_text}\n\n{passage}"}]
+        has_placeholders = bool(_PLACEHOLDER_TOKEN_RE.search(passage))
+        placeholder_failures = 0
+        best_fallback: tuple[float, str] | None = None
+        for attempt in range(3):
+            attempt_temp = _local_rewrite_attempt_temperature(
+                base_temp, attempt, has_fallback=best_fallback is not None
+            )
+            attempt_client = build_chat_completion_client(
+                base_url=base_url,
+                model=model,
+                api_key=api_key,
+                max_completion_tokens=max_completion_tokens,
+                timeout=timeout,
+                completion_token_field=completion_token_field,
+                temperature=attempt_temp,
+                top_p=effective_top_p,
+                seed=None if seed is None else seed + attempt,
+            )
+            candidate = attempt_client(messages)
+            if has_placeholders and not _has_exact_placeholders(passage, candidate):
+                placeholder_failures += 1
+                continue
+            checked = _apply_local_rewrite_guard(passage, passage, {}, candidate, None, native_factual=True)
+            if checked is not None:
+                accepted, best_fallback = _accept_or_record_anticopy(
+                    passage, checked, native_factual=True, best_fallback=best_fallback
+                )
+                if accepted is not None:
+                    return accepted
+        if best_fallback is not None:
+            return best_fallback[1]
+        if has_placeholders and placeholder_failures == 3:
+            raise _PlaceholderMismatchError("Text API rewrite dropped or altered protected placeholders.")
+        log.warning("Text API native RAIW candidate failed acceptance checks after 3 attempts.")
+        raise RuntimeError("Text API rewrite failed the shared local acceptance checks.")
+
+    cast("Any", rewrite_native_api)._raiw_native = True
+    return rewrite_native_api
 
 
 _LOCAL_REWRITE_MAX_NEW_TOKENS = 2000
@@ -8402,18 +8496,29 @@ def _uses_user_folded_system_prompt(tokenizer: Any) -> bool:
     if isinstance(template, str) and "<|turn>" in template:
         return True
     name = str(getattr(tokenizer, "name_or_path", "") or "").lower()
-    return any(marker in name for marker in ("raiw-text-rewriter-12b", "gemma-4", "gemma4"))
+    return any(
+        marker in name
+        for marker in ("raiw-text-rewriter-12b", "raiw-text-rewriter-4b", "ai-text-humanizer", "gemma-4", "gemma4")
+    )
+
+
+def _native_prompt_for_passage(system_prompt: str, masked_passage: str) -> str:
+    """Append placeholder-preservation guidance only when protected-span tokens are present."""
+    if system_prompt == _TEXT_REWRITE_RAIW_SYSTEM_PROMPT and _PLACEHOLDER_TOKEN_RE.search(masked_passage):
+        return system_prompt + _TEXT_REWRITE_RAIW_PLACEHOLDER_SUFFIX
+    return system_prompt
 
 
 def _render_local_rewrite_prompt(tokenizer: Any, system_prompt: str, masked_passage: str) -> tuple[str, bool]:
     """Render a ChatML prompt with thinking disabled, falling back to plain text."""
+    effective_prompt = _native_prompt_for_passage(system_prompt, masked_passage)
     if _uses_user_folded_system_prompt(tokenizer):
-        messages = [{"role": "user", "content": f"{system_prompt}\n\n{masked_passage}"}]
+        messages = [{"role": "user", "content": f"{effective_prompt}\n\n{masked_passage}"}]
     else:
-        messages = [{"role": "system", "content": system_prompt}, {"role": "user", "content": masked_passage}]
+        messages = [{"role": "system", "content": effective_prompt}, {"role": "user", "content": masked_passage}]
     uses_chat_template = bool(getattr(tokenizer, "chat_template", None))
     if not uses_chat_template:
-        return f"{system_prompt}\n\nPassage:\n{masked_passage}\n\nRewritten passage:\n", False
+        return f"{effective_prompt}\n\nPassage:\n{masked_passage}\n\nRewritten passage:\n", False
     try:
         prompt = tokenizer.apply_chat_template(
             messages, tokenize=False, add_generation_prompt=True, enable_thinking=False
@@ -8424,7 +8529,9 @@ def _render_local_rewrite_prompt(tokenizer: Any, system_prompt: str, masked_pass
 
 
 _RAIW_ANTICOPY_MIN_WORDS = 40
+_RAIW_ANTICOPY_MIN_CJK_CHARS = 80
 _RAIW_ANTICOPY_MAX_TRIGRAM_JACCARD = 0.42
+_CJK_CHAR_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af]")
 
 
 def _local_rewrite_sampling(native_factual: bool) -> tuple[float, float]:
@@ -8438,13 +8545,21 @@ def _local_rewrite_attempt_temperature(temperature: float, attempt: int, *, has_
 
 
 def _rewrite_trigram_jaccard(source: str, candidate: str) -> float:
-    """Return word-level 3-gram Jaccard similarity between ``source`` and ``candidate``."""
+    """Return word-level 3-gram Jaccard similarity, or character 3-gram Jaccard for CJK."""
     src_words = source.lower().split()
     cand_words = candidate.lower().split()
-    if len(src_words) < 3 or len(cand_words) < 3:
-        return 0.0
-    src_trigrams = set(zip(src_words, src_words[1:], src_words[2:], strict=False))
-    cand_trigrams = set(zip(cand_words, cand_words[1:], cand_words[2:], strict=False))
+    if len(src_words) < _RAIW_ANTICOPY_MIN_WORDS and len(_CJK_CHAR_RE.findall(source)) >= _RAIW_ANTICOPY_MIN_CJK_CHARS:
+        src_chars = re.sub(r"\s+", "", source)
+        cand_chars = re.sub(r"\s+", "", candidate)
+        if len(src_chars) < 3 or len(cand_chars) < 3:
+            return 0.0
+        src_trigrams: set[Any] = {src_chars[i : i + 3] for i in range(len(src_chars) - 2)}
+        cand_trigrams: set[Any] = {cand_chars[i : i + 3] for i in range(len(cand_chars) - 2)}
+    else:
+        if len(src_words) < 3 or len(cand_words) < 3:
+            return 0.0
+        src_trigrams = set(zip(src_words, src_words[1:], src_words[2:], strict=False))
+        cand_trigrams = set(zip(cand_words, cand_words[1:], cand_words[2:], strict=False))
     union = src_trigrams | cand_trigrams
     return len(src_trigrams & cand_trigrams) / len(union) if union else 0.0
 
@@ -8457,7 +8572,13 @@ def _accept_or_record_anticopy(
     best_fallback: tuple[float, str] | None,
 ) -> tuple[str | None, tuple[float, str] | None]:
     """Return ``(accepted, best_fallback)``; retry native RAIW rewrites that copy too closely."""
-    if not native_factual or len(passage.split()) < _RAIW_ANTICOPY_MIN_WORDS:
+    if not native_factual:
+        return checked, best_fallback
+    long_enough = (
+        len(passage.split()) >= _RAIW_ANTICOPY_MIN_WORDS
+        or len(_CJK_CHAR_RE.findall(passage)) >= _RAIW_ANTICOPY_MIN_CJK_CHARS
+    )
+    if not long_enough:
         return checked, best_fallback
     jaccard = _rewrite_trigram_jaccard(passage, checked)
     if jaccard < _RAIW_ANTICOPY_MAX_TRIGRAM_JACCARD:
@@ -8485,6 +8606,8 @@ def _build_mlx_lm_rewriter(
         prompt, _ = _render_local_rewrite_prompt(tokenizer, system_prompt, masked)
         max_new = max(64, min(_LOCAL_REWRITE_MAX_NEW_TOKENS, len(tokenizer.encode(prompt)) * 2))
         best_fallback: tuple[float, str] | None = None
+        has_placeholders = bool(_PLACEHOLDER_TOKEN_RE.search(masked))
+        placeholder_failures = 0
         for attempt in range(3):
             mx.random.seed(seed + attempt)
             attempt_temp = _local_rewrite_attempt_temperature(
@@ -8504,8 +8627,12 @@ def _build_mlx_lm_rewriter(
                 finish_reason = response.finish_reason
             if finish_reason != "stop":
                 continue
+            raw_candidate = "".join(pieces)
+            if has_placeholders and not _has_exact_placeholders(masked, raw_candidate):
+                placeholder_failures += 1
+                continue
             checked = _apply_local_rewrite_guard(
-                passage, masked, facts, "".join(pieces), validator, native_factual=native_factual
+                passage, masked, facts, raw_candidate, validator, native_factual=native_factual
             )
             if checked is not None:
                 accepted, best_fallback = _accept_or_record_anticopy(
@@ -8515,6 +8642,10 @@ def _build_mlx_lm_rewriter(
                     return accepted
         if best_fallback is not None:
             return best_fallback[1]
+        if has_placeholders and placeholder_failures == 3:
+            raise _PlaceholderMismatchError(
+                "Text rewrite dropped or altered protected placeholders after 3 MLX attempts."
+            )
         raise RuntimeError("Text rewrite failed completion, language or acceptance checks after 3 MLX attempts.")
 
     return rewrite
@@ -8551,6 +8682,8 @@ def _build_local_lm_rewriter(
         input_len = int(inputs["input_ids"].shape[1])
         max_new = max(64, min(_LOCAL_REWRITE_MAX_NEW_TOKENS, input_len * 2))
         best_fallback: tuple[float, str] | None = None
+        has_placeholders = bool(_PLACEHOLDER_TOKEN_RE.search(masked_passage))
+        placeholder_failures = 0
         for attempt in range(3):
             cast("Any", torch).manual_seed(seed + attempt)
             attempt_temp = _local_rewrite_attempt_temperature(
@@ -8575,6 +8708,9 @@ def _build_local_lm_rewriter(
             if len(new_tokens) >= max_new and int(new_tokens[-1]) not in stop_ids:
                 continue
             decoded = str(tokenizer.decode(new_tokens, skip_special_tokens=True)).strip()
+            if has_placeholders and not _has_exact_placeholders(masked_passage, decoded):
+                placeholder_failures += 1
+                continue
             checked = _apply_local_rewrite_guard(
                 passage, masked_passage, factual_spans, decoded, validator, native_factual=native_factual
             )
@@ -8586,6 +8722,8 @@ def _build_local_lm_rewriter(
                     return accepted
         if best_fallback is not None:
             return best_fallback[1]
+        if has_placeholders and placeholder_failures == 3:
+            raise _PlaceholderMismatchError("Text rewrite dropped or altered protected placeholders after 3 attempts.")
         raise RuntimeError(
             "Text rewrite failed completeness, extent, fact, script, language, placeholder, "
             "non-identity or validator checks after 3 attempts."
@@ -8658,18 +8796,25 @@ def _rewrite_paragraph_cluster(
     leading_ws = templated[: len(templated) - len(templated.lstrip())]
     trailing_ws = templated[len(templated.rstrip()) :]
     core_text = templated.strip()
-    if len(core_text) > _LOCAL_REWRITE_MAX_CHUNK_CHARS:
-        sub_chunks = _split_long_passage_chunks(core_text)
-        rewritten_pieces = [rewriter(chunk).strip() for chunk in sub_chunks]
-        if any(not piece for piece in rewritten_pieces):
-            raise RuntimeError("Text rewriter returned empty prose.")
-        rewritten_core = " ".join(rewritten_pieces)
-    else:
-        rewritten_core = rewriter(core_text).strip()
-    if not rewritten_core:
+    try:
+        if len(core_text) > _LOCAL_REWRITE_MAX_CHUNK_CHARS:
+            sub_chunks = _split_long_passage_chunks(core_text)
+            rewritten_pieces = [rewriter(chunk).strip() for chunk in sub_chunks]
+            if any(not piece for piece in rewritten_pieces):
+                raise RuntimeError("Text rewriter returned empty prose.")
+            rewritten_core = " ".join(rewritten_pieces)
+        else:
+            rewritten_core = rewriter(core_text).strip()
+    except _PlaceholderMismatchError:
+        if not placeholders:
+            raise
+        rewritten_core = ""
+    if not rewritten_core and not placeholders:
         raise RuntimeError("Text rewriter returned empty prose.")
 
-    if not placeholders or _keeps_placeholder_layout(core_text, rewritten_core, [token for token, _ in placeholders]):
+    if rewritten_core and (
+        not placeholders or _keeps_placeholder_layout(core_text, rewritten_core, [token for token, _ in placeholders])
+    ):
         restored = rewritten_core
         for token, original_text in placeholders:
             restored = restored.replace(token, original_text)
@@ -8870,7 +9015,9 @@ def remove_text_invisible(
     rewritten_characters = 0
 
     block_kinds = {"fenced_code", "math_block", "html_block", "markdown_structure", "list_marker", "whitespace"}
-    merge_para_ws = rewriter is None and not allow_partial and _is_raiw_rewriter_model(resolved_model)
+    merge_para_ws = not allow_partial and (
+        (rewriter is None and _is_raiw_rewriter_model(resolved_model)) or bool(getattr(rewriter, "_raiw_native", False))
+    )
     pending_ws: list[TextSpan] = []
 
     def _flush_cluster() -> None:

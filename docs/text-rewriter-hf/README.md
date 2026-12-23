@@ -48,9 +48,12 @@ model-index:
           - name: API-Mode Exact Numeric & List Preservation (N=18)
             type: accuracy
             value: 100.0
-          - name: Live GPTZero 5.0b Human Rate (Real Long Posts & Blogs, N=12)
+          - name: Live GPTZero 5.0b Human Rate (Blind 40-Text AI-Flagged Cohort, N=20)
             type: accuracy
-            value: 50.0
+            value: 75.0
+          - name: Live GPTZero 5.0b Strict Clean Pass (All 68 H2H + Blind Texts)
+            type: accuracy
+            value: 44.1
 ---
 
 # RAIW Factual AI Text Humanizer 12B (`gemma4-12b-v11-2-dpo`)
@@ -62,8 +65,10 @@ Markdown-filtered deep structural DPO for
 It rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT,
 ZH, JA, KO`) into natural human cadence in **1 shot** while preserving concrete
 facts, numbers, dates, and Markdown structure (`0.991` Non-EN bidirectional NLI,
-`18/18` exact numeric and list preservation in fact-masked API mode, and `3/12`
-strict `Human + NLI>=0.80 + num_exact` passes on live GPTZero 5.0b).
+`18/18` exact numeric and list preservation in fact-masked API mode, `15/20`
+(75.0%) Human conversion on AI-flagged blind held-out texts in live GPTZero 5.0b,
+and `30/68` strict `Human + NLI>=0.80 + num_exact` passes across all 68 live-scanned
+texts).
 
 ![RAIW Text Rewriter 12B AI text humanizer benchmark card](humanizer-card.png)
 
@@ -116,25 +121,30 @@ uv run https://huggingface.co/wiltodelta/raiw-text-rewriter-12b/resolve/main/inf
   pairs), reaching `0.886` reward accuracy and `+0.733` reward margin.
 - **Inference settings:** Gemma-4 canonical template with system instruction
   folded into the user turn, `temperature = 1.0`, `top_p = 0.95`, `bfloat16`
-  on CUDA/MPS (or `0.7 / 0.9` in fact-masked API mode).
+  on CUDA/MPS (and native unmasked mode via `build_text_api_rewriter` / CLI
+  `--rewriter-backend api|ollama` when targeting `raiw-text-rewriter*` or
+  `ai-text-humanizer`).
 
 ## Evaluation
 
 Evaluated **1-shot** (no Best-of-K reranking) head-to-head against our prior
-Qwen3.5-9B models and top open-weight Gemma-4 / Qwen3.5 humanizers on:
-1. **12 real-world long posts & blogs (live GPTZero Model 5.0b `2026-11-04-base` + `mDeBERTa-v3` NLI + exact numeric check)**
-2. **28-text multilingual H2H suite** (`12` long real-world + `16` 9-language genre stress texts)
-3. **18-document fact-masked API-mode suite** (`temperature = 0.7`, `top_p = 0.9`, RAIW `v0.93.7+` deterministic guards)
+Qwen3.5-9B models and top open-weight Gemma-4 humanizers on live GPTZero 5.0b
+(`2026-11-04-base` for EN, `2026-12-16-multilingual` for non-EN):
+1. **28-text adversarial H2H suite** (`9` real long EN + `3` RU posts + `16` multilingual/genre stress texts)
+2. **40-text blind held-out suite** (`20` EN + `20` non-EN across 8 languages; `20/40` originals flagged AI/mixed by GPTZero)
+3. **18-document fact-masked API-mode suite** (fact-masked `0.7 / 0.9` ablation; note: fact-masked API mode scored `0/18` Human on live GPTZero, which is why CLI/API routing for RAIW models uses native unmasked `1.0 / 0.95`)
 
-| Model (1-Shot) | Live **GPTZero 5.0b** Human | `mean_cgp` | Strict `Human + NLI>=0.80 + num` | `ALL NLI` (28) | `Non-EN NLI` | `EN12 num_exact` | `Desklib AI` |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **RAIW `gemma4-12b-v11-2-dpo` (this model)** | **6/12 (50.0%)** | **0.490** | **3/12** | **0.819** | **0.991** | **7/12** | **0.160** |
-| `abacusai/Smaug-Humanizer` (12B Gemma-4) | 8/12 (66.7%) | 0.382 | 3/12 | 0.830 | 0.910 | 4/12 | 0.208 |
-| `jialinyyzz/humanizer` (#1 HF, 12B Gemma-4) | 6/12 (50.0%) | 0.478 | 1/12 | 0.935 | 0.999 | 1/12 | 0.122 |
-| Prior RAIW `qwen35-9b-v9-dpo` | 7/12 (58.3%) | 0.436 | 3/12 | 0.635 | 0.663 | 4/12 | 0.224 |
-| Prior RAIW `qwen35-9b-v7-dpo` (prod) | 4/12 (+2 mixed) | 0.599 | 1/12 | 0.679 | 0.797 | 8/12 | 0.193 |
+| Model (1-Shot) | H2H-28 Human | H2H-28 Strict `H+NLI+num` | Blind-40 AI-Flagged (`N=20`) Human | Blind-40 Strict (`N=20`) | `ALL NLI` (28) | `Non-EN NLI` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **RAIW `gemma4-12b-v11-2-dpo` (this model)** | **9/28 (32.1%)** | **6/28 (#1)** | **15/20 (75.0%)** | **9/20** | **0.819** | **0.991** |
+| `abacusai/Smaug-Humanizer` (12B Gemma-4) | 10/28 (35.7%) | 4/28 | 16/20 (80.0%) | 9/20 | 0.830 | 0.910 |
+| `jialinyyzz/humanizer` (#1 HF, 12B Gemma-4) | 7/28 (25.0%) | 2/28 | — | — | 0.935 | 0.999 |
+| Prior RAIW `qwen35-9b-v9-dpo` | 14/28 (50.0%) | 4/28 | — | — | 0.635 | 0.663 |
+| Compact RAIW `gemma4-e4b-v11-2-dpo` (4B) | 3/28 (10.7%) | 2/28 | — | — | 0.910 | 0.998 |
 
-**18-document fact-masked API-mode reliability (`0.7 / 0.9`, RAIW guards):**
+Note on the 9 pure-English long articles in Suite A (excluding 3 Russian posts previously grouped into the 12-post slice, one of which `12b` translated to English): `12b` scored `3/9` Human (`1/9` strict), and `7/12` Human (`2/12` strict) on the 12 unseen long English articles in Suite B (`Smaug`: `5/9` and `9/12` Human, `1/9` and `3/12` strict).
+
+**18-document fact-masked API-mode factual reliability (`0.7 / 0.9`, RAIW guards; `0/18` live GPTZero Human):**
 - **`fact_fail`:** `8` (2.6x fewer than `qwen35-9b-v7` at `21`, 4.75x fewer than `v9` at `38`)
 - **`unrewritten_spans`:** `9/52 (17.3%)` (down from `28.2%` on `v7`)
 - **`num_exact`:** `18/18 (100%)` · **`list_preserved`:** `18/18 (100%)` · **`full_reject_docs`:** `0` · **`NLI`:** `0.941`

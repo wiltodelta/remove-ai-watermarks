@@ -59,5 +59,6 @@ ollama run hf.co/wiltodelta/raiw-text-rewriter-4b-GGUF:Q4_K_M
 
 ## Evaluation (1-Shot, 9 Languages)
 
-- **28-text multilingual H2H (native):** **`0.910`** ALL bidirectional NLI (`mDeBERTa-v3`), **`0.998`** Non-EN NLI, **`9/12` (75%)** exact numbers on long real-world EN posts/blogs, and **`0.077`** mean Desklib AI probability.
-- **18-document fact-masked API mode (`0.7 / 0.9`, RAIW guards):** **`18/18` (100%)** `doc_fact_ok`, **`18/18` (100%)** `num_exact`, **`18/18` (100%)** `list_preserved`, **`0`** full rejects, **`7`** candidate fact failures (3x fewer than `v7` at `21`), **`25.0%`** unrewritten spans, **`0.969`** NLI.
+- **Scope note:** `4b` is recommended as a fast, compact **token-level watermark scrubber** for 8-16 GB machines. In live GPTZero 5.0b testing on the 28-text adversarial H2H suite it scored **`3/28` (10.7%)** Human (`2/28` strict; `mean_cgp = 0.889`), roughly 3x lower than [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`9/28` Human, `6/28` strict). Use `12b` when post-hoc stylometric detector reduction matters.
+- **28-text multilingual H2H (native):** **`0.910`** ALL bidirectional NLI (`mDeBERTa-v3`), **`0.998`** Non-EN NLI, **`9/12` (75%)** exact numbers on the 12-post slice, and **`0.077`** mean Desklib AI probability.
+- **18-document fact-masked API mode (`0.7 / 0.9`, RAIW guards; `0/18` live GPTZero Human):** **`18/18` (100%)** `doc_fact_ok`, **`18/18` (100%)** `num_exact`, **`18/18` (100%)** `list_preserved`, **`0`** full rejects, **`7`** candidate fact failures (3x fewer than `v7` at `21`), **`25.0%`** unrewritten spans, **`0.969`** NLI.

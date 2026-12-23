@@ -598,6 +598,13 @@ second rejection aborts before writing.
 With Ollama, `--rewrite-spans` sends each unlocked prose span as a single
 slot. The model can split or combine sentences within the span. The
 document fact check and exact protection of locked spans still apply.
+
+When `--rewriter-model` targets a fine-tuned RAIW model (`raiw-text-rewriter*`
+or `ai-text-humanizer`), both `--rewriter-backend api` (without
+`--verifier-model`) and `--rewriter-backend ollama` (without
+`--strict-residual` or `--rewrite-spans`) route through `build_text_api_rewriter`
+in native unmasked mode (`temperature = 1.0`, `top_p = 0.95`, user-folded
+prompt, paragraph merging, and native fact/anti-copy guards).
 The Ollama adapter preserves leading bold Markdown step labels and their
 spacing when it rewrites the text that follows them.
 Use the flag with `text invisible` or `text all --invisible`. It is

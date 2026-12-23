@@ -303,7 +303,9 @@ def _trial_values(trial: Trial) -> list[str]:
     ]
 
 
-def _observations(path: Path, trials: list[Trial]) -> tuple[dict[tuple[str, str], dict[str, Any]], str]:
+def _observations(
+    path: Path, trials: list[Trial], minimum: dict[str, int] | None = None
+) -> tuple[dict[tuple[str, str], dict[str, Any]], str]:
     receipts, digest = _read(path)
     if not isinstance(receipts, list):
         raise ValueError("Expected a list of detector receipts.")
@@ -314,15 +316,35 @@ def _observations(path: Path, trials: list[Trial]) -> tuple[dict[tuple[str, str]
             not isinstance(row, dict)
             or not isinstance(row.get("detector"), str)
             or not isinstance(row.get("sha256"), str)
-            or type(row.get("detected")) is not bool
-            or type(row.get("positions")) is not int
-            or row["positions"] < 0
         ):
-            raise ValueError("Each detector receipt requires detector, sha256, detected and positions.")
+            raise ValueError("Each detector receipt requires detector and sha256.")
+        is_token_receipt = (
+            type(row.get("detected")) is bool and type(row.get("positions")) is int and row["positions"] >= 0
+        )
+        predicted_class = row.get("predicted_class")
+        cgp = row.get("completely_generated_prob")
+        version = row.get("version")
+        is_classifier_receipt = (
+            predicted_class in {"human", "mixed", "ai"}
+            and isinstance(cgp, (int, float))
+            and not isinstance(cgp, bool)
+            and 0.0 <= float(cgp) <= 1.0
+            and isinstance(version, str)
+            and bool(version.strip())
+        )
+        if not is_token_receipt and not is_classifier_receipt:
+            raise ValueError(
+                "Each detector receipt requires detector, sha256, and either (detected, positions) "
+                "or (predicted_class, completely_generated_prob, version)."
+            )
+        normalized = dict(row)
+        if is_classifier_receipt and not is_token_receipt:
+            normalized["detected"] = predicted_class != "human"
+            normalized["positions"] = (minimum or {}).get(row["detector"], 1)
         key = (row["detector"], row["sha256"])
         if key not in expected or key in observations:
             raise ValueError("Unexpected or duplicate detector receipt.")
-        observations[key] = row
+        observations[key] = normalized
     if observations.keys() != expected:
         raise ValueError(f"Missing {len(expected - observations.keys())} detector receipts.")
     return observations, digest
@@ -433,7 +455,7 @@ def score(
     labels, review_digest, packet_digest = _sealed_reviews(
         run, reviews, trials, manifest_digest, second_reviews=second_reviews
     )
-    observations, detector_digest = _observations(detections, trials)
+    observations, detector_digest = _observations(detections, trials, minimum)
 
     for trial in trials:
         control = observations[trial.detector, text_digest(trial.source)]

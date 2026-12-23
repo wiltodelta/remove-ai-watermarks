@@ -56,7 +56,7 @@ model-index:
 
 Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`google/gemma-4-12B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio** (mirrored identically at [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer) and [`wiltodelta/raiw-text-rewriter-12b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-GGUF)).
 
-Rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT, ZH, JA, KO`) into natural human cadence in **1 shot** while preserving concrete facts, numbers, dates, and Markdown structure (`0.991` Non-EN bidirectional NLI, `18/18` exact numbers and lists in fact-masked API mode, `6/12` Human on live GPTZero 5.0b with `3/12` strict `Human + NLI>=0.80 + num_exact`).
+Rewrites AI-generated prose across **9 languages** (`EN, RU, DE, FR, ES, PT, ZH, JA, KO`) into natural human cadence in **1 shot** while preserving concrete facts, numbers, dates, and Markdown structure (`0.991` Non-EN bidirectional NLI, `15/20` (75.0%) Human conversion on AI-flagged blind held-out texts in live GPTZero 5.0b, and `6/28` strict `Human + NLI>=0.80 + num_exact` on the 28-text adversarial H2H suite).
 
 ![RAIW Text Rewriter 12B AI text humanizer benchmark card](humanizer-card.png)
 

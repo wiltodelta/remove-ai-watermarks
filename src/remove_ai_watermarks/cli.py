@@ -2929,6 +2929,7 @@ class _TextRewriteOptions(TypedDict, total=False):
     allow_partial: bool
     rewriter_backend: Literal["transformers", "mlx"]
     rewriter_model: str
+    rewriter: Callable[[str], str]
     document_rewriter: Callable[[tuple[str, ...]], tuple[str, ...]]
     document_validator: Callable[[str, str], bool]
     document_repairer: Callable[[tuple[str, ...], tuple[str, ...]], tuple[str, ...] | None]
@@ -3000,6 +3001,21 @@ def _text_rewrite_options(
             if api_key is None:
                 raise click.UsageError(f"Environment variable {env_name!r} is not set or empty")
 
+        from remove_ai_watermarks.text import build_text_api_rewriter, is_raiw_rewriter_model
+
+        if verifier_model is None and is_raiw_rewriter_model(model):
+            return {
+                "allow_partial": allow_partial,
+                "rewriter": build_text_api_rewriter(
+                    base_url=api_url,
+                    model=model,
+                    api_key=api_key,
+                    max_completion_tokens=2000,
+                    timeout=90.0 if api_timeout is None else api_timeout,
+                    seed=seed,
+                ),
+            }
+
         from remove_ai_watermarks.text_api import build_text_api_verified_rewriter
 
         callbacks = build_text_api_verified_rewriter(
@@ -3035,10 +3051,23 @@ def _text_rewrite_options(
     if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "::1"}:
         raise click.UsageError("--ollama-url must be an HTTP URL on a loopback address")
 
+    from remove_ai_watermarks.text import build_text_api_rewriter, is_raiw_rewriter_model
     from remove_ai_watermarks.text_api import build_text_api_document_rewriters, build_text_api_strict_residual_rewriter
 
     limit_field = "max_tokens"
     timeout = 185 if ollama_timeout is None else ollama_timeout
+    if not strict_residual and not rewrite_spans and is_raiw_rewriter_model(model):
+        return {
+            "allow_partial": allow_partial,
+            "rewriter": build_text_api_rewriter(
+                base_url=base_url,
+                model=model,
+                max_completion_tokens=2000,
+                completion_token_field=limit_field,
+                timeout=timeout,
+                seed=seed,
+            ),
+        }
     if strict_residual:
         return {
             **build_text_api_strict_residual_rewriter(
