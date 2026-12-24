@@ -1,2 +1,2 @@
-raiw-source-classify>=0.13.0
+raiw-source-classify>=0.13.1
 pillow-heif>=0.16

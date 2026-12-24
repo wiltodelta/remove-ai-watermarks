@@ -168,4 +168,4 @@ __all__ = [
 try:
     __version__ = _package_version("raiw-source-classify")
 except PackageNotFoundError:
-    __version__ = "0.13.0"
+    __version__ = "0.13.1"
