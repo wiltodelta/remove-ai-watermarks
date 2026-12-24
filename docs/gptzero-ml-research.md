@@ -791,3 +791,31 @@ Real-world evaluation on modern 2026 content (social posts, clinical/health blog
   - **Surrogate reranking negative result:** after `v9` trained against the surrogate, out-of-distribution Goodhart shift dropped surrogate AUC on unseen `v9` outputs to `0.5332`, so 1-shot `v9` (`66.7%`) beat surrogate Best-of-4 (`54.2%`); runtime stays pure 1-shot with zero reranker overhead.
   - **Library alignment (`v0.93.3`):** raised native `raiw-text-rewriter-*` default sampling in `_local_rewrite_sampling` from `(0.85, 0.92)` to `(1.0, 0.95)` (anti-copy retry cap `1.08`, `+0.04` step) after end-to-end MLX 4-bit verification confirmed `t=1.02` flips medical blogs from `AI` to `0.000–0.003 Human` with exact digits preserved.
   - **Artifacts on Modal Volume (`raiw-style-rewriter`):** `bf16` (`/vol/models/qwen35-9b-v9-dpo`), `GGUF` (`/vol/quantized/qwen35-9b-v9-gguf`), `MLX 4-bit` (`/vol/quantized/qwen35-9b-v9-mlx-4bit`).
+
+### 7.9 Generations 11–13 (Gemma-4 12B & E4B): Full Live GPTZero 5.0b Audit and v12/v13 Ablations
+
+Following the base-model switch to `google/gemma-4-12B-it` (`wiltodelta/raiw-text-rewriter-12b`, checkpoint `gemma4-12b-v11-2-dpo`) and `google/gemma-4-E4B-it` (`wiltodelta/raiw-text-rewriter-4b`, checkpoint `gemma4-e4b-v11-2-dpo`), we ran a 266-scan live GPTZero 5.0b audit (`2026-11-04-base` EN + `2026-12-16-multilingual` non-EN), an end-to-end shipped-pipeline seed-variance check, and two follow-up training ablations (`v12-dpo`, `v13-dpo`).
+
+#### Live GPTZero 5.0b Head-to-Head (`N = 28` Adversarial H2H + `N = 40` Blind Held-Out + `N = 18` Fact-Masked API)
+
+| Model (1-Shot) | H2H-28 Human | H2H-28 Strict `H+NLI+num` | Blind-20 AI-Flagged Human | Blind-20 `mean_cgp` | Blind-20 `NLI` | Blind-20 Strict `H+NLI+num` | 12 Long EN Human | `Jaccard` (EN 12) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| **`gemma4-12b-v11-2-dpo` (published)** | 9/28 (32.1%) | **6/28 (#1)** | 15/20 (75.0%) | 0.269 | 0.727 | 9/20 | 7/12 (58.3%) | 0.282 |
+| `abacusai/Smaug-Humanizer` (12B Gemma-4) | 10/28 (35.7%) | 4/28 | **16/20 (80.0%)** | **0.214** | 0.724 | 9/20 | **9/12 (75.0%)** | **0.201** |
+| `jialinyyzz/humanizer` (#1 HF, 12B Gemma-4) | 7/28 (25.0%) | 2/28 | — | — | — | — | — | — |
+| `qwen35-9b-v9-dpo` (legacy 9B) | **14/28 (50.0%)** | 4/28 | — | — | — | — | — | — |
+| `gemma4-e4b-v11-2-dpo` (compact 4B) | 3/28 (10.7%) | 2/28 | — | — | — | — | — | — |
+| `gemma4-12b-v12-dpo` (ablation, not shipped) | — | — | 11/20 (55.0%) | 0.442 | **0.790** | **10/20** | 4/12 (33.3%) | 0.337 |
+| `gemma4-12b-v13-dpo` (ablation, not shipped) | — | — | 11/20 (55.0%) | 0.463 | 0.675 | 7/20 | 4/12 (33.3%) | 0.520 |
+
+Key verified findings:
+
+- **Published `v11.2` leads on strict clean passes across all 68 live-scanned texts (`30/68` vs `28/68` for `Smaug`)**, and `4b` (`3/28 = 10.7%`, `mean_cgp = 0.889`) is scoped as a compact token-watermark scrubber rather than a post-hoc detector evader.
+- **Fact-masked API mode (`0.7 / 0.9` + `[[RAIW_SPAN_k]]` masks) scored `0/18` Human (`mean_cgp = 1.000`)** on both `12b` and `4b`. Library CLI (`--rewriter-backend api|ollama`) and `build_text_api_rewriter` now route `raiw-text-rewriter*` and `ai-text-humanizer` models through native unmasked `1.0 / 0.95` rewriting with bidirectional ALL-CAPS/URL guards, symmetric small-cardinal swaps (`3 <-> three`), CJK character 3-gram anti-copy, and typed `_PlaceholderMismatchError` per-span fallback.
+- **Shipped-pipeline seed variance (`remove_text_invisible()`, `seed=0` vs `seed=42`):** hard clinical blogs (`veedma_blog_5473`, `veedma_blog_1898`) stayed `0/3` AI (`cgp = 1.000`) across seeds while `veedma_landing_` stayed `2/2` Human (`cgp = 0.061–0.065`), confirming that long-EN failures are weight-determined rather than seed noise.
+- **Why `v12-dpo` and `v13-dpo` were not shipped:**
+  - **`v12-dpo`** (`4,242` expanded SFT pairs from `v6/v7` + `184` on-policy DPO pairs with `91` hard semantic negatives) improved `NLI` (`0.727 -> 0.790`) and strict `H+NLI+num` (`9/20 -> 10/20`), but adding 3,000+ conservative `v6/v7` pairs raised long-EN `Jaccard` (`0.282 -> 0.337`) and dropped raw Human rate (`75% -> 55%`).
+  - **Domain-shift probe before `v13`:** on legacy `sft_train.jsonl` prompts, `v11.2` already passed `313/318` (**98.4% Human**), whereas on 79 fresh 3-paragraph essays generated directly by base `google/gemma-4-12B-it`, **both `Smaug` (`0/79`, 0.0%) and `v11.2` (`3/79`, 3.8%) failed**.
+  - **`v13-dpo`** (warm-started from `v11.2` on `198` reverse `modern Gemma-4 AI -> pre-2022 human` pairs + `80` non-EN anchors + `278` DPO pairs vs `v11.2`'s own modern-AI rollouts and `80` hard semantic negatives) cracked two hard plain-prose Veedma blogs (`veedma_blog_5473` at `cgp = 0.203`, `veedma_blog_1710` at `cgp = 0.323`) plus `de_ev_explainer` (`0.000`) and `ru_official_notice` (`0.006`), but plain-prose-only training caused verbatim copying on HTML/landing pages (`Jaccard = 0.66–0.98`), keeping overall Blind-20 at `11/20 (55%)`.
+- **Conclusion:** keep `gemma4-12b-v11-2-dpo` as the production checkpoint. Future gains beyond `v11.2` require mixed HTML+prose distribution-level RL (e.g., GRPO-MMD) rather than additional SFT/DPO passes on synthetic or legacy pairs.
+- **Archived evaluation data (DigitalOcean Spaces):** `s3://raiw/research/text-rewriter-datasets-2026-12/live-gptzero-300k-2026-12-23/`, `.../v12-gemma4-2026-12-23/`, and `.../v13-gemma4-2026-12-23/`.
