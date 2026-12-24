@@ -102,7 +102,12 @@ def test_release_gate_enforces_fix_aware_security(tmp_path, scanner_output, scan
         assert result.returncode == 0
 
 
-def test_commit_gate_stays_fast_and_offline_friendly(tmp_path):
+def test_commit_gate_stays_fast_and_offline_friendly(tmp_path, monkeypatch):
+    # Model a clean commit even when the outer release gate has changed the lockfile.
+    monkeypatch.delenv("GATE_RELEASE", raising=False)
+    git_stub = tmp_path / "git"
+    git_stub.write_text('#!/bin/sh\n[ "$1" = diff ] && [ "$2" = --quiet ]\n')
+    git_stub.chmod(0o755)
     commands = tmp_path / "commands.log"
     uv_stub = tmp_path / "uv"
     uv_stub.write_text('#!/bin/sh\nprintf "uv %s\\n" "$*" >> "$GATE_TEST_COMMANDS"\n')
