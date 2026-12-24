@@ -379,3 +379,36 @@ def test_homebrew_bump_synchronizes_all_published_extra_options(tmp_path: Path) 
     }
     assert formula.read_text() == "artifact and Provides-Extra synchronized\n"
     assert "push" in (tmp_path / "git-calls.txt").read_text().splitlines()
+
+
+@pytest.mark.skipif(os.name != "posix" or shutil.which("bash") is None, reason="Executes an Ubuntu Bash workflow")
+@pytest.mark.parametrize("available", [True, False])
+def test_demo_waits_for_pypi_before_upload(available: bool) -> None:
+    steps = _workflow("publish-source-classify-hf.yml")["jobs"]["publish"]["steps"]
+    upload = next(
+        i for i, step in enumerate(steps) if 'folder_path="docs/source-classify-space"' in step.get("run", "")
+    )
+    wait = steps[upload - 1]
+    assert wait.get("timeout-minutes") == 10
+    assert not wait.get("continue-on-error")
+    assert "if" not in steps[upload]
+
+    # The wheel appears after one retry, or the runner stops the step during backoff.
+    shell = """
+    ready=no
+    uv() { cat; test "$ready" = yes; }
+    sleep() { ready=yes; }
+    """
+    if not available:
+        shell += "sleep() { exit 124; }\n"
+    result = subprocess.run(
+        ["bash", "-ec", shell + wait["run"]],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=5,
+    )
+    assert result.returncode == (0 if available else 124)
+    requirements = (ROOT / "docs/source-classify-space/requirements.txt").read_text().splitlines()
+    requirement = next(line for line in requirements if line.startswith("raiw-source-classify>="))
+    assert result.stdout.splitlines().count(requirement) == (2 if available else 1)

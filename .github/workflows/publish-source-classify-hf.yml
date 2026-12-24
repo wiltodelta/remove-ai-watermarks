@@ -164,6 +164,17 @@ jobs:
             --summary-md weights/arena_summary.md
           cat weights/arena_summary.md >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Wait for the classifier on PyPI before updating the demo
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          requirement=$(grep '^raiw-source-classify>=' docs/source-classify-space/requirements.txt)
+          until uv pip compile --no-cache --no-deps --only-binary :all: \
+            --default-index https://pypi.org/simple - <<< "$requirement"; do
+            echo "Waiting for $requirement on PyPI"
+            sleep 15
+          done
+
       - name: Sync CPU demo Space on Hugging Face
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}

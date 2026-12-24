@@ -129,12 +129,17 @@ live GitHub commit and release digest, and then runs
 `metrics.json` (optionally re-evaluating the 578-image open benchmark on CPU via
 `recompute_leaderboard=true`), synchronize
 `docs/ai-image-detector-leaderboard/` onto the Hugging Face Space
-`wiltodelta/ai-image-detector-leaderboard`, synchronizes the standalone CPU
-Gradio demo under `docs/source-classify-space/` onto Hugging Face Spaces
-`wiltodelta/raiw-source-classify` and `wiltodelta/ai-image-detector`, and write an external arena and
+`wiltodelta/ai-image-detector-leaderboard`, and write an external arena and
 baseline-drift status table (covering the Space, the Hugging Face blog report,
 `aidetectarena.com`, `DFBench/Leaderboard-Image-2025`, and the pinned Hub
-baseline revisions) to the workflow summary. Victor's personal website
+baseline revisions) to the workflow summary.
+
+Before uploading `docs/source-classify-space/` to `wiltodelta/ai-image-detector`,
+the workflow checks PyPI for a wheel that satisfies the demo's classifier
+requirement. If the wait step times out, the existing Space stays unchanged.
+Once the wheel is available, rerun the failed job.
+
+Victor's personal website
 (`wiltodelta/wiltodelta-app`, `/projects/raiw-source-classify/`) polls
 `wiltodelta/raiw-source-classify` via `release-refresh.yml`, imports `README.md`
 ("Model architecture" and "Evaluation") and `website-content.json`, and
