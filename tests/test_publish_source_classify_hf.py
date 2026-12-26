@@ -547,6 +547,11 @@ sample_img = Image.fromarray(np.random.default_rng(0).integers(0, 256, (256, 256
 feats = extract_v4_features(sample_img)
 assert feats is not None and feats.shape == (rsc.FEATURE_DIM_V4,)
 
+# Exercise the real byte decoder before stubbing inference. Tiny images need no model.
+tiny = io.BytesIO()
+Image.new("RGB", (1, 1)).save(tiny, format="PNG")
+SourceClassifier().classify(tiny.getvalue(), return_heatmap=True)
+
 # Stub classify_source on the server to test both raw, multipart, heatmap, batch, and CLI paths.
 fake = rsc.SourceClassification(
     label="unknown",

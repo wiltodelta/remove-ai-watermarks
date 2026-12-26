@@ -1,0 +1,114 @@
+{
+  "name": "Check an image with the local RAIW classifier",
+  "active": false,
+  "nodes": [
+    {
+      "id": "6318d217-3f9f-47bd-b86b-ae0b83084c6a",
+      "name": "Choose an image",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "e871d920-8582-4f7a-8728-08c6bfe60bbd",
+      "parameters": {
+        "formTitle": "Check an image locally",
+        "formDescription": "Choose one PNG or JPEG, at least 256 pixels on each side. The classifier runs on your CPU.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Image",
+              "fieldName": "Image",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".png,.jpg,.jpeg",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "path": "check-image",
+          "buttonLabel": "Check image",
+          "appendAttribution": false
+        },
+        "responseMode": "lastNode"
+      }
+    },
+    {
+      "id": "62ca0427-fc05-4027-a51a-c08e9ddaf173",
+      "name": "Classify on CPU",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        280,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://classifier:8000/classify?heatmap=true",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "Image"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1821d05c-d9bd-4a19-a000-d4e942c466ad",
+      "name": "Show result",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        560,
+        0
+      ],
+      "webhookId": "3f01c4e0-b45e-4478-abf3-6acc0631baac",
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "showText",
+        "responseText": "=<style>\nbody{background:#edf3f2;color:#143635;font:16px/1.5 system-ui;margin:0;padding:6vh 14px}\nmain{max-width:440px;margin:auto;background:white;padding:clamp(18px,5vw,34px);border-radius:18px}\nsmall{font-weight:650;color:#096b61;letter-spacing:.1em}h1{font-size:26px;line-height:1.2;margin:14px 0}\nsection{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:center}\nb{font-size:32px;display:block}strong{display:block;font-size:19px}aside{display:grid;grid-template-columns:repeat(24,1fr);background:#163845;aspect-ratio:1;overflow:hidden;border-radius:6px}\ni{background:#ffb653}p{margin:18px 0;font-size:14px;color:#476561}a{color:#096b61;font-weight:600}\n</style>\n<main><small>RAIW · LOCAL CPU</small>\n<h1>{{ $json.error ? 'Image check failed' : $json.reason === 'feature_unavailable' ? 'Image could not be scored' : $json.synthetic_detected ? 'Signs of AI generation' : 'No clear signs of AI generation' }}</h1>\n{{ $json.error ? '<p>Check that the classifier is running and try a valid PNG or JPEG.</p>' : $json.reason === 'feature_unavailable' ? '<p>Try a different image at least 256 pixels wide and tall.</p>' : '<section><div>AI score<b>' + ($json.synthetic_probability * 100).toFixed(1) + '%</b><br>Likely generator<strong>' + ($json.label === 'unknown' ? 'Unknown' : $json.label === 'openai' ? 'OpenAI' : $json.label.replace(/[^a-zA-Z0-9 _.-]/g, '')) + '</strong></div><aside>' + ($json.patch_heatmap || []).flat().map(v => '<i style=\"opacity:' + Number(v) + '\"></i>').join('') + '</aside></section><p>Amber marks stronger local signals. The score and generator estimate can be wrong. Neither proves how the image was made.</p>' }}\n<a href=\"/form/check-image\">Check another image</a></main>",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Choose an image": {
+      "main": [
+        [
+          {
+            "node": "Classify on CPU",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classify on CPU": {
+      "main": [
+        [
+          {
+            "node": "Show result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none"
+  },
+  "id": "raiwLocalCheck01"
+}

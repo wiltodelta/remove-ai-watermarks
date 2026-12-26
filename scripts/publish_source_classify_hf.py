@@ -120,6 +120,8 @@ STANDALONE_TEMPLATE_MAP: dict[str, Path] = {
     ),
     "examples/filter_hf_dataset.py": GITHUB_TEMPLATE_DIR / "examples" / "filter_hf_dataset.py",
     "examples/fiftyone.ipynb": GITHUB_TEMPLATE_DIR / "examples/fiftyone.ipynb",
+    "examples/n8n-local-image-check.json": GITHUB_TEMPLATE_DIR / "examples/n8n-local-image-check.json",
+    "examples/compose.yaml": GITHUB_TEMPLATE_DIR / "examples/compose.yaml",
     "fiftyone_plugin/README.md": GITHUB_TEMPLATE_DIR / "fiftyone_plugin/README.md",
     "fiftyone_plugin/grid.png": GITHUB_TEMPLATE_DIR / "fiftyone_plugin" / "grid.png",
     "fiftyone_plugin/sorted.png": GITHUB_TEMPLATE_DIR / "fiftyone_plugin" / "sorted.png",
