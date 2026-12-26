@@ -8,8 +8,11 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _package_version
+from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from PIL import Image
 
 from raiw_source_classify import source_classify
 from raiw_source_classify.source_classify import (
@@ -32,8 +35,6 @@ from raiw_source_classify.source_classify import (
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-
-    from PIL import Image
 
 try:
     from huggingface_hub import ModelHubMixin as _BaseHubMixin
@@ -113,6 +114,9 @@ class SourceClassifier(_BaseHubMixin):
         return_heatmap: bool = False,
     ) -> SourceClassification:
         """Classify a single image path, raw bytes, or PIL image."""
+        if isinstance(image, bytes):
+            with Image.open(BytesIO(image)) as opened:
+                return self.classify(opened, return_heatmap=return_heatmap)
         return classify_source(image, weights_path=self.weights_path, return_heatmap=return_heatmap)
 
     def classify_batch(

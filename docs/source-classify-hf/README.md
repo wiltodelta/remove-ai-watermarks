@@ -176,6 +176,20 @@ curl -X POST -F "file=@image.jpg" http://localhost:8000/classify
 curl -X POST --data-binary @image.jpg "http://localhost:8000/classify?heatmap=true"
 ```
 
+#### Try a local image in n8n
+
+From the [standalone repository](https://github.com/wiltodelta/raiw-source-classify), run:
+
+```bash
+docker compose -f examples/compose.yaml up --build
+```
+
+After the initial downloads, open [the local form](http://127.0.0.1:5678/form/check-image).
+Try [a generated image](https://raw.githubusercontent.com/wiltodelta/remove-ai-watermarks/943e790f76506bd02fb778a28393feb416cfb72a/data/fixtures/provenance/chatgpt-1.png)
+for a score and heatmap, then [a tiny control](https://raw.githubusercontent.com/wiltodelta/remove-ai-watermarks/943e790f76506bd02fb778a28393feb416cfb72a/data/fixtures/synthetic/dola_hershey_simplex.png)
+to see why some images get no score. The workflow runs locally without API keys.
+Press Ctrl+C to stop.
+
 ### 4. Via `remove-ai-watermarks` or zero-setup `uv run`
 
 ```bash
