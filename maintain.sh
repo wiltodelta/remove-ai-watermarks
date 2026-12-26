@@ -55,11 +55,11 @@ fi
 
 if [ "$MODE" = "release" ]; then
   uv sync --all-extras
+  uv run python scripts/sync_c2pa_soft_bindings.py --check
 else
   uv sync --frozen --all-extras
 fi
 
-uv run python scripts/sync_c2pa_soft_bindings.py --check
 uv run ruff check --fix
 uv run ruff format
 # Scoped to src/: a full-project pyright run OOM-crashes node on this ML-heavy repo.

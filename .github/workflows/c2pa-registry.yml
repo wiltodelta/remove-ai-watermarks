@@ -1,0 +1,24 @@
+name: Check C2PA registry
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/sync_c2pa_soft_bindings.py"
+      - "src/remove_ai_watermarks/_internal/_generated_c2pa_soft_bindings.py"
+      - ".github/workflows/c2pa-registry.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check C2PA soft-binding registry snapshot
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/sync_c2pa_soft_bindings.py --check

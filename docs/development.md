@@ -103,6 +103,11 @@ reducing the supported Python range does not fix them.
 
 ## CI
 
+The release gate checks the live C2PA registry. The separate
+`c2pa-registry.yml` workflow also checks it on demand and after changes to the
+sync script, snapshot or workflow on main. Transient connection errors and
+HTTP 502, 503 and 504 get two retries. A stale snapshot still fails the check.
+
 `.github/workflows/test.yml` runs Ruff, a test matrix over every supported Python
 minor with default plus development dependencies and pytest-xdist, cross-platform coverage at the
 oldest and newest minors, and a separate Ubuntu job that activates the packaged

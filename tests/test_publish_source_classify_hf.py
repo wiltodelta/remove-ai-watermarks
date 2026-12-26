@@ -480,6 +480,46 @@ def test_single_purpose_modes_cannot_be_combined(tmp_path: Path) -> None:
     assert exit_info.value.code == 2
 
 
+@pytest.mark.parametrize(
+    ("status", "changed", "success"),
+    [
+        (200, False, True),
+        (200, True, False),
+        (404, True, True),
+        (503, False, False),
+    ],
+)
+def test_pypi_version_guard(tmp_path: Path, status: int, changed: bool, success: bool) -> None:
+    import os
+    import shutil
+    import subprocess
+
+    import yaml
+
+    bash = shutil.which("bash")
+    if not bash or sys.platform == "win32":
+        pytest.skip("The publishing workflow runs on Linux")
+    publish.stage_github_repo(tmp_path)
+    workflow = yaml.safe_load((tmp_path / publish.GITHUB_PYPI_WORKFLOW_REL).read_text())
+    check = next(step["run"] for step in workflow["jobs"]["publish"]["steps"] if step.get("id") == "check")
+    package = tmp_path / "raiw_source_classify"
+    shutil.copytree(package, tmp_path / "wheel" / package.name)
+    if changed:
+        (package / "__init__.py").write_text("# changed")
+    output = tmp_path / "output"
+    stubs = f'curl() {{ echo {status}; }}\nuv() {{ cp -R wheel/raiw_source_classify "$target/"; }}\n'
+    result = subprocess.run(  # noqa: S603 - local workflow with network commands stubbed
+        [bash, "-c", stubs + check],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        env={**os.environ, "GITHUB_OUTPUT": str(output), "RUNNER_TEMP": str(tmp_path)},
+    )
+    assert (result.returncode == 0) == success, result.stderr
+    if success:
+        assert f"already_published={str(status == 200).lower()}" in output.read_text()
+
+
 def test_staged_github_repo_runs_standalone_without_remove_ai_watermarks(tmp_path: Path) -> None:
     import subprocess
     import tomllib
@@ -551,6 +591,20 @@ assert feats is not None and feats.shape == (rsc.FEATURE_DIM_V4,)
 tiny = io.BytesIO()
 Image.new("RGB", (1, 1)).save(tiny, format="PNG")
 SourceClassifier().classify(tiny.getvalue(), return_heatmap=True)
+
+# Compare the actual decoded pixels, including JPEG compression, without loading weights.
+from unittest.mock import patch
+def pixels(image, **kwargs):
+    return image.size, image.mode, image.tobytes(), kwargs["return_heatmap"]
+
+with patch.object(rsc, "classify_source", pixels):
+    classifier = SourceClassifier()
+    for fmt in ("PNG", "JPEG"):
+        encoded = io.BytesIO()
+        sample_img.save(encoded, format=fmt)
+        with Image.open(io.BytesIO(encoded.getvalue())) as decoded:
+            expected = classifier.classify(decoded, return_heatmap=True)
+        assert classifier.classify(encoded.getvalue(), return_heatmap=True) == expected, fmt
 
 # Stub classify_source on the server to test both raw, multipart, heatmap, batch, and CLI paths.
 fake = rsc.SourceClassification(

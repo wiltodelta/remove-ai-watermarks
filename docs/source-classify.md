@@ -127,5 +127,5 @@ and evaluation claims against [the metrics manifest](source-classify-hf/metrics.
 3. The standalone [package metadata](../scripts/templates/raiw-source-classify/pyproject.toml)
    uses that README for PyPI. A README-only push does not trigger the
    [PyPI workflow](../scripts/templates/raiw-source-classify/pypi.yml),
-   which skips published versions. Check the rendered description on PyPI
-   after the next package release.
+   which skips an existing version only if its package code matches the wheel.
+   Check the rendered description on PyPI after the next package release.

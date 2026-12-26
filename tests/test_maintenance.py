@@ -95,6 +95,7 @@ def test_release_gate_enforces_fix_aware_security(tmp_path, scanner_output, scan
 
     calls = commands.read_text().splitlines()
     assert calls[0] == "uv sync --all-extras"
+    assert "uv run python scripts/sync_c2pa_soft_bindings.py --check" in calls
     assert "uv audit --locked --output-format json" in calls
     if expect_nonzero:
         assert result.returncode != 0
@@ -130,6 +131,7 @@ def test_commit_gate_stays_fast_and_offline_friendly(tmp_path, monkeypatch):
     assert result.returncode == 0, result.stderr
     calls = commands.read_text().splitlines()
     assert calls[0] == "uv sync --frozen --all-extras"
+    assert not any("sync_c2pa_soft_bindings" in call for call in calls)
     assert not any(call.startswith("uv audit") for call in calls)
 
 

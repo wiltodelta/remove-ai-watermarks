@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 import pytest
 
@@ -164,3 +165,21 @@ def test_every_soft_binding_algorithm_keeps_exact_token_boundaries(entry):
     assert entry in soft_binding_registry_entries_in(b'"' + token + b'"')
     for prefix, suffix in ((b"prefix", b""), (b"", b".suffix"), (b"-", b""), (b"", b"1")):
         assert entry not in soft_binding_registry_entries_in(prefix + token + suffix)
+
+
+def test_registry_recovers_from_temporary_outage(monkeypatch):
+    response = MagicMock()
+    response.__enter__.return_value.read.return_value = b"registry"
+    error = HTTPError(sync.DEFAULT_SOURCE_URL, 503, "Busy", {}, None)
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    with patch.object(sync, "urlopen", side_effect=[error, error, response]):
+        assert sync._read_bytes(sync.DEFAULT_SOURCE_URL) == b"registry"
+
+
+@pytest.mark.parametrize(("status", "attempts"), [(503, 3), (403, 1)])
+def test_registry_propagates_http_errors(monkeypatch, status, attempts):
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    error = HTTPError(sync.DEFAULT_SOURCE_URL, status, "Unavailable", {}, None)
+    with patch.object(sync, "urlopen", side_effect=error) as fetch, pytest.raises(HTTPError):
+        sync._read_bytes(sync.DEFAULT_SOURCE_URL)
+    assert fetch.call_count == attempts

@@ -34,7 +34,7 @@ Optional features and installation groups are documented in [`docs/installation.
 
 `maintain.sh` defaults to a deterministic offline-capable commit gate (`--frozen --all-extras`, `pyright src/`, `pytest -n auto`, and fix-aware lockfile audit when `uv.lock`/`pyproject.toml` changed) and runs the unconditional fix-aware lockfile audit under `--release` (`GATE_RELEASE=1`) or `uv-outdated` under `--deps`; it scopes Pyright to `src/` because full-project Pyright exhausts Node memory on the ML dependency graph.
 
-The gate runs `scripts/sync_c2pa_soft_bindings.py --check`, which fails when the packaged C2PA soft-binding registry snapshot is stale; rerun it without `--check` to refresh the snapshot. Triaged security blocks and their recheck procedure, environment recovery, CI behavior, and fixture policy live in [`docs/development.md`](docs/development.md).
+The release gate runs `scripts/sync_c2pa_soft_bindings.py --check`, which fails when the packaged C2PA soft-binding registry snapshot is stale; rerun it without `--check` to refresh the snapshot. Triaged security blocks and their recheck procedure, environment recovery, CI behavior, and fixture policy live in [`docs/development.md`](docs/development.md).
 
 Before a release, read [`docs/release-and-distribution.md`](docs/release-and-distribution.md). Treat the release as complete only after PyPI, Homebrew, the Hugging Face Space, and the ComfyUI Registry are verified; conda is not published. The MCP registry listing publishes itself from `publish-mcp-registry.yml` and does not block a release. Keep the source-distribution public allowlist.
 

@@ -134,6 +134,12 @@ baseline-drift status table (covering the Space, the Hugging Face blog report,
 `aidetectarena.com`, `DFBench/Leaderboard-Image-2025`, and the pinned Hub
 baseline revisions) to the workflow summary.
 
+When the standalone package code changes, bump the version in the template
+`pyproject.toml`, the fallback in `raiw_source_classify/__init__.py`, the
+FiftyOne plugin and the demo requirement together. If the version exists on
+PyPI, the publishing job compares the package tree with the published wheel.
+It skips identical code and fails on differences. Only HTTP 404 permits a new upload.
+
 Before uploading `docs/source-classify-space/` to `wiltodelta/ai-image-detector`,
 the workflow checks PyPI for a wheel that satisfies the demo's classifier
 requirement. If the wait step times out, the existing Space stays unchanged.

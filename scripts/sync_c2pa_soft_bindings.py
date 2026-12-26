@@ -10,10 +10,12 @@ import logging
 import os
 import re
 import sys
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
@@ -67,8 +69,19 @@ def _read_bytes(source: str) -> bytes:
         if token and parsed.hostname == "api.github.com":
             headers["Authorization"] = f"Bearer {token}"
         request = Request(source, headers=headers)
-        with urlopen(request, timeout=30) as response:
-            return response.read()
+        attempt = 0
+        while True:
+            try:
+                with urlopen(request, timeout=30) as response:
+                    return response.read()
+            except (URLError, TimeoutError, ConnectionError) as exc:
+                if isinstance(exc, HTTPError) and exc.code not in {502, 503, 504}:
+                    raise
+                if attempt == 2:
+                    raise
+                attempt += 1
+                log.warning("Registry request failed (%s), retrying in %s seconds", exc, attempt)
+                time.sleep(attempt)
     return Path(source).read_bytes()
 
 
