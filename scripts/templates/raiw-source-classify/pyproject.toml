@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "raiw-source-classify"
-version = "0.13.1"
+version = "0.13.2"
 description = "Check an image or folder for signs of AI generation on your CPU. Get a score and a likely generator when the evidence is strong enough."
 readme = "README.md"
 license = "Apache-2.0"
