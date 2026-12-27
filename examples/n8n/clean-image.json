@@ -1,0 +1,602 @@
+{
+  "name": "Clean images with Remove AI Watermarks locally or via the RAIW API",
+  "active": false,
+  "nodes": [
+    {
+      "id": "679fd3d8-07ac-48fe-b6fd-e5a3b672d82e",
+      "name": "Choose an image",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.5,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "6f0b4a4c-6cc5-46da-806c-39bc1483c679",
+      "parameters": {
+        "formTitle": "Clean an image",
+        "formDescription": "Choose your own still PNG or JPEG, up to 12 megapixels and under 16 MB. Default processing is local. A hosted setup can send images to the paid RAIW API. Check with the workflow owner before uploading sensitive files.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Image",
+              "fieldName": "Image",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".png,.jpg,.jpeg",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "path": "clean-image",
+          "buttonLabel": "Process image",
+          "appendAttribution": false
+        },
+        "responseMode": "lastNode"
+      }
+    },
+    {
+      "name": "Processing settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "id": "c7d3254a-eaa2-4e4b-a36a-ea4304ac6128",
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "18caf2b7-a441-434c-9dd0-7d5d9919d75e",
+              "name": "backend",
+              "value": "local",
+              "type": "string"
+            },
+            {
+              "id": "ffdfbc41-0a5b-4b65-86fb-a073c5cb1a17",
+              "name": "mode",
+              "value": "visible",
+              "type": "string"
+            },
+            {
+              "id": "8f9d60cd-68a9-4809-8791-a45cf9a0ad2f",
+              "name": "localUrl",
+              "value": "http://cleaner:8000/clean",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {
+          "stripBinary": false
+        }
+      }
+    },
+    {
+      "name": "Use local service",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "id": "8b45183f-e2fb-48ef-b91a-ac8c0aeb150c",
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "8f231ba4-7262-4b1b-9c34-a42e81981885",
+              "leftValue": "={{ $json.backend === 'local' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b6da0c32-fff7-41aa-9864-e5f00a9206cb",
+      "name": "Process locally",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "position": [
+        980,
+        -200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.localUrl }}",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "Image"
+            },
+            {
+              "name": "mode",
+              "value": "={{ $json.mode }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 900000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "onError": "continueErrorOutput",
+      "notes": "POST to your private cleaner. No cloud fallback.",
+      "notesInFlow": true
+    },
+    {
+      "name": "Paid API enabled",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "id": "cc59c75a-7adc-49b1-accb-9ff9351e85a7",
+      "position": [
+        720,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "083aec9c-c646-479d-8f36-311d0ca8a8f2",
+              "leftValue": "={{ $json.backend === 'api' && ['visible','all','metadata'].includes($json.mode) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Submit once to RAIW",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "id": "1c351933-9d09-4afb-87e1-c4d5594bfd1d",
+      "position": [
+        980,
+        140
+      ],
+      "parameters": {
+        "url": "https://raiw.cc/api/v1/jobs",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "timeout": 90000
+        },
+        "method": "POST",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "Image"
+            },
+            {
+              "name": "mode",
+              "value": "={{ $json.mode }}"
+            }
+          ]
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Job completed",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "id": "4747cac6-b63b-4d2e-a7be-34c62539af24",
+      "position": [
+        1240,
+        120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d8607373-8023-4ed9-8ca5-97fb53c6117c",
+              "leftValue": "={{ $json.status === 'completed' && $json.modality === 'image' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Download API result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "id": "92dac551-b357-463e-9747-927d199c2bfb",
+      "position": [
+        1500,
+        0
+      ],
+      "parameters": {
+        "url": "=https://raiw.cc/api/v1/jobs/{{ encodeURIComponent($json.job_id) }}/result",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "timeout": 90000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "name": "Still processing",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "id": "3c23874b-7ccb-46d6-9c02-1dfcd80ad721",
+      "position": [
+        1480,
+        360
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "75592f1e-90ee-4d46-8e96-0ce13a8b3640",
+              "leftValue": "={{ $json.status === 'processing' && $runIndex < 60 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Wait five seconds",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "id": "ca6def23-ca82-418b-a8ed-0d16175804ae",
+      "position": [
+        1720,
+        340
+      ],
+      "parameters": {
+        "amount": 5,
+        "unit": "seconds"
+      },
+      "webhookId": "79e3eef5-89f2-49f2-a3a4-9211fee071e3"
+    },
+    {
+      "name": "Check job status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.3,
+      "id": "a1e028f3-8633-4a59-ab2c-fa1921648fff",
+      "position": [
+        1980,
+        340
+      ],
+      "parameters": {
+        "url": "=https://raiw.cc/api/v1/jobs/{{ encodeURIComponent($json.job_id) }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "timeout": 90000
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "91e845a7-aad1-424b-aa38-8a896d69ebd5",
+      "name": "Download the copy",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        1840,
+        -200
+      ],
+      "webhookId": "5239df37-03df-47a4-a232-4b124d19f200",
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "returnBinary",
+        "inputDataFieldName": "data",
+        "completionTitle": "Your copy is ready",
+        "completionMessage": "Compare your download with the original. Some marks may remain.",
+        "options": {}
+      }
+    },
+    {
+      "id": "95175d77-fc23-425f-abd3-ae5d71c9fa58",
+      "name": "Explain the upload error",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        1440,
+        760
+      ],
+      "webhookId": "1c843f3a-2980-4f85-a538-8b9e51e8e95f",
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "showText",
+        "responseText": "<h2>Could not process the image</h2><p>Check the processing settings and the local service. Choose a still JPEG or PNG up to 12 megapixels and under 16 MB.</p><a href=\"/form/clean-image\">Try again</a>",
+        "options": {}
+      }
+    },
+    {
+      "id": "34e12c7d-e0ef-4003-9d18-7ec28383b7f3",
+      "name": "Explain API failure",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [
+        2250,
+        660
+      ],
+      "webhookId": "3ba40bc5-3f70-4cff-b36c-495cc0d2c077",
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "showText",
+        "responseText": "<h2>RAIW could not return the image</h2><p>Check your API key, prepaid balance and job status. The job may still be running. Submitting again may incur a new charge.</p>",
+        "options": {}
+      }
+    },
+    {
+      "id": "28e4a7fc-1fe2-4ab9-a118-1dea2e08568e",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "name": "Run locally",
+      "position": [
+        -40,
+        -630
+      ],
+      "parameters": {
+        "width": 660,
+        "height": 480,
+        "content": "## Start here\nOpen **Processing settings**. Use **local** for your own CPU or GPU service. Set **localUrl** to its private /clean endpoint. Use **mode** visible for CPU. Use all only on a CUDA worker with the GPU extra installed.\n\nFor hosted processing, protect the form, disclose uploads and charges, and select the same Bearer Auth credential in all three RAIW requests before setting **backend** to **api**. Use **mode** visible for CPU cleanup, metadata for tags only, or all for GPU regeneration of your own known AI images. There is no automatic fallback.\n\n[Setup and sample](https://github.com/wiltodelta/remove-ai-watermarks/tree/main/examples/n8n)"
+      }
+    }
+  ],
+  "connections": {
+    "Choose an image": {
+      "main": [
+        [
+          {
+            "node": "Processing settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Processing settings": {
+      "main": [
+        [
+          {
+            "node": "Use local service",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Use local service": {
+      "main": [
+        [
+          {
+            "node": "Process locally",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Paid API enabled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Paid API enabled": {
+      "main": [
+        [
+          {
+            "node": "Submit once to RAIW",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain the upload error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Process locally": {
+      "main": [
+        [
+          {
+            "node": "Download the copy",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain the upload error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Submit once to RAIW": {
+      "main": [
+        [
+          {
+            "node": "Job completed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain API failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Job completed": {
+      "main": [
+        [
+          {
+            "node": "Download API result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Still processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Still processing": {
+      "main": [
+        [
+          {
+            "node": "Wait five seconds",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain API failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait five seconds": {
+      "main": [
+        [
+          {
+            "node": "Check job status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check job status": {
+      "main": [
+        [
+          {
+            "node": "Job completed",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain API failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download API result": {
+      "main": [
+        [
+          {
+            "node": "Download the copy",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Explain API failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": false,
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "none"
+  },
+  "id": "raiwCleanImage01"
+}

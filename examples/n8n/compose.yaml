@@ -1,0 +1,31 @@
+services:
+  cleaner:
+    build: .
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 2).close()"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+  n8n:
+    image: n8nio/n8n:2.50.20
+    depends_on:
+      cleaner:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - ./clean-image.json:/example.json:ro
+    environment:
+      N8N_HOST: 127.0.0.1
+      N8N_SECURE_COOKIE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_TEMPLATES_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_COMMUNITY_PACKAGES_ENABLED: "false"
+    entrypoint: ["tini", "--", "/bin/sh", "-ec"]
+    command:
+      - |
+        n8n import:workflow --input=/example.json
+        n8n publish:workflow --id=raiwCleanImage01
+        exec n8n start
