@@ -168,25 +168,10 @@ Do these in order after the skill is on the default branch.
    execution, arbitrary file access, and optional hardware access, which the
    official guide routes through that product-specific review. Convert with
    [Submit your Claude Code plugin to OpenAI](https://developers.openai.com/plugins/guides/submit-claude-plugin).
-8. **AgenticSkills.** SUBMITTED 2026-09-09 as review issue 174 under AI/ML
-   Development. The submission carries the user-owned-content boundary and
-   links to the repository rather than hosting a separate copy. Rechecked
-   2026-09-11: the public index still does not list it (`/skills/remove-ai-watermarks`
-   is 404; search for `wiltodelta` returns 0 of 192). Their form promises a
-   48-hour review; that window has passed. Issue 174 is not a public GitHub
-   issue. Do not open a second submission. Followed up 2026-09-11 through
-   their contact form as a listing correction.
-9. **AI Skills Catalog.** SUBMITTED 2026-09-09 as reference 2 under Video Media,
-   with Codex as the primary agent and every supported harness marked compatible.
-   Rechecked 2026-09-11: the public catalog at skillscatalog.ai shows 0 skills
-   from 0 publishers, `/api/featured` returns 401, and `/api/auth/session`
-   returns 500, so a stranger cannot confirm the listing. Do not open a
-   duplicate while that initial review is pending. Once accepted, treat
-   material skill-version updates as manual because the catalog stores
-   compatible packages in addition to source metadata and does not promise
-   that a GitHub change refreshes those packages. Use the update route
-   supplied with acceptance; if none is supplied, contact the catalog or
-   resubmit, then verify the live result.
+
+Retired dead catalogs (no longer tracked in release checklists): AgenticSkills
+(submitted 2026-09-09, never indexed) and AI Skills Catalog (`skillscatalog.ai`,
+submitted 2026-09-09, public index remained empty with 401/500 API errors).
 
 The conditional update actions for every catalog are part of the canonical
 release checklist in

@@ -78,9 +78,11 @@ remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-backend mlx
 
 ![RAIW Text Rewriter 12B AI text humanizer benchmark card](humanizer-card.png)
 
+- **Live demo (ZeroGPU):** [`wiltodelta/ai-text-humanizer` Space](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer)
 - **GGUF for Ollama / `llama.cpp`:** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer)
 - **Full `bf16` weights & benchmarks:** [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b)
-- **Legacy Qwen3.5-9B / Compact 4B MLX:** [`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit) / [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)
-- **GitHub (CLI & library):** [`wiltodelta/remove-ai-watermarks`](https://github.com/wiltodelta/remove-ai-watermarks)
+- **Compact 4B MLX / Legacy Qwen3.5-9B:** [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit) / [`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit)
+- **GitHub:** [`wiltodelta/ai-text-humanizer`](https://github.com/wiltodelta/ai-text-humanizer) · [`wiltodelta/remove-ai-watermarks`](https://github.com/wiltodelta/remove-ai-watermarks)
+- **Project page & hosted tools:** [`wiltodelta.com/projects/ai-text-humanizer`](https://wiltodelta.com/projects/ai-text-humanizer/) · [`raiw.cc`](https://raiw.cc)
 
 Checkpoint `gemma4-12b-v11-2-dpo` (Apache-2.0).

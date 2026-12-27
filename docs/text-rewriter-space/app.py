@@ -33,7 +33,7 @@ MODEL = AutoModelForImageTextToText.from_pretrained(
 log.info("Model loaded into host RAM; ready for ZeroGPU inference.")
 
 
-@spaces.GPU(duration=60)
+@spaces.GPU(duration=120)
 def rewrite_text(text: str, temperature: float, max_new_tokens: int) -> tuple[str, str]:
     """Rewrite a single passage in 1-shot bfloat16 on ZeroGPU."""
     cleaned = (text or "").strip()
@@ -42,7 +42,8 @@ def rewrite_text(text: str, temperature: float, max_new_tokens: int) -> tuple[st
 
     t0 = time.perf_counter()
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    MODEL.to(device)
+    if next(MODEL.parameters()).device.type != device:
+        MODEL.to(device)
 
     messages = [
         {"role": "user", "content": f"{SYSTEM_PROMPT}\n\n{cleaned}"},
