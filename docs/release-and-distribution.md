@@ -257,19 +257,14 @@ part of the release that carries that version:
    plugin through its authenticated submission surface and verify the listing.
    If the original submission is still under review, leave it pending rather
    than opening a duplicate.
-3. If the AI Skills Catalog listing is live, send the new skill version through
-   the update route supplied with its acceptance. The catalog stores compatible
-   packages as well as source metadata, so a GitHub push alone is not a verified
-   update. If no update control was supplied, contact the catalog or resubmit
-   and verify the resulting listing. Do not duplicate a pending initial review.
-4. If the OpenAI plugin directory listing has been approved, upload the new
+3. If the OpenAI plugin directory listing has been approved, upload the new
    plugin archive through the Platform portal and verify the published version.
    Until the initial product-specific review is approved, there is no release
    action beyond tracking that review.
-5. SkillsMP, skills.sh, AgenticSkills, and the awesome lists point at GitHub or
-   refresh from it. Do not resubmit a routine version bump. Contact them or open
-   a new PR only when their public description, category, tags, or repository
-   URL must change.
+4. SkillsMP, skills.sh, and the awesome lists point at GitHub or refresh from
+   it. Do not resubmit a routine version bump. Contact them or open a new PR
+   only when their public description, category, tags, or repository URL must
+   change.
 
 The automated release workflow cannot perform the authenticated directory
 steps. A release with a changed skill version is not fully distributed until

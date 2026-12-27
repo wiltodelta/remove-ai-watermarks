@@ -69,7 +69,7 @@ Budget about 10 GB for 12B at 4 bits. On an 8 GB machine, try [4B](https://huggi
 
 Use the older [Qwen3.5-9B](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) to reproduce a previous evaluation or run a workflow pinned to that checkpoint.
 
-Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`google/gemma-4-12B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio**. Start with Q4_K_M for the smaller download.
+Official GGUF quantizations of [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`google/gemma-4-12B-it`, Apache-2.0) for **Ollama**, **`llama.cpp`**, and **LM Studio**. Start with Q4_K_M for the smaller download, or [try the live demo](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer) in your browser.
 
 The bundled [Modelfile](Modelfile) uses Q4_K_M.
 
@@ -92,11 +92,13 @@ For the smaller model, run `ollama run wiltodelta/ai-text-humanizer:4b`. To pull
 
 ## Links
 
+- **Live demo (ZeroGPU):** [`wiltodelta/ai-text-humanizer` Space](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer)
 - **Ollama Registry:** [`ollama.com/wiltodelta/ai-text-humanizer`](https://ollama.com/wiltodelta/ai-text-humanizer)
 - **Full `bf16` weights & benchmarks:** [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b)
 - **Apple Silicon MLX 4-bit:** [`wiltodelta/raiw-text-rewriter-12b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit)
 - **Interactive benchmark & dataset:** [`wiltodelta/ai-text-humanizer-leaderboard`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer-leaderboard) · [`wiltodelta/ai-text-humanizer-bench`](https://huggingface.co/datasets/wiltodelta/ai-text-humanizer-bench)
-- **Legacy Qwen3.5-9B / Compact 4B:** [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) / [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b)
-- **GitHub (CLI & library):** [`wiltodelta/remove-ai-watermarks`](https://github.com/wiltodelta/remove-ai-watermarks)
+- **Compact 4B / Legacy Qwen3.5-9B:** [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b) / [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b)
+- **GitHub:** [`wiltodelta/ai-text-humanizer`](https://github.com/wiltodelta/ai-text-humanizer) · [`wiltodelta/remove-ai-watermarks`](https://github.com/wiltodelta/remove-ai-watermarks)
+- **Project page & hosted tools:** [`wiltodelta.com/projects/ai-text-humanizer`](https://wiltodelta.com/projects/ai-text-humanizer/) · [`raiw.cc`](https://raiw.cc)
 
 Checkpoint `gemma4-12b-v11-2-dpo` (Apache-2.0).

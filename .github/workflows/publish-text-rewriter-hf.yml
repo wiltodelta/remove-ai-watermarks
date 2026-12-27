@@ -306,6 +306,7 @@ jobs:
                   folder_path=str(leaderboard_dir),
                   repo_id=lb_id,
                   repo_type="space",
+                  delete_patterns=["style.css"],
                   commit_message=f"Sync factual humanizer leaderboard Space (GitHub {sha})",
               )
 
@@ -315,27 +316,51 @@ jobs:
               missing_ok=True,
           )
 
-          # Clean retired 12b-GGUF link from legacy 9b-GGUF upgrade banner if still present
+          # Keep legacy 9b-GGUF upgrade banner accurate and linked to current flagship surfaces
           legacy_9b_gguf = "wiltodelta/raiw-text-rewriter-9b-GGUF"
           if api.repo_exists(repo_id=legacy_9b_gguf, repo_type="model"):
               legacy_rm = Path(
                   api.hf_hub_download(repo_id=legacy_9b_gguf, filename="README.md", repo_type="model")
               ).read_text(encoding="utf-8")
+              cleaned = legacy_rm
               dead_link = (
                   " / [**`wiltodelta/raiw-text-rewriter-12b-GGUF`**]"
                   "(https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-GGUF)"
               )
-              if dead_link in legacy_rm:
-                  cleaned = legacy_rm.replace(dead_link, "").replace(
-                      "ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M",
-                      "ollama run wiltodelta/ai-text-humanizer",
-                  )
+              cleaned = cleaned.replace(dead_link, "").replace(
+                  "ollama run hf.co/wiltodelta/ai-text-humanizer:Q4_K_M",
+                  "ollama run wiltodelta/ai-text-humanizer",
+              )
+              stale_mirror = (
+                  " (mirrored identically at [`wiltodelta/ai-text-humanizer`]"
+                  "(https://huggingface.co/wiltodelta/ai-text-humanizer) and "
+                  "[`wiltodelta/raiw-text-rewriter-9b-GGUF`]"
+                  "(https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF))"
+              )
+              cleaned = cleaned.replace(stale_mirror, "")
+              old_banner = (
+                  "> **Superseded by Gemma-4-12B GGUF (`v11`):** Use "
+                  "[**`wiltodelta/ai-text-humanizer`**]"
+                  "(https://huggingface.co/wiltodelta/ai-text-humanizer) "
+                  "(`ollama run wiltodelta/ai-text-humanizer`)."
+              )
+              new_banner = (
+                  "> **Superseded by Gemma-4-12B GGUF (`v11`):** Use "
+                  "[**`wiltodelta/ai-text-humanizer`**]"
+                  "(https://huggingface.co/wiltodelta/ai-text-humanizer) "
+                  "(`ollama run wiltodelta/ai-text-humanizer`), try the "
+                  "[**live ZeroGPU demo**](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer), "
+                  "or visit [**GitHub**](https://github.com/wiltodelta/ai-text-humanizer) and "
+                  "[**raiw.cc**](https://raiw.cc)."
+              )
+              cleaned = cleaned.replace(old_banner, new_banner)
+              if cleaned != legacy_rm:
                   api.upload_file(
                       path_or_fileobj=cleaned.encode("utf-8"),
                       path_in_repo="README.md",
                       repo_id=legacy_9b_gguf,
                       repo_type="model",
-                      commit_message=f"Fix retired 12b-GGUF link in 9b-GGUF banner (GitHub {sha})",
+                      commit_message=f"Fix legacy 9b-GGUF banner and mirror note (GitHub {sha})",
                   )
           PY
 

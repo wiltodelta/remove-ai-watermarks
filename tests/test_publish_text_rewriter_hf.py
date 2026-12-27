@@ -100,6 +100,19 @@ def test_text_rewriter_surfaces_match_current_metrics() -> None:
         text_4b = card_4b.read_text(encoding="utf-8")
         assert "wiltodelta/ai-text-humanizer-bench" in text_4b
         assert "wiltodelta/ai-text-humanizer-leaderboard" in text_4b
+        assert "https://raiw.cc" in text_4b
+        assert "https://github.com/wiltodelta/ai-text-humanizer" in text_4b
+    for card_12b in (
+        HF_DIR / "README.md",
+        HF_DIR / "quantized" / "GGUF-README.md",
+        HF_DIR / "quantized" / "MLX-README.md",
+    ):
+        text_12b = card_12b.read_text(encoding="utf-8")
+        assert "https://raiw.cc" in text_12b
+        assert "https://huggingface.co/spaces/wiltodelta/ai-text-humanizer" in text_12b
+    assert "wiltodelta/raiw-text-rewriter-4b-GGUF" in space_readme
+    assert "@spaces.GPU(duration=120)" in space_app
+    assert 'delete_patterns=["style.css"]' in workflow
 
 
 def test_text_humanizer_benchmark_dataset_and_leaderboard_match_metrics() -> None:
