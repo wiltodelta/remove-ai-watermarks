@@ -940,7 +940,7 @@ def test_svg_embedded_raster_fail_closed_when_unstrippable(
 
     src = tmp_path / "stubborn.svg"
     out_api = tmp_path / "stubborn_api_clean.svg"
-    src.write_text(svg_text, encoding="utf-8")
+    src.write_text(svg_text, encoding="utf-8", newline="")
 
     res = remove_text_metadata(src, out_api)
     assert res.cleaned_text == svg_text
@@ -960,7 +960,7 @@ def test_cli_metadata_and_identify_on_svg(tmp_path: Path) -> None:
     svg_text = _svg_with_jpeg(_make_jpeg_bytes(c2pa_payload=SYNTHETIC_JUMBF_MANIFEST))
 
     src = tmp_path / "hybrid.svg"
-    src.write_text(svg_text, encoding="utf-8")
+    src.write_text(svg_text, encoding="utf-8", newline="")
     runner = CliRunner()
 
     id_res = runner.invoke(main, ["identify", str(src), "--json"])
@@ -981,7 +981,7 @@ def test_cli_metadata_and_identify_on_svg(tmp_path: Path) -> None:
 
     # In-place metadata --remove without -o overwrites source, matching metadata's contract.
     in_place = tmp_path / "inplace.svg"
-    in_place.write_text(svg_text, encoding="utf-8")
+    in_place.write_text(svg_text, encoding="utf-8", newline="")
     ip_res = runner.invoke(main, ["metadata", str(in_place), "--remove"])
     assert ip_res.exit_code == 0, ip_res.output
     assert identify_text(in_place).has_ai_metadata is False
