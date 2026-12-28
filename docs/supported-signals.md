@@ -154,12 +154,14 @@ The inspection and stripping code handles signals in these groups:
   explicitly requested or corroborated by a C2PA soft-binding assertion. Schema
   3 is deliberately rejected because it produced persistent false positives on
   unrelated generators;
-- Text and HTML provenance and character steganography via `text identify` and
-  `text metadata` ([`text.py`](../src/remove_ai_watermarks/text.py)): C2PA
+- Text, HTML, and SVG provenance and character steganography via `text identify`,
+  `text metadata`, and `metadata` on `.svg` ([`text.py`](../src/remove_ai_watermarks/text.py)): C2PA
   2.3/2.4 Appendix A.8 `C2PATextManifestWrapper` (`C2PATXT\0` in Variation
   Selectors), Appendix A.9 structured-text ASCII armor
   (`-----BEGIN C2PA MANIFEST-----`), Appendix A.7 HTML `<script type="application/c2pa">`
-  and `<link rel="c2pa-manifest">`, `VSRMark` (`com.cognitive-proof.vsrmark.1`,
+  and `<link rel="c2pa-manifest">`, embedded base64 rasters (`data:image/{jpeg,png,webp,gif};base64,...`)
+  carrying C2PA or AI metadata inside SVG `<image>` / `<feImage>` elements
+  (such as `gemini-nano-banana-3` `SVG_LAYERING` outputs), `VSRMark` (`com.cognitive-proof.vsrmark.1`,
   `VSR1` + CRC32 in interleaved Variation Selectors), Unicode Tags
   (`U+E0000`..`U+E007F`), the [published Windows AI Unicode sequence](text-watermark-validation.md#published-format-fixtures)
   (synthetic format tests, no provider attribution), and zero-width steganography. Statistical

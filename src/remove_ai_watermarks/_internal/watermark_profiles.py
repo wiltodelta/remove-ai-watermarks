@@ -170,7 +170,13 @@ _QWEN_ZIMAGE_FLAT_STRENGTH_BY_VENDOR: dict[str, float] = {
 # with 9 Z-Image face patches remained detected at s=0.15625
 # (req_3b58ff787cee4d22ba2934cb7e7e8ae4) and cleared at s=0.20
 # (req_2e599929c32747a5b1a5a6c39623b802).
-QWEN21_ZIMAGE_OPENAI_STRENGTH = 0.20
+# A 2026-12-24 expansion on six fresh OpenAI (ChatGPT / gpt-image) carriers via
+# the official Content Provenance API cleared five portrait/vertical carriers at
+# s=0.20 (both with fidelity disabled and with active LPIPS-gated alignment), but
+# a high-contrast 2.56:1 panoramic carrier (2005x784) remained detected through
+# 0.20, 0.25, and 0.30 and cleared at 0.35 in both modes. Raising the OpenAI
+# floor to 0.35 covers the observed worst carrier for both legacy and fidelity.
+QWEN21_ZIMAGE_OPENAI_STRENGTH = 0.35
 
 _QWEN21_ZIMAGE_FLAT_STRENGTH_BY_VENDOR: dict[str, float] = {
     **_QWEN_ZIMAGE_FLAT_STRENGTH_BY_VENDOR,

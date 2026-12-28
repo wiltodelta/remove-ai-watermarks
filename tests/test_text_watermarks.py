@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import io
 import json
+import re
 import struct
 import sys
 import zlib
@@ -10,6 +13,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 from click.testing import CliRunner
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 
 import remove_ai_watermarks as raiw
 from remove_ai_watermarks import text as text_module
@@ -807,3 +812,185 @@ def test_default_rewriter_model_and_thinking_disabled(monkeypatch: pytest.Monkey
     out = rewriter("This release keeps 42 items intact with stiff phrasing.")
     assert "42" in out
     assert template_calls == [{"tokenize": False, "add_generation_prompt": True, "enable_thinking": False}]
+
+
+def _make_jpeg_bytes(*, c2pa_payload: bytes | None = None) -> bytes:
+    """Create a minimal RGB JPEG in memory, optionally injecting a C2PA APP11 segment."""
+    buf = io.BytesIO()
+    img = Image.new("RGB", (24, 16), color=(180, 140, 90))
+    img.putpixel((3, 5), (20, 40, 220))
+    img.save(buf, format="JPEG", quality=92)
+    raw = buf.getvalue()
+    if c2pa_payload is None:
+        return raw
+    seg_body = b"JP\x00\x01\x00\x00\x00\x01" + c2pa_payload
+    app11 = b"\xff\xeb" + (len(seg_body) + 2).to_bytes(2, "big") + seg_body
+    return raw[:2] + app11 + raw[2:]
+
+
+def _make_png_bytes(parameters: str) -> bytes:
+    """Create a minimal RGB PNG in memory with an AI ``parameters`` tEXt chunk."""
+    buf = io.BytesIO()
+    img = Image.new("RGB", (16, 16), color=(60, 120, 180))
+    info = PngInfo()
+    info.add_text("parameters", parameters)
+    img.save(buf, format="PNG", pnginfo=info)
+    return buf.getvalue()
+
+
+def _svg_with_jpeg(jpeg_bytes: bytes) -> str:
+    b64_jpeg = base64.b64encode(jpeg_bytes).decode("ascii")
+    return f'<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/jpeg;base64,{b64_jpeg}"/></svg>\n'
+
+
+def test_svg_embedded_base64_jpeg_c2pa_detect_and_lossless_strip(tmp_path: Path) -> None:
+    """Hybrid SVGs with C2PA inside data:image/jpeg;base64 are detected and stripped losslessly."""
+    google_jumbf = (
+        b"jumbc2pa\x00\x00\x00\x01"
+        b"Google LLC Google C2PA Core Generator Library "
+        b"http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+    )
+    jpeg_with_c2pa = _make_jpeg_bytes(c2pa_payload=google_jumbf)
+    b64_jpeg = base64.b64encode(jpeg_with_c2pa).decode("ascii")
+    svg_text = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 16" width="24" height="16">\n'
+        f'  <image href="data:image/jpeg;base64,{b64_jpeg}" width="24" height="16"/>\n'
+        '  <text x="2" y="10">Certificate</text>\n'
+        "</svg>\n"
+    )
+
+    report = identify_text(svg_text)
+    assert report.is_ai_generated is True
+    assert report.confidence == "high"
+    assert report.has_ai_metadata is True
+    assert "svg_embedded_raster_metadata" in report.signals
+    assert "JPEG" in report.metadata_markers["svg_embedded_raster"]
+    assert "Google" in (report.platform or "")
+
+    src = tmp_path / "layered.svg"
+    src.write_text(svg_text, encoding="utf-8", newline="")
+    res = remove_text_metadata(src)
+    assert res.output == tmp_path / "layered_clean.svg"
+    assert res.remaining_markers == {}
+    assert "svg_embedded_raster_metadata" in res.removed_signals
+    assert '<text x="2" y="10">Certificate</text>' in res.cleaned_text
+
+    after = identify_text(res.output)
+    assert after.is_ai_generated is None
+    assert after.has_ai_metadata is False
+    assert after.signals == ()
+
+    match = re.search(r'href="data:image/jpeg;base64,([^"]+)"', res.cleaned_text)
+    assert match is not None
+    cleaned_jpeg = base64.b64decode(match.group(1))
+    assert b"jumb" not in cleaned_jpeg
+    assert b"c2pa" not in cleaned_jpeg.lower()
+    # Lossless JPEG segment stripping keeps the decoded pixels bit-identical.
+    assert Image.open(io.BytesIO(cleaned_jpeg)).tobytes() == Image.open(io.BytesIO(jpeg_with_c2pa)).tobytes()
+
+
+def test_svg_embedded_xlink_href_png_and_clean_raster_preserved() -> None:
+    """Strips xlink:href PNG AI metadata while leaving clean embedded rasters and code fences untouched."""
+    ai_png = _make_png_bytes("a quiet forest\nSteps: 20, Sampler: Euler")
+    clean_jpg = _make_jpeg_bytes(c2pa_payload=None)
+    b64_ai_png = base64.b64encode(ai_png).decode("ascii")
+    b64_clean_jpg = base64.b64encode(clean_jpg).decode("ascii")
+    svg_text = (
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">\n'
+        f"  <image xlink:href='data:image/png;base64,{b64_ai_png}' width='16' height='16'/>\n"
+        f'  <image href="data:image/jpeg;base64,{b64_clean_jpg}" width="24" height="16"/>\n'
+        "</svg>\n"
+    )
+
+    res = remove_text_metadata(svg_text)
+    assert res.remaining_markers == {}
+    assert "svg_embedded_raster_metadata" in res.removed_signals
+    assert "PNG" in res.detected_markers["svg_embedded_raster"]
+    # Clean embedded JPEG payload is untouched byte-for-byte.
+    assert f'href="data:image/jpeg;base64,{b64_clean_jpg}"' in res.cleaned_text
+    # AI PNG payload was rewritten inside its original xlink:href single quotes.
+    assert "xlink:href='data:image/png;base64," in res.cleaned_text
+    assert b64_ai_png not in res.cleaned_text
+    assert identify_text(res.cleaned_text).has_ai_metadata is False
+
+    # Fenced Markdown code examples containing SVG data URIs are not rewritten.
+    md = f"Example:\n```svg\n{svg_text}```\n"
+    assert remove_text_metadata(md).cleaned_text == md
+    assert identify_text(md).has_ai_metadata is False
+
+
+def test_svg_embedded_raster_fail_closed_when_unstrippable(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """If an embedded raster's AI metadata cannot be stripped, text API and CLI fail closed."""
+    from remove_ai_watermarks import metadata as metadata_module
+
+    svg_text = _svg_with_jpeg(_make_jpeg_bytes(c2pa_payload=SYNTHETIC_JUMBF_MANIFEST))
+
+    real_strip_and_verify = metadata_module.strip_and_verify
+
+    def _stubborn_strip(src: Path, out: Path | None = None, *, keep_standard: bool = True):
+        if src.suffix.lower() == ".svg":
+            return real_strip_and_verify(src, out, keep_standard=keep_standard)
+        return (src if out is None else out), {"c2pa_manifest": "survived"}
+
+    monkeypatch.setattr(metadata_module, "strip_and_verify", _stubborn_strip)
+
+    src = tmp_path / "stubborn.svg"
+    out_api = tmp_path / "stubborn_api_clean.svg"
+    src.write_text(svg_text, encoding="utf-8")
+
+    res = remove_text_metadata(src, out_api)
+    assert res.cleaned_text == svg_text
+    assert "svg_embedded_raster" in res.remaining_markers
+    assert not out_api.exists()
+
+    out_cli = tmp_path / "stubborn_clean.svg"
+    runner = CliRunner()
+    cli_res = runner.invoke(main, ["metadata", str(src), "--remove", "-o", str(out_cli)])
+    assert cli_res.exit_code == 1
+    assert "FAILED" in cli_res.output
+    assert not out_cli.exists()
+
+
+def test_cli_metadata_and_identify_on_svg(tmp_path: Path) -> None:
+    """CLI identify, metadata (--check/--remove), and all handle SVG embedded C2PA and reject bad SVGs."""
+    svg_text = _svg_with_jpeg(_make_jpeg_bytes(c2pa_payload=SYNTHETIC_JUMBF_MANIFEST))
+
+    src = tmp_path / "hybrid.svg"
+    src.write_text(svg_text, encoding="utf-8")
+    runner = CliRunner()
+
+    id_res = runner.invoke(main, ["identify", str(src), "--json"])
+    assert id_res.exit_code == 0, id_res.output
+    payload = json.loads(id_res.output)
+    assert payload["is_ai_generated"] is True
+    assert "svg_embedded_raster_metadata" in payload["signals"]
+
+    check_res = runner.invoke(main, ["metadata", str(src), "--check"])
+    assert check_res.exit_code == 0, check_res.output
+    assert "svg_embedded_raster" in check_res.output
+
+    out = tmp_path / "hybrid_out.svg"
+    rem_res = runner.invoke(main, ["metadata", str(src), "--remove", "-o", str(out)])
+    assert rem_res.exit_code == 0, rem_res.output
+    assert out.exists()
+    assert identify_text(out).has_ai_metadata is False
+
+    # In-place metadata --remove without -o overwrites source, matching metadata's contract.
+    in_place = tmp_path / "inplace.svg"
+    in_place.write_text(svg_text, encoding="utf-8")
+    ip_res = runner.invoke(main, ["metadata", str(in_place), "--remove"])
+    assert ip_res.exit_code == 0, ip_res.output
+    assert identify_text(in_place).has_ai_metadata is False
+
+    # Empty or non-SVG content fails closed with exit 1 and writes nothing.
+    bad_svg = tmp_path / "empty.svg"
+    bad_svg.write_text("not an svg", encoding="utf-8")
+    bad_out = tmp_path / "bad_out.svg"
+    bad_res = runner.invoke(main, ["metadata", str(bad_svg), "--remove", "-o", str(bad_out)])
+    assert bad_res.exit_code == 1
+    assert "Error" in bad_res.output
+    assert not bad_out.exists()

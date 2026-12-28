@@ -3066,7 +3066,7 @@ It does not run a learned router or classify the image's genre.
 
 `qwen-zimage` and `qwen21-zimage` resolve global denoise from image area for unknown
 content. Measured provider cohorts bypass that curve with flat operating points
-(`qwen21-zimage` uses `QWEN21_ZIMAGE_OPENAI_STRENGTH = 0.20` for OpenAI and shares
+(`qwen21-zimage` uses `QWEN21_ZIMAGE_OPENAI_STRENGTH = 0.35` for OpenAI and shares
 the baseline Google `0.35`, Microsoft `0.15`, and Meta `0.10` points). The values,
 measurement derivations, and corpus limits are canonical in
 [`known-limitations.md`](known-limitations.md#strength-is-content-and-seed-dependent).
@@ -3077,7 +3077,8 @@ stack lazy until a face is detected. The default `preload()` still loads every
 stage.
 
 `Qwen21FidelityZImagePipeline` extends the strict alignment experiment with a
-lazy CPU `LocalPerceptualMetric`, registration as the default Qwen-2.1 implementation, and baseline
+lazy CPU `LocalPerceptualMetric` (digest-verified `lpips` v0.1 AlexNet weights loaded
+with `weights_only=False` for PyTorch 2.16+ compatibility), registration as the default Qwen-2.1 implementation, and baseline
 fallback for unsupported paths or optional quality-stage failures.
 `InvisibleEngine.set_text_region_selector` binds caller-qualified geometry;
 the library does not choose an OCR model. `set_fidelity_enabled` switches back
@@ -4306,6 +4307,16 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   A.7 (`text/html` `<head>`)**: inline `data:application/c2pa;base64,...` JUMBF
   manifests are decoded and inspected; multiple C2PA elements in HTML `<head>`
   surface the Appendix A.7 validation caveat.
+- **SVG embedded base64 rasters (`svg_embedded_raster_metadata`)**: hybrid SVGs
+  (such as `gemini-nano-banana-3` `SVG_LAYERING`) embed base64 rasters inside
+  `<image>` / `<feImage>` `href` or `xlink:href` data URIs that carry full
+  signed C2PA JUMBF manifests or other AI metadata. `_strip_svg_embedded_raster_metadata`
+  delegates each decoded raster payload (outside fenced Markdown code blocks) to
+  `metadata.strip_raster_bytes_ai_metadata`, keeping clean embedded rasters
+  byte-for-byte untouched, stripping AI-bearing JPEGs/PNGs/WebPs/GIFs via the
+  same lossless container walkers and fail-closed `strip_and_verify` path as
+  standalone files, and surfacing C2PA/container attribution in `identify_text`,
+  `remove_text_metadata`, and `remove-ai-watermarks metadata <file.svg>`.
 - **`VSRMark` (`com.cognitive-proof.vsrmark.1`)**: interleaved Variation
   Selectors unpacking `>4sBH` (`b"VSR1"`, `version=1`, `uint16` length) +
   UTF-8 payload + `>I` `zlib.crc32` verification. If the raw stream has no

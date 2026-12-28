@@ -626,6 +626,14 @@ def has_ai_metadata(image_path: Path) -> bool:
     Returns:
         True if AI metadata is detected.
     """
+    if image_path.suffix.lower() == ".svg":
+        from remove_ai_watermarks.text import identify_text
+
+        try:
+            return identify_text(image_path).has_ai_metadata
+        except (OSError, UnicodeDecodeError):
+            return False
+
     from PIL import Image
 
     from remove_ai_watermarks._internal.audio_creation import audio_creation_tool
@@ -1668,6 +1676,14 @@ def get_ai_metadata(image_path: Path) -> dict[str, str]:
     Returns:
         Dictionary of AI metadata key-value pairs.
     """
+    if image_path.suffix.lower() == ".svg":
+        from remove_ai_watermarks.text import identify_text
+
+        try:
+            return identify_text(image_path).metadata_markers
+        except (OSError, UnicodeDecodeError):
+            return {}
+
     from PIL import Image
 
     from remove_ai_watermarks._internal.c2pa import extract_c2pa_info, soft_binding_vendors_in, synthid_verdict
@@ -2474,6 +2490,14 @@ def _unreadable_reason_cached(path_str: str, _mtime_ns: int, size: int) -> str |
     path = _Path(path_str)
     if size == 0:
         return "the file is empty"
+    if path.suffix.lower() == ".svg":
+        from remove_ai_watermarks.text import has_svg_root
+
+        try:
+            raw_text = path.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            return f"cannot be read as UTF-8 SVG: {exc}"
+        return None if has_svg_root(raw_text) else "the content is not a valid SVG image"
     with path.open("rb") as stream:
         head = stream.read(32)
         kind = sniff_format(head)
@@ -2665,6 +2689,16 @@ def remove_ai_metadata(
 
     if output_path is None:
         output_path = source_path
+
+    if source_path.suffix.lower() == ".svg":
+        from remove_ai_watermarks.text import remove_text_metadata
+
+        raw_text = source_path.read_bytes().decode("utf-8")
+        res = remove_text_metadata(raw_text, output_path=None, keep_standard=keep_standard)
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(res.cleaned_text.encode("utf-8"))
+        logger.info("Stripped SVG AI metadata → %s", output_path)
+        return output_path
 
     # ISOBMFF containers (AVIF/HEIF/JPEG-XL images, MP4/MOV/M4V video, M4A audio):
     # strip C2PA + AI-label boxes at the container level without re-encoding.
@@ -2882,6 +2916,63 @@ def remove_ai_metadata(
 
     logger.info("Stripped AI metadata → %s", output_path)
     return output_path
+
+
+def strip_raster_bytes_ai_metadata(
+    raw: bytes,
+    *,
+    keep_standard: bool = True,
+    strip: bool = True,
+) -> tuple[bytes, str | None, dict[str, str], dict[str, Any]]:
+    """Inspect embedded raster bytes (JPEG/PNG/WebP/GIF) and strip AI metadata.
+
+    Used by SVG provenance inspection/cleaning to process ``data:image/...;base64,``
+    payloads with the exact same scanners and lossless container walkers as standalone
+    files. Returns ``(cleaned_bytes, format_name, ai_markers, c2pa_info)``.
+
+    When ``raw`` is not a supported raster or carries no AI metadata, returns
+    ``(raw, fmt, {}, {})`` with ``raw`` untouched. When ``strip`` is False, runs
+    read-only inspection and returns ``raw`` unchanged. When AI metadata is detected
+    but cannot be stripped cleanly, returns ``raw`` unchanged so post-strip
+    verification sees the surviving markers and fails closed.
+    """
+    import tempfile
+    from pathlib import Path as _Path
+
+    from remove_ai_watermarks._internal.c2pa import extract_c2pa_info
+    from remove_ai_watermarks.forensic_metadata import sniff_format
+
+    fmt_entry = {
+        "jpeg": ("JPEG", ".jpg"),
+        "png": ("PNG", ".png"),
+        "webp": ("WEBP", ".webp"),
+        "gif": ("GIF", ".gif"),
+    }.get(sniff_format(raw[:12]))
+    if fmt_entry is None:
+        return raw, None, {}, {}
+    fmt, suffix = fmt_entry
+
+    with tempfile.TemporaryDirectory(prefix="raiw_svg_raster_") as tmp_dir:
+        src = _Path(tmp_dir) / f"embedded{suffix}"
+        src.write_bytes(raw)
+        if not has_ai_metadata(src):
+            return raw, fmt, {}, {}
+        markers = get_ai_metadata(src)
+        c2pa_info = extract_c2pa_info(src)
+        if not markers:
+            markers = {"embedded_ai_metadata": f"{fmt} AI metadata"}
+        if not strip:
+            return raw, fmt, markers, c2pa_info
+
+        out = _Path(tmp_dir) / f"cleaned{suffix}"
+        try:
+            _, leftover = strip_and_verify(src, out, keep_standard=keep_standard)
+        except (OSError, RuntimeError, ValueError):
+            logger.warning("Embedded %s raster AI metadata could not be stripped", fmt, exc_info=True)
+            return raw, fmt, markers, c2pa_info
+        if leftover or not out.exists():
+            return raw, fmt, markers, c2pa_info
+        return out.read_bytes(), fmt, markers, c2pa_info
 
 
 # ── Per-file probe memoization ──────────────────────────────────────────────

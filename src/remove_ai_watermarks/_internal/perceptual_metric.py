@@ -4,10 +4,33 @@
 
 from __future__ import annotations
 
+import hashlib
+import inspect
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from PIL import Image
+
+# SHA-256 of lpips==0.1.4's bundled weights/v0.1/alex.pth (five 1xCx1x1 linear layers).
+_LPIPS_ALEX_V01_SHA256 = "df73285e35b22355a2df87cdb6b70b343713b667eddbda73e1977e0c860835c0"
+
+
+def _load_alex_lpips() -> Any:
+    """Load AlexNet LPIPS without triggering PyTorch 2.16+'s legacy-pickle failure."""
+    import lpips
+    import torch
+
+    weights_path = Path(inspect.getfile(lpips.LPIPS)).parent / "weights" / "v0.1" / "alex.pth"
+    digest = hashlib.sha256(weights_path.read_bytes()).hexdigest()
+    if digest != _LPIPS_ALEX_V01_SHA256:
+        raise RuntimeError(f"Unexpected LPIPS AlexNet weights checksum: {digest}")
+    model = lpips.LPIPS(net="alex", pretrained=False, verbose=False)
+    # lpips 0.1.4 ships a legacy pre-zipfile .pth rejected under weights_only=True in PyTorch 2.16+.
+    # The exact bundled artifact is digest-verified above before loading.
+    state = torch.load(weights_path, map_location="cpu", weights_only=False)
+    model.load_state_dict(state, strict=False)
+    return model.float().cpu().train(False)
 
 
 class LocalPerceptualMetric:
@@ -22,9 +45,7 @@ class LocalPerceptualMetric:
         from PIL import Image
 
         if self._model is None:
-            import lpips
-
-            self._model = lpips.LPIPS(net="alex", verbose=False).float().cpu().train(False)
+            self._model = _load_alex_lpips()
         reference = reference.convert("RGB")
         reference.thumbnail((1024, 1024))
         candidate = candidate.convert("RGB").resize(reference.size, Image.Resampling.LANCZOS)

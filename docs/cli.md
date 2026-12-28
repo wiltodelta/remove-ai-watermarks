@@ -496,7 +496,10 @@ remove-ai-watermarks text identify article.md --json
   [validation boundaries](text-watermark-validation.md#published-format-fixtures));
   matching bytes are forgeable and do not establish provider attribution;
 - Unicode Tags (`U+E0000`..`U+E007F`) and zero-width / Variation Selector
-  steganography.
+  steganography;
+- Embedded base64 rasters (`data:image/{jpeg,png,webp,gif};base64,...`) with
+  C2PA or AI metadata inside SVG `<image>` / `<feImage>` elements (also
+  supported directly by `remove-ai-watermarks metadata file.svg --check/--remove`).
 
 Check or strip deterministic text metadata and character steganography
 losslessly:

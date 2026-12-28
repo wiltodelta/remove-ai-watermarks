@@ -1137,7 +1137,7 @@ def cmd_metadata(
     """Check or remove AI-generation metadata (images, video, and audio).
 
     Strips EXIF AI tags, PNG text chunks, C2PA provenance manifests, and the
-    China TC260 AIGC label. Beyond images (PNG/JPEG/WebP/GIF/AVIF/HEIF/JXL/TIFF/DNG)
+    China TC260 AIGC label. Beyond images (PNG/JPEG/WebP/GIF/AVIF/HEIF/JXL/TIFF/DNG/SVG)
     it also strips provenance metadata from MP4/MOV/M4V/M4A containers and, via ffmpeg,
     from WebM/MKV/MKA/AVI/FLV/MP3/WAV/FLAC/OGG/OGA/Opus/AAC. The coded image,
     audio, and video data are left untouched.

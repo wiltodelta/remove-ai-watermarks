@@ -249,7 +249,10 @@ class TestResolveStrength:
         assert QWEN_ZIMAGE_GOOGLE_STRENGTH == 0.35
         # The floor holds at every size, not only above the curve's top rung.
         assert resolve_strength(None, "google", "qwen-zimage", size=(2000, 1850)) == QWEN_ZIMAGE_GOOGLE_STRENGTH
-        assert resolve_strength(None, "openai", "qwen21-zimage", size=(2000, 1850)) == pytest.approx(0.20)
+        assert resolve_strength(None, "openai", "qwen21-zimage", size=(2000, 1850)) == pytest.approx(0.35)
+        assert resolve_strength(
+            None, "openai", "qwen21-zimage", size=(2000, 1850), fidelity_enabled=False
+        ) == pytest.approx(0.35)
         assert resolve_strength(None, "google", "qwen21-zimage", size=(2000, 1850)) == QWEN21_FIDELITY_GOOGLE_STRENGTH
         assert resolve_strength(None, None, "qwen21-zimage", size=(600, 500)) == pytest.approx(0.084)
 

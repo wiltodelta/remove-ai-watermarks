@@ -161,8 +161,17 @@ def test_other_model_does_not_silently_accept_a_text_selector():
         engine.set_text_region_selector(lambda _image: ())
 
 
-def test_perceptual_model_is_lazy_cached_and_receives_normalized_owned_rgb(monkeypatch):
+def test_perceptual_model_is_lazy_cached_and_receives_normalized_owned_rgb(tmp_path, monkeypatch):
+    import hashlib
     import sys
+
+    from remove_ai_watermarks._internal import perceptual_metric
+
+    weights_dir = tmp_path / "weights" / "v0.1"
+    weights_dir.mkdir(parents=True)
+    weights_file = weights_dir / "alex.pth"
+    weights_file.write_bytes(b"fake-alex-weights")
+    monkeypatch.setattr(perceptual_metric, "_LPIPS_ALEX_V01_SHA256", hashlib.sha256(b"fake-alex-weights").hexdigest())
 
     model = Mock()
     model.float.return_value = model
@@ -171,13 +180,20 @@ def test_perceptual_model_is_lazy_cached_and_receives_normalized_owned_rgb(monke
     model.return_value = torch.tensor(0.25)
     factory = Mock(return_value=model)
     monkeypatch.setitem(sys.modules, "lpips", SimpleNamespace(LPIPS=factory))
+    monkeypatch.setattr(perceptual_metric.inspect, "getfile", lambda _obj: str(tmp_path / "lpips.py"))
+    fake_state = {"lin0.model.1.weight": torch.ones((1, 64, 1, 1))}
+    load_mock = Mock(return_value=fake_state)
+    monkeypatch.setattr(torch, "load", load_mock)
+
     metric = LocalPerceptualMetric()
     factory.assert_not_called()
     source = Image.new("L", (2048, 1024), 0)
     candidate = Image.new("RGB", source.size, "white")
     assert metric(source, candidate) == 0.25
     assert metric(source, candidate) == 0.25
-    factory.assert_called_once_with(net="alex", verbose=False)
+    factory.assert_called_once_with(net="alex", pretrained=False, verbose=False)
+    load_mock.assert_called_once_with(weights_file, map_location="cpu", weights_only=False)
+    model.load_state_dict.assert_called_once_with(fake_state, strict=False)
     model.train.assert_called_once_with(False)
     reference_tensor, candidate_tensor = model.call_args.args
     assert tuple(reference_tensor.shape) == (1, 3, 512, 1024)
@@ -186,6 +202,27 @@ def test_perceptual_model_is_lazy_cached_and_receives_normalized_owned_rgb(monke
     assert source.mode == "L"
     assert source.size == (2048, 1024)
     assert np.all(np.asarray(candidate) == 255)
+
+
+def test_perceptual_model_rejects_mismatched_weights_digest_before_loading(tmp_path, monkeypatch):
+    import sys
+
+    from remove_ai_watermarks._internal import perceptual_metric
+
+    weights_dir = tmp_path / "weights" / "v0.1"
+    weights_dir.mkdir(parents=True)
+    (weights_dir / "alex.pth").write_bytes(b"tampered")
+    factory = Mock(side_effect=AssertionError("LPIPS constructed before digest verification"))
+    load_mock = Mock(side_effect=AssertionError("torch.load called on unverified weights"))
+    monkeypatch.setitem(sys.modules, "lpips", SimpleNamespace(LPIPS=factory))
+    monkeypatch.setattr(perceptual_metric.inspect, "getfile", lambda _obj: str(tmp_path / "lpips.py"))
+    monkeypatch.setattr(torch, "load", load_mock)
+
+    metric = LocalPerceptualMetric()
+    with pytest.raises(RuntimeError, match="Unexpected LPIPS AlexNet weights checksum"):
+        metric(Image.new("RGB", (64, 64)), Image.new("RGB", (64, 64)))
+    factory.assert_not_called()
+    load_mock.assert_not_called()
 
 
 @pytest.mark.parametrize(

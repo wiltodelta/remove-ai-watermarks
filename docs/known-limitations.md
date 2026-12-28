@@ -220,7 +220,9 @@ posters at `0.10` with better poster OCR and PSNR than `qwen-zimage`, while pair
 with the shared `Z-Image-Turbo` face stage in `qwen21-zimage` recovered face identity
 (`0.874` ArcFace cosine, `0.043` face LPIPS, `0.175` whole-image LPIPS on the 18-face
 Google portrait grid at `0.35`, and `0.863` cosine on the 9-face OpenAI portrait grid)
-and cleared the 9-face OpenAI composite at `0.20` (`QWEN21_ZIMAGE_OPENAI_STRENGTH = 0.20`).
+and cleared the 9-face OpenAI composite at `0.20` (later raised to `0.35`,
+`QWEN21_ZIMAGE_OPENAI_STRENGTH = 0.35`, after a fresh 2.56:1 panoramic OpenAI
+carrier remained detected through `0.30`).
 Because `Qwen/Qwen-Image-2.1` is released under the non-commercial Qwen Research
 License (`Qwen-Image-2512` and `Z-Image-Turbo` are Apache-2.0), `qwen21-zimage` is
 restricted to non-commercial research, evaluation, and personal use and is never
@@ -403,12 +405,15 @@ types after the original content matrix found CJK and Cyrillic to be the limitin
 strata. The small corpora make these operating points, not universal thresholds.
 
 With fidelity disabled, `qwen21-zimage` uses the same resolution-adaptive unknown curve and Google (`0.35`),
-Microsoft (`0.15`), and Meta (`0.10`) cohorts as `qwen-zimage`, but sets OpenAI to
-`0.20` (`QWEN21_ZIMAGE_OPENAI_STRENGTH = 0.20`): because `Qwen-Image-2.1` +
+Microsoft (`0.15`), and Meta (`0.10`) cohorts as `qwen-zimage`, and sets OpenAI to
+`0.35` (`QWEN21_ZIMAGE_OPENAI_STRENGTH = 0.35`): because `Qwen-Image-2.1` +
 `texture-fix-vae` preserves ~3.9 dB higher background fidelity than `Qwen-Image-2512`
 at `0.15625`, the nine-face OpenAI carrier (`10_31_08 AM`, 46.2% face box coverage)
 remained detected after source-cropped `Z-Image` face compositing at `0.15625` and
-cleared at `0.20`.
+cleared at `0.20`, while a 2026-12-24 six-carrier fresh OpenAI check cleared five
+vertical/portrait carriers at `0.20` but required `0.35` (detected through `0.30`)
+on a high-contrast `2005x784` panoramic carrier both with fidelity disabled and
+with active LPIPS-gated alignment.
 
 By default, `qwen21-zimage` adds bounded geometry and optional caller-qualified
 flat-text contours to Qwen-2.1. It uses
