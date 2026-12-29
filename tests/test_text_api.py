@@ -3117,7 +3117,7 @@ def test_cli_api_and_ollama_route_raiw_models_to_native_rewriter(endpoint, tmp_p
     from remove_ai_watermarks.cli import main
 
     source = tmp_path / "draft.txt"
-    source.write_text("First paragraph stays clear.\n\nSecond paragraph stays clear.")
+    source.write_text("First paragraph stays clear.\n\nSecond paragraph stays clear.", encoding="utf-8", newline="\n")
     endpoint.body = completion("Opening paragraph reads cleanly.\n\nClosing paragraph reads cleanly.")
     runner = CliRunner()
     res = runner.invoke(
