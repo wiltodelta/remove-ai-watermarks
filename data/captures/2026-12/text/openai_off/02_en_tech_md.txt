@@ -1,0 +1,56 @@
+## Migration plan (Q3 2025) for monthly partitioning with <30s write downtime
+
+This guide migrates a PostgreSQL 15 OLTP table holding **~120 GB** of order history (e.g., `public.orders`) into **monthly range partitions** while keeping **write downtime under 30 seconds**. The key idea is to (1) create a new partitioned table, (2) keep it in sync during backfill (logical change capture), and (3) perform a fast cutover by swapping names inside a short lock window. PostgreSQL 15 native partitioning supports `PARTITION BY RANGE` and monthly partitions; see the official documentation for syntax and behavior details: https://www.postgresql.org/docs/15/ddl-partitioning.html.
+
+Assumptions: `orders` has a `created_at timestamptz NOT NULL` column, high write rate, and a primary key like `order_id bigint`. You will backfill **120 GB** over several hours/days, but the cutover must be brief. Schedule cutover for a low-traffic window, e.g., **2025-08-17 02:00 UTC**.
+
+A practical approach is to use **logical replication** (built-in) from the original table into the new partitioned table during backfill. This avoids triggers on hot write paths. You can run the migration on the same cluster (publisher/subscriber) or a helper instance. Backfill throughput example: at **80 MB/s sustained**, copying 120 GB takes ~**25 minutes**; at 20 MB/s, ~**1h 40m**.
+
+## Step-by-step procedure (build, backfill, sync, cutover)
+
+1. **Create the new partitioned table.** Match columns, constraints, and indexes. Partition on `created_at` by month:
+   - Create parent:
+     ```sql
+     CREATE TABLE public.orders_p (
+       LIKE public.orders INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING STORAGE
+     ) PARTITION BY RANGE (created_at);
+     ```
+   - Create monthly partitions for historical range and near future (example covers Q3 2025):
+     ```sql
+     CREATE TABLE public.orders_p_2025_07 PARTITION OF public.orders_p
+       FOR VALUES FROM ('2025-07-01') TO ('2025-08-01');
+     CREATE TABLE public.orders_p_2025_08 PARTITION OF public.orders_p
+       FOR VALUES FROM ('2025-08-01') TO ('2025-09-01');
+     CREATE TABLE public.orders_p_2025_09 PARTITION OF public.orders_p
+       FOR VALUES FROM ('2025-09-01') TO ('2025-10-01');
+     ```
+     Create additional partitions for all months present in the 120 GB history plus at least 3–6 months ahead to avoid insert failures.
+2. **Index strategy.** Create necessary indexes on the parent so they propagate to partitions (or create per partition where appropriate). For example, if the old table has `PRIMARY KEY(order_id)` and queries filter by `created_at` and `customer_id`, ensure equivalent indexes exist. Consider local indexes on partitions for write scalability.
+3. **Backfill historical data.** Load in time slices to keep vacuum pressure manageable:
+   ```sql
+   INSERT INTO public.orders_p
+   SELECT * FROM public.orders
+   WHERE created_at >= '2023-01-01' AND created_at < '2023-02-01';
+   ```
+   Repeat month-by-month (or parallelize by multiple months if IO allows). Monitor `pg_stat_progress_copy`/IO and bloat.
+4. **Keep new table in sync (CDC).** Use logical replication so new writes to `orders` flow into `orders_p` while the backfill runs. Create a publication on `orders` and a subscription that targets the new table (or replicate into a staging table and apply to `orders_p`). Validate lag stays low (e.g., **<2 seconds**) before cutover.
+
+- Target cutover lock window: **<30 seconds**
+- Backfill window: **2–24 hours** depending on IO (120 GB at 20–80 MB/s)
+- Partition granularity: **1 month** (e.g., 2025-07, 2025-08, 2025-09 for Q3 2025)
+- Pre-create future partitions: **6 months ahead** (avoid runtime DDL during peak)
+
+**Cutover (downtime step):** At the scheduled time (e.g., 2025-08-17 02:00 UTC), stop application writes or place the service in “read-only” mode, wait for replication lag to reach **0**, then atomically swap names:
+
+```sql
+BEGIN;
+LOCK TABLE public.orders IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.orders_p IN ACCESS EXCLUSIVE MODE;
+
+ALTER TABLE public.orders RENAME TO orders_old;
+ALTER TABLE public.orders_p RENAME TO orders;
+
+COMMIT;
+```
+
+Repoint sequences, foreign keys, grants, and dependencies if needed (do this ahead of time where possible). After cutover, monitor insert routing to partitions and query plans; native partition pruning should reduce scans for time-bounded queries (per PostgreSQL partitioning behavior described in the docs link above).

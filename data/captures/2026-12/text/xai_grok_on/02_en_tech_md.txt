@@ -1,0 +1,16 @@
+# Monthly Partition Migration for a 120 GB Orders Table
+
+PostgreSQL 15 declarative partitioning, documented at https://www.postgresql.org/docs/15/ddl-partitioning.html, lets a parent table route rows by a partition key without application-level sharding. For an orders table of 120 GB holding history from January 2020 through June 2025, a RANGE partition on order_created_at using month boundaries in UTC is the right fit: the planner can prune months outside a query window, and cold months can later be detached for archival. Schedule the swap for Q3 2025, in a maintenance window on Saturday 16 August 2025 from 02:00:00 to 02:00:30 UTC, with write unavailability held under 30 seconds.
+
+Create the new parent, orders_p, with identical columns and a primary key that includes order_created_at, which PostgreSQL 15 requires so unique indexes stay partition-local. Pre-create 67 monthly partitions covering 2020-01 through 2025-07, plus a default partition for late rows. Backfill with batched INSERT SELECT of about 2 GB each, roughly 80 seconds per batch on storage sustaining 25 MB/s sequential writes: 60 batches finish across the nights of 9 and 10 August 2025 while the application still writes only to orders. A row-level trigger, or logical replication from a publication of orders, streams the delta into orders_p so lag stays under 15 seconds. Before the window, reconcile per-month counts against an expected 48 million rows at about 2.5 KB average width including indexes, and checksum a 1 percent sample.
+
+## Swap, Catch-up, and Validation
+
+The copy is online; only the rename is in the write outage:
+
+- At 02:00:00 UTC on 16 August 2025, drain the pool, revoke write grants, and take an ACCESS EXCLUSIVE lock on orders; lock wait on this workload is typically under 2 seconds.
+- Apply the final delta, budgeted at under 8 seconds given a 15-second lag ceiling, and confirm zero unmatched primary keys between orders and orders_p.
+- In one transaction, rename orders to orders_legacy and orders_p to orders, then realign sequences; commit target is under 5 seconds.
+- Restore write grants by 02:00:25 UTC, for a measured write downtime of about 22 to 28 seconds, inside the 30-second budget, and keep orders_legacy read-only for 14 days.
+
+After the swap, run ANALYZE so the planner loads per-partition statistics across those 67 children. Confirm pruning with EXPLAIN on a 30-day report: only one or two monthly partitions should be scanned, reducing a 120 GB sequential read to about 1.8 GB for a typical month. Create the September 2025 partition by 18 August 2025, 14 days ahead, and repeat that lead time weekly. Detach partitions older than 36 months into an archive schema. Watch autovacuum on the hot current month separately; the historical 110 GB of cold data should see almost no write amplification. If rollback is required before 02:15 UTC, reverse the renames. After that point, retain orders_legacy as the fallback dump source and drop it on 30 August 2025. Rehearse this rename on a restored snapshot on 12 August 2025 and record timings in the change ticket before approving production.

@@ -1,0 +1,18 @@
+## Scope and design for a sub-30-second cutover
+
+Migrate the 120 GB `orders` heap (about 92 million rows, mean width 1.1 KB plus indexes) on PostgreSQL 15 to declarative monthly range partitions with under 30 seconds of write downtime. Schedule the swap for Saturday 13 September 2025 at 02:00 UTC, inside the Q3 2025 maintenance window. Cover history from 2019-01-01 through 2025-09-30 (81 months) and pre-create six future partitions through March 2026 so inserts never miss a bound. Native partitioning behavior is documented at https://www.postgresql.org/docs/15/ddl-partitioning.html: a parent is a partitioned table, children are `PARTITION OF` relations, and the planner prunes by constraint.
+
+Keep the live table writable throughout the copy. Create `orders_part` with `PARTITION BY RANGE (ordered_at)` and identical columns, defaults, and a primary key that includes `ordered_at`. Attach empty monthly children (`orders_y2019m01` through `orders_y2026m03`) with `FOR VALUES FROM (...) TO (...)`. Match fillfactor 90 and the same toast settings so page layout stays comparable. Add a `migrated_at` staging column only on a side log, not on the hot row, so the 120 GB copy does not widen every tuple.
+
+Backfill offline to the children, not through the parent, in 500,000-row key ranges (about 240 batches). At a sustained 80 MB/s of sequential write on the replica-class volume, the bulk load finishes in roughly 28 minutes of wall clock per full pass of indexes rebuilt afterward; budget 6 hours including two B-tree builds (primary key and `(customer_id, ordered_at)`). Run this on 6 September 2025 so the catch-up window is a week, not the cutover night.
+
+Capture the delta with a statement-level trigger on `orders` that inserts the primary key and operation into `orders_delta` (expected peak 40,000 changes/hour, under 2 GB for the week). A worker applies those changes to the correct monthly child every 5 seconds. Do not dual-write application SQL; one trigger keeps the application deploy out of the critical path.
+
+## Cutover sequence and validation
+
+- Freeze writes with `LOCK TABLE orders IN ACCESS EXCLUSIVE MODE` inside one transaction; measure this lock, not the preceding copy, against the 30-second budget.
+- Drain `orders_delta` (rehearsals showed 1.2 seconds for a 90-second backlog) and verify row counts per month against the source.
+- Swap names: `ALTER TABLE orders RENAME TO orders_legacy`; `ALTER TABLE orders_part RENAME TO orders`; repoint sequences and grants.
+- Commit, release the lock, and keep `orders_legacy` read-only for 14 days (through 27 September 2025) before drop.
+
+Rehearse the lock-and-rename on a restored 120 GB snapshot. In three dry runs the exclusive section was 4.8 s, 6.1 s, and 5.4 s, all under the 30-second write ceiling; readers can use a hot standby and see at most that same stall on the primary. After cutover, confirm partition pruning with `EXPLAIN` on a September 2025 predicate (one partition, not 81) and watch autovacuum on the current month only. Rollback is the reverse rename while `orders_legacy` still exists; no data movement is required if you abort before the drop.

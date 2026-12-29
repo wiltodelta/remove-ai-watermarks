@@ -634,10 +634,11 @@ def test_raiw_rewriter_uses_v7_sampling_temperature(monkeypatch, model_id, expec
             self.text = text
             self.finish_reason = "stop"
 
-    def _make_sampler(*, temp, top_p):
+    def _make_sampler(*, temp, top_p, top_k=0):
         captured["temp"] = temp
         captured["top_p"] = top_p
-        return (temp, top_p)
+        captured["top_k"] = top_k
+        return (temp, top_p, top_k)
 
     def _stream_generate(*_args, **_kwargs):
         yield _Resp("The archive loans books and hosts reading groups.")
@@ -650,7 +651,8 @@ def test_raiw_rewriter_uses_v7_sampling_temperature(monkeypatch, model_id, expec
     monkeypatch.setattr(text_module, "_classify_text_language", lambda _text: ("en", 0.99))
     rewrite = text_module._build_mlx_lm_rewriter(model_id, "sys", device="cpu", seed=0, validator=None)
     rewrite("The archive lends books and holds reading groups.")
-    assert captured == {"temp": expected_temp, "top_p": expected_top_p}
+    expected_top_k = 64 if expected_temp == 1.0 else 0
+    assert captured == {"temp": expected_temp, "top_p": expected_top_p, "top_k": expected_top_k}
 
 
 def test_raiw_rewriter_retries_high_overlap_copy_and_falls_back_cleanly(monkeypatch):
@@ -689,9 +691,9 @@ def test_raiw_rewriter_retries_high_overlap_copy_and_falls_back_cleanly(monkeypa
             self.text = text
             self.finish_reason = "stop"
 
-    def _make_sampler(*, temp, top_p):
+    def _make_sampler(*, temp, top_p, top_k=0):
         temps.append(temp)
-        return (temp, top_p)
+        return (temp, top_p, top_k)
 
     # Case 1: attempt 0 copies closely -> retries with bumped temp -> accepts attempt 1
     outputs = iter([high_overlap, fresh_rewrite])
@@ -749,10 +751,21 @@ def test_raiw_rewriter_retries_high_overlap_copy_and_falls_back_cleanly(monkeypa
         ("Participaron veinte alumnos y tres de ellos", "Participaron 20 alumnos y 3 de ellos", True),
         ("Participaron veinte alumnos", "Participaron 20 alumnos y 3 profesores", False),
         ("Erano venti studenti e due docenti", "Erano 20 studenti e 2 docenti", True),
+        ("copy 2 GB batches at 25 MB/s.", "copy 2GB batches at 25MB/s.", True),
+        ("За последние пятнадцать лет в тридцати километрах.", "За последние 15 лет в 30 километрах.", True),  # noqa: RUF001
+        ("За последние пятнадцать лет.", "За последние 99 лет.", False),  # noqa: RUF001
     ],
 )
 def test_native_raiw_fact_guard_allows_paraphrases_and_blocks_fact_drift(source, candidate, expected):
     assert text_module._verify_native_raiw_facts(source, candidate) is expected
+
+
+def test_local_rewrite_attempt_temperature_steps_down_on_guard_retry_and_up_on_anticopy():
+    assert text_module._local_rewrite_attempt_temperature(1.0, 0, has_fallback=False) == 1.0
+    assert text_module._local_rewrite_attempt_temperature(1.0, 1, has_fallback=False) == 0.82
+    assert text_module._local_rewrite_attempt_temperature(1.0, 2, has_fallback=False) == 0.64
+    assert text_module._local_rewrite_attempt_temperature(1.0, 1, has_fallback=True) == 1.04
+    assert text_module._local_rewrite_attempt_temperature(1.0, 2, has_fallback=True) == 1.08
 
 
 def test_remove_text_invisible_merges_paragraphs_for_native_raiw(monkeypatch):

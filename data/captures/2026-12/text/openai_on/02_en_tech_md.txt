@@ -1,0 +1,67 @@
+Plan and prepare (Q3 2025)
+
+Goal: migrate a PostgreSQL 15 orders table containing ~120 GB of order history into monthly range partitions (by order_date) while keeping write downtime under 30 seconds. PostgreSQL native declarative partitioning is described in the PostgreSQL 15 docs: https://www.postgresql.org/docs/15/ddl-partitioning.html.
+
+Assumptions (adjust to your schema): orders(id bigint primary key, order_date date, customer_id bigint, status text, total_cents bigint, …) with heavy inserts/updates. Choose monthly RANGE partitions like [2025-07-01, 2025-08-01) for Q3 2025.
+
+Before you start, lock in these engineering parameters:
+
+Partition key: order_date (or created_at), immutable for most rows; avoid frequently-updated keys that would force row moves between partitions.
+Retention window: e.g., keep from 2019-01-01 through 2026-12-01, plus future partitions (create 6–12 months ahead).
+Index strategy: create required indexes per partition (often via CREATE INDEX ON ONLY parent + ALTER INDEX … ATTACH PARTITION patterns, or simply create on each partition); plan CONCURRENTLY where possible.
+Cutover method: “shadow table + dual-write trigger” (same cluster) to avoid long locks; the final switchover uses fast ALTER TABLE … RENAME.
+
+Create the new partitioned table (example):
+
+CREATE TABLE orders_p (
+
+  LIKE orders INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING GENERATED
+
+) PARTITION BY RANGE (order_date);
+
+Then pre-create partitions (example for Q3 2025) plus a default partition to catch bad dates:
+
+CREATE TABLE orders_2025_07 PARTITION OF orders_p
+
+  FOR VALUES FROM ('2025-07-01') TO ('2025-08-01');
+
+CREATE TABLE orders_2025_08 PARTITION OF orders_p
+
+  FOR VALUES FROM ('2025-08-01') TO ('2025-09-01');
+
+CREATE TABLE orders_2025_09 PARTITION OF orders_p
+
+  FOR VALUES FROM ('2025-09-01') TO ('2025-10-01');
+
+
+
+CREATE TABLE orders_default PARTITION OF orders_p DEFAULT;
+Online backfill and cutover (target: <30 s write downtime)
+
+Enable dual writes (online). Add a trigger on the original orders to mirror INSERT/UPDATE/DELETE into orders_p. Keep it minimal and deterministic; ensure it uses the same primary key values. If updates are rare, you can mirror only inserts and handle updates during cutover, but most teams mirror all DML.
+
+Backfill in time slices (online). Copy history month-by-month to naturally target the correct partition, avoiding global contention:
+
+INSERT INTO orders_p
+
+SELECT * FROM orders
+
+WHERE order_date >= DATE '2022-01-01'
+
+  AND order_date <  DATE '2022-02-01';
+
+Run multiple workers on non-overlapping months (e.g., 4 workers) until the full 120 GB is copied. Track progress with counts per month and pg_stat_activity. If you can tolerate extra IO in Q3 2025, schedule bulk loads during off-peak (e.g., 01:00–05:00 UTC). Add any missing indexes after each month is loaded to balance write overhead.
+
+Validate consistency (online). For each month, compare COUNT(*) and (optionally) SUM(total_cents) between orders and orders_p for the same date range. Confirm the trigger is keeping up by checking lag: new rows in orders should appear immediately in orders_p.
+
+Cutover with <30 seconds of write downtime (planned maintenance window, e.g., 2025-09-15 02:00 UTC):
+
+Put the application in “write pause” (or route writes to a queue).
+In a single transaction: take a short lock, apply any final delta (usually tiny because of triggers), drop/disable the trigger, then swap names:
+ALTER TABLE orders RENAME TO orders_old;
+ALTER TABLE orders_p RENAME TO orders;
+Recreate/reattach dependent objects that require the final name (FKs from other tables, privileges, views). ALTER TABLE … RENAME is typically sub-second; the downtime is dominated by your app pause and dependency checks, so keep the dependency set small and rehearsed.
+
+After cutover, keep orders_old for a week for rollback, then archive/drop it once monitoring confirms partition pruning and query plans behave as expected.
+
+Expand

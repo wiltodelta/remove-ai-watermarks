@@ -1,0 +1,32 @@
+[
+  {
+    "id": "01_en_essay",
+    "lang": "en",
+    "genre": "essay",
+    "prompt": "Write a 500-word essay in natural prose (4-5 paragraphs, no title, no bullet points) exploring how municipal public libraries adapted to the shift from physical card catalogs to digital lending networks between 1995 and 2020. Focus on staffing, budget trade-offs, and patron habits."
+  },
+  {
+    "id": "02_en_tech_md",
+    "lang": "en",
+    "genre": "technical_markdown",
+    "prompt": "Write a 500-word technical engineering guide in Markdown (with 2 headings and one 4-item bullet list) explaining how to migrate a PostgreSQL 15 database with 120 GB of order history to partitioned monthly tables with less than 30 seconds of write downtime. Reference https://www.postgresql.org/docs/15/ddl-partitioning.html and include concrete numbers and dates (e.g., Q3 2025)."
+  },
+  {
+    "id": "03_ru_article",
+    "lang": "ru",
+    "genre": "article",
+    "prompt": "Напиши связную статью объёмом около 450 слов (4 абзаца, без заголовка и списков) на русском языке о том, как развитие пригородных электричек и скоростных поездов изменило рынок аренды жилья в пригородах крупных городов за последние 15 лет. Упомяни конкретные проценты и временные интервалы."
+  },
+  {
+    "id": "04_de_explainer",
+    "lang": "de",
+    "genre": "explainer",
+    "prompt": "Schreibe einen zusammenhängenden Sachtext von etwa 450 Wörtern (4 Absätze, ohne Überschrift und ohne Aufzählungen) auf Deutsch darüber, wie kommunale Fernwärmenetze in Mitteleuropa schrittweise von Erdgas auf industrielle Abwärme und Großwärmepumpen umgestellt werden. Nenne konkrete Zahlen und Zeiträume."
+  },
+  {
+    "id": "05_en_creative",
+    "lang": "en",
+    "genre": "narrative",
+    "prompt": "Write a 500-word first-person short narrative (4-5 paragraphs, no title) about an amateur radio operator repairing a weathered rooftop antenna in coastal Oregon before an autumn storm arrives. Keep the tone grounded, concrete, and observational."
+  }
+]

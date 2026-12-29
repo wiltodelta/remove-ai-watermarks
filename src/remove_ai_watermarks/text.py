@@ -8557,7 +8557,81 @@ def _native_number(match: re.Match[str]) -> str:
 
 
 _NATIVE_SMALL_CARDINAL_WORDS: dict[str, str] = {
-    word: value for word, value in _WORD_NUMBERS.items() if int(value) <= 20
+    **{word: value for word, value in _WORD_NUMBERS.items() if int(value) <= 50},
+    "ноль": "0",
+    "один": "1",
+    "одна": "1",
+    "одно": "1",
+    "одного": "1",
+    "одной": "1",
+    "два": "2",
+    "две": "2",
+    "двух": "2",
+    "три": "3",
+    "трёх": "3",
+    "трех": "3",
+    "четыре": "4",
+    "четырёх": "4",
+    "четырех": "4",
+    "пять": "5",
+    "пяти": "5",
+    "шесть": "6",
+    "шести": "6",
+    "семь": "7",
+    "семи": "7",
+    "восемь": "8",
+    "восьми": "8",
+    "девять": "9",
+    "девяти": "9",
+    "десять": "10",
+    "десяти": "10",
+    "двенадцать": "12",
+    "двенадцати": "12",
+    "пятнадцать": "15",
+    "пятнадцати": "15",
+    "двадцать": "20",
+    "двадцати": "20",
+    "тридцать": "30",
+    "тридцати": "30",
+    "сорок": "40",
+    "сорока": "40",
+    "пятьдесят": "50",
+    "пятидесяти": "50",
+    "eins": "1",
+    "zwei": "2",
+    "drei": "3",
+    "vier": "4",
+    "fünf": "5",
+    "sechs": "6",
+    "sieben": "7",
+    "acht": "8",
+    "neun": "9",
+    "zehn": "10",
+    "zwölf": "12",
+    "fünfzehn": "15",
+    "zwanzig": "20",
+    "dreißig": "30",
+    "dos": "2",
+    "tres": "3",
+    "cuatro": "4",
+    "cinco": "5",
+    "diez": "10",
+    "veinte": "20",
+    "treinta": "30",
+    "due": "2",
+    "tre": "3",
+    "quattro": "4",
+    "cinque": "5",
+    "dieci": "10",
+    "venti": "20",
+    "trenta": "30",
+    "deux": "2",
+    "trois": "3",
+    "quatre": "4",
+    "cinq": "5",
+    "dix": "10",
+    "vingt": "20",
+    "trente": "30",
 }
 _NATIVE_SMALL_CARDINAL_VALUES: frozenset[str] = frozenset(_NATIVE_SMALL_CARDINAL_WORDS.values())
 _NATIVE_SMALL_CARDINAL_RE = re.compile(
@@ -9084,8 +9158,12 @@ def _local_rewrite_sampling(native_factual: bool) -> tuple[float, float]:
 
 
 def _local_rewrite_attempt_temperature(temperature: float, attempt: int, *, has_fallback: bool) -> float:
-    """Bump sampling temperature slightly on anti-copy retries while capping at 1.08."""
-    return min(1.08, round(temperature + 0.04 * attempt, 4)) if has_fallback else temperature
+    """Bump temperature up on anti-copy retries; step down on factual/completion retries."""
+    if has_fallback:
+        return min(1.08, round(temperature + 0.04 * attempt, 4))
+    if attempt > 0:
+        return max(0.6, round(temperature - 0.18 * attempt, 4))
+    return temperature
 
 
 def _rewrite_trigram_jaccard(source: str, candidate: str) -> float:
@@ -9164,7 +9242,11 @@ def _build_mlx_lm_rewriter(
                 tokenizer,
                 prompt=prompt,
                 max_tokens=max_new,
-                sampler=make_sampler(temp=attempt_temp, top_p=top_p),
+                sampler=make_sampler(
+                    temp=attempt_temp,
+                    top_p=top_p,
+                    top_k=64 if native_factual else 0,
+                ),
                 **generation_options,
             ):
                 pieces.append(response.text)

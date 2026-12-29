@@ -1,0 +1,122 @@
+[
+  {
+    "provider": "openai",
+    "surface": "api",
+    "watermark_setting": "off",
+    "watermark_scheme": "textGrain",
+    "prompt_id": "01_en_essay",
+    "lang": "en",
+    "model": "gpt-5.2-2025-12-11",
+    "file": "data/captures/2026-12/text/openai_off/01_en_essay.txt",
+    "sha256": "1dca6e5cdc80fdb778056aaa67fe0bce3178e23481de6bb8334e5bbcf63617d3",
+    "chars": 4980,
+    "words": 696,
+    "completion_tokens": 881,
+    "response_headers": {
+      "openai-organization": "victor-k-izfypu",
+      "openai-processing-ms": "21999",
+      "openai-project": "proj_YaOHp7MDEOnuy24Zyvlh9aDf",
+      "openai-version": "2020-10-01",
+      "x-openai-proxy-wasm": "v0.1",
+      "x-request-id": "req_4821a5e8b620405e951c194f730f2c31"
+    },
+    "captured_at": "2026-12-28T18:43:36.271862+00:00",
+    "elapsed_s": 22.7
+  },
+  {
+    "provider": "openai",
+    "surface": "api",
+    "watermark_setting": "off",
+    "watermark_scheme": "textGrain",
+    "prompt_id": "02_en_tech_md",
+    "lang": "en",
+    "model": "gpt-5.2-2025-12-11",
+    "file": "data/captures/2026-12/text/openai_off/02_en_tech_md.txt",
+    "sha256": "2947effbc86a90e6b2a633edc074f3826ab1bd2cdf8ac4ae52bf6870252ca0b6",
+    "chars": 4456,
+    "words": 613,
+    "completion_tokens": 1099,
+    "response_headers": {
+      "openai-organization": "victor-k-izfypu",
+      "openai-processing-ms": "18280",
+      "openai-project": "proj_YaOHp7MDEOnuy24Zyvlh9aDf",
+      "openai-version": "2020-10-01",
+      "x-openai-proxy-wasm": "v0.1",
+      "x-request-id": "req_55ec9f1a7f124ae58b664fbf8ceec74b"
+    },
+    "captured_at": "2026-12-28T18:43:54.978729+00:00",
+    "elapsed_s": 18.7
+  },
+  {
+    "provider": "openai",
+    "surface": "api",
+    "watermark_setting": "off",
+    "watermark_scheme": "textGrain",
+    "prompt_id": "03_ru_article",
+    "lang": "ru",
+    "model": "gpt-5.2-2025-12-11",
+    "file": "data/captures/2026-12/text/openai_off/03_ru_article.txt",
+    "sha256": "5aa7948af7160f316e76ba71e70e987ffc47712d0d74bca5064ff97ef9eee94b",
+    "chars": 3321,
+    "words": 464,
+    "completion_tokens": 938,
+    "response_headers": {
+      "openai-organization": "victor-k-izfypu",
+      "openai-processing-ms": "17700",
+      "openai-project": "proj_YaOHp7MDEOnuy24Zyvlh9aDf",
+      "openai-version": "2020-10-01",
+      "x-openai-proxy-wasm": "v0.1",
+      "x-request-id": "req_c4cfbb12d9174a37b0c95f412417c0b4"
+    },
+    "captured_at": "2026-12-28T18:44:12.808829+00:00",
+    "elapsed_s": 17.8
+  },
+  {
+    "provider": "openai",
+    "surface": "api",
+    "watermark_setting": "off",
+    "watermark_scheme": "textGrain",
+    "prompt_id": "04_de_explainer",
+    "lang": "de",
+    "model": "gpt-5.2-2025-12-11",
+    "file": "data/captures/2026-12/text/openai_off/04_de_explainer.txt",
+    "sha256": "6967276e3300456865a91b3b1a2f88dcbfa87bc489d32dd1ec2cf0905a697552",
+    "chars": 3585,
+    "words": 459,
+    "completion_tokens": 861,
+    "response_headers": {
+      "openai-organization": "victor-k-izfypu",
+      "openai-processing-ms": "19124",
+      "openai-project": "proj_YaOHp7MDEOnuy24Zyvlh9aDf",
+      "openai-version": "2020-10-01",
+      "x-openai-proxy-wasm": "v0.1",
+      "x-request-id": "req_3ccd16909bcf425a80e010771c901840"
+    },
+    "captured_at": "2026-12-28T18:44:32.075840+00:00",
+    "elapsed_s": 19.3
+  },
+  {
+    "provider": "openai",
+    "surface": "api",
+    "watermark_setting": "off",
+    "watermark_scheme": "textGrain",
+    "prompt_id": "05_en_creative",
+    "lang": "en",
+    "model": "gpt-5.2-2025-12-11",
+    "file": "data/captures/2026-12/text/openai_off/05_en_creative.txt",
+    "sha256": "cda92c27a22177b6ad176f8669664a5d4d018534f3df4c81e9ed1c3d0d5ad6de",
+    "chars": 4168,
+    "words": 734,
+    "completion_tokens": 897,
+    "response_headers": {
+      "openai-organization": "victor-k-izfypu",
+      "openai-processing-ms": "23564",
+      "openai-project": "proj_YaOHp7MDEOnuy24Zyvlh9aDf",
+      "openai-version": "2020-10-01",
+      "x-openai-proxy-wasm": "v0.1",
+      "x-request-id": "req_438b305e537d407289e3845b549be81d"
+    },
+    "captured_at": "2026-12-28T18:44:55.867916+00:00",
+    "elapsed_s": 23.8
+  }
+]

@@ -1,0 +1,21 @@
+Architecture and Preparation
+
+Migrating a 120 GB orders table in PostgreSQL 15 (~480 million rows spanning January 2023 through December 2026) to declarative range partitioning by month requires avoiding a blocking CREATE TABLE ... AS SELECT lock. Following the PostgreSQL 15 Table Partitioning documentation, create a shadow partitioned table (orders_part) alongside the active table using PARTITION BY RANGE (created_at). Pre-provision 48 monthly child partitions from orders_2023_01 through orders_2026_12, plus a DEFAULT partition and future partitions through Q2 2027, ensuring primary keys include the partition key (PRIMARY KEY (id, created_at)).
+
+To maintain write downtime under 30 seconds, deploy a dual-write trigger on the legacy orders table before backfilling. This AFTER INSERT OR UPDATE OR DELETE trigger mirrors live mutations to orders_part inside the same transaction. Run the initial backfill in throttled batches of 50,000 rows sorted by id using INSERT INTO orders_part ... ON CONFLICT (id, created_at) DO NOTHING, targeting a throughput of ~25,000 rows/second. At this rate, backfilling 120 GB (for example, completing Q3 2025 historical slices like July–September 2025 totaling ~9.2 GB in roughly 12 minutes) takes approximately 5.3 hours without exhausting replication lag or IOPS budgets.
+
+Cutover and Validation
+
+Before initiating the final swap, run parallel checksum validations comparing row counts and SUM(total_cents) between orders and orders_part across every monthly window, paying close attention to high-volume periods like Q3 2025 and November 2026. Create secondary indexes directly on orders_part (which automatically propagates them to existing partitions) and verify with EXPLAIN (ANALYZE, BUFFERS) that partition pruning engages for date-bounded queries.
+
+Execute the cutover during a low-traffic window using the following 4-step sequence:
+
+Acquire Lock & Drain: Set lock_timeout = '3s' and statement_timeout = '10s', then open a transaction executing LOCK TABLE orders IN ACCESS EXCLUSIVE MODE to halt incoming writes briefly while active queries drain (~1–3 seconds).
+
+Catch-up Delta Check: Because the dual-write trigger stayed active during backfill, verify the sequence gap and run a fast timestamped delta check on the final 60 seconds of created_at rows to confirm parity (~2 seconds).
+
+Atomic Table Rename: Execute ALTER TABLE orders RENAME TO orders_legacy; ALTER TABLE orders_part RENAME TO orders; and re-point the orders_id_seq sequence ownership and any foreign key references (~1 second).
+
+Drop Trigger & Commit: Remove the dual-write trigger from orders_legacy, update application connection pools if needed, and issue COMMIT (~1 second).
+
+Total write lock duration typically stays between 5 and 12 seconds—well below the 30-second SLA. Retain orders_legacy in read-only mode for 14 days (through January 11, 2027) as an instant rollback safety net. Once post-cutover telemetry confirms stable p99 query latency and autovacuum behavior on the active monthly partition, drop orders_legacy to reclaim 120 GB of disk space and configure pg_partman to automate future monthly partition creation.

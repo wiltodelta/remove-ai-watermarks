@@ -1,0 +1,44 @@
+# Migrating 120 GB of order history to monthly partitions in PostgreSQL 15
+
+PostgreSQL 15 cannot convert a regular table into a partitioned one in place, and rewriting 120 GB under a lock would take hours. The method below skips the rewrite. The existing `orders` table is attached, unchanged, as one large partition of a new parent, so the only blocking step is a metadata-only transaction. The mechanics are documented at https://www.postgresql.org/docs/15/ddl-partitioning.html. The plan assumes a cutover on Sunday, 17 August 2025 (Q3 2025) at 02:00 UTC and a write-downtime budget of 30 seconds, with an expected lock time under 2 seconds.
+
+## Preparation (1 to 14 August 2025, fully online)
+
+All preparation runs while the application keeps writing. The partition key is `created_at`, which must be `NOT NULL` and part of every unique constraint.
+
+- **Build the new key online.** Run `CREATE UNIQUE INDEX CONCURRENTLY orders_id_created_at_idx ON orders (id, created_at);`. Expect 20 to 40 minutes for roughly 400 million rows.
+- **Pre-validate the partition bound.** Add `CHECK (created_at >= '2019-01-01' AND created_at < '2025-09-01') NOT VALID`, then run `VALIDATE CONSTRAINT`. Validation scans the table under `SHARE UPDATE EXCLUSIVE`, which does not block writes, and lets `ATTACH PARTITION` skip its own full scan.
+- **Create the parent.** `CREATE TABLE orders_partitioned (LIKE orders INCLUDING DEFAULTS) PARTITION BY RANGE (created_at);` with `PRIMARY KEY (id, created_at)`, plus empty monthly partitions from `orders_2025_09` through `orders_2026_02`.
+- **Rehearse.** Restore the latest base backup to a staging host and run the full cutover script at least 3 times, recording lock duration each time. Abort the plan if any run exceeds 5 seconds.
+
+Any foreign keys that reference `orders (id)` need redesign first, because the primary key changes to `(id, created_at)`.
+
+## Cutover and backfill (17 August 2025 onward)
+
+Cancel long-running transactions on `orders` first, since a single open reader would queue the `ACCESS EXCLUSIVE` lock and stall all writers behind it. Then run one transaction:
+
+```sql
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE orders DROP CONSTRAINT orders_pkey,
+  ADD CONSTRAINT orders_pkey PRIMARY KEY USING INDEX orders_id_created_at_idx;
+ALTER TABLE orders RENAME TO orders_legacy;
+ALTER TABLE orders_partitioned RENAME TO orders;
+ALTER TABLE orders ATTACH PARTITION orders_legacy
+  FOR VALUES FROM ('2019-01-01') TO ('2025-09-01');
+COMMIT;
+```
+
+Every statement is a catalog change. The validated `CHECK` constraint proves the bound, and the existing unique index is adopted as the partition's primary key, so nothing is scanned or rebuilt. If `lock_timeout` fires, the transaction rolls back cleanly. Retry up to 5 times, 10 seconds apart. Writers see a pause of 1 to 2 seconds, well inside the 30-second budget, and no application change is needed because the table name is unchanged.
+
+From 1 September 2025, new rows land in monthly partitions automatically. The legacy partition still holds 80 months of history in one piece, so split it in the background during Q4 2025:
+
+1. Copy one month at a time into standalone tables such as `orders_2025_07`, in batches of 50,000 rows.
+2. Give each table a validated `CHECK` constraint matching its month, and block updates to the historical rows while copying.
+3. In one short transaction, detach `orders_legacy` and attach the monthly tables.
+
+At about 1.5 GB per month, the backfill finishes within two weeks at a throttled rate. Drop `orders_legacy` after row counts and checksums match, and schedule a job that creates each new partition 7 days before the month starts.
+
+---
+
+После запроса в сообщении оказался скрипт захвата (`claude -p` по `prompts.json` в `data/captures/2026-12/text`). Запустить его я не могу, в этой сессии у меня нет инструментов для выполнения команд и записи файлов, поэтому выше только ответ на сам промпт.
