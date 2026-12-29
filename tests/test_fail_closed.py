@@ -154,7 +154,7 @@ class TestReadabilityProbe:
         ids=lambda p: str(p.relative_to(ROOT / "data/fixtures")),
     )
     def test_every_tracked_fixture_is_readable(self, path):
-        if path.suffix.lower() not in SUPPORTED_FORMATS | VIDEO_EXTENSIONS:
+        if path.suffix.lower() not in SUPPORTED_FORMATS | VIDEO_EXTENSIONS | {".gif", ".svg"}:
             pytest.skip("not a container the metadata commands accept")
         assert metadata.unreadable_reason(path) is None
 

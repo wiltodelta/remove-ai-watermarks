@@ -16,7 +16,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from PIL import Image
 
+from remove_ai_watermarks import metadata
 from remove_ai_watermarks._internal.c2pa import c2pa_info_from_manifest_store
 from remove_ai_watermarks._internal.constants import (
     C2PA_AI_VENDORS,
@@ -1050,6 +1052,55 @@ class TestIdentifyRealSamples:
         r = identify(SAMPLES_DIR / "flux-1.jpg", check_visible=False)
         assert r.is_ai_generated is True
         assert r.platform == "Black Forest Labs (FLUX)"
+
+    @pytest.mark.parametrize(
+        ("filename", "expected_platform", "expect_synthid", "expected_mode", "expected_frames"),
+        [
+            ("google-nano-banana-3-svg-preview.png", "Google (Gemini / Imagen)", True, "RGB", 1),
+            ("google-nano-banana-3-alpha-seal.png", "Google (Gemini / Imagen)", True, "RGBA", 1),
+            (
+                "openai-gpt-image-2.6-sunburst-alpha-seal.png",
+                "OpenAI (ChatGPT / GPT Image / DALL·E / Sora)",
+                True,
+                "RGBA",
+                1,
+            ),
+            (
+                "openai-gpt-image-2.6-flare-animated.gif",
+                "OpenAI (ChatGPT / GPT Image / DALL·E / Sora)",
+                False,
+                "P",
+                4,
+            ),
+        ],
+    )
+    def test_late_2026_synthid_and_c2pa_fixtures_strip_cleanly(
+        self,
+        tmp_path: Path,
+        filename: str,
+        expected_platform: str,
+        expect_synthid: bool,
+        expected_mode: str,
+        expected_frames: int,
+    ):
+        src = SAMPLES_DIR / filename
+        r = identify(src, check_visible=False, check_invisible=False)
+        assert r.is_ai_generated is True
+        assert r.confidence == "high"
+        assert r.platform == expected_platform
+        assert r.ai_source_kind == "generated"
+        assert r.c2pa_validation is not None
+        assert r.c2pa_validation["integrity"] == "valid"
+        assert any(w.startswith("SynthID watermark") for w in r.watermarks) is expect_synthid
+
+        out = tmp_path / filename
+        _, remaining = metadata.strip_and_verify(src, out)
+        assert remaining == {}
+        with Image.open(src) as orig_img, Image.open(out) as clean_img:
+            assert orig_img.mode == expected_mode
+            assert clean_img.mode == expected_mode
+            assert clean_img.size == orig_img.size
+            assert getattr(clean_img, "n_frames", 1) == expected_frames
 
     def test_clean_photo_is_unknown_not_clean(self, clean_photo: Path):
         r = identify(clean_photo, check_visible=False)

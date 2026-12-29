@@ -215,6 +215,18 @@ _ZERO_WIDTH_CODEPOINTS: frozenset[int] = frozenset(
     }
 )
 
+# C-level regexes for steganographic scans: _STEGO_CANDIDATE_RE keeps CPython's
+# BMP BIGCHARSET plus one astral range (filtering astral matches via
+# _is_invisible_or_stego_cp) so non-ASCII scans avoid linear opcode walks.
+_VARIATION_SELECTOR_RE = re.compile(r"[\ufe00-\ufe0f\U000e0100-\U000e01ef]")
+_STEGO_CANDIDATE_RE = re.compile(
+    "["
+    + re.escape("".join(chr(cp) for cp in sorted(_ZERO_WIDTH_CODEPOINTS) if cp <= 0xFFFF))
+    + r"\ue200-\ue20f\ufdd0-\ufdef\ufe00-\ufe0f\ufff0-\ufff8\ufffe\uffff"
+    + r"\U0001bca0-\U0010ffff"
+    + "]"
+)
+
 _NON_JOINING_ARABIC_CPS: frozenset[int] = frozenset(
     {
         0x0622,  # ALEF WITH MADDA ABOVE
@@ -918,6 +930,8 @@ def _parse_innamark_tag(raw_bytes: bytes) -> str | None:
 
 def _detect_innamark_payload(text: str) -> str | None:
     """Detect and decode an ``Innamark`` (``arXiv:2502.12710``) whitespace watermark."""
+    if text.isascii() or not any(ch in text for ch in _INNAMARK_CHARS):
+        return None
     space_stream = "".join(ch for ch in text if ch in _INNAMARK_CHARS)
     if len(space_stream) < 8:
         return None
@@ -954,6 +968,8 @@ def _detect_innamark_payload(text: str) -> str | None:
 
 def _detect_stegcloak_stream(text: str) -> str | None:
     """Detect a ``KuroLabs/stegcloak`` zero-width stream and decode its framing metadata or payload."""
+    if text.isascii():
+        return None
     for match in re.finditer(r"[\u200c\u200d\u2061\u2062\u2063\u2064]{6,}", text):
         run = match.group(0)
         if not any(ch in run for ch in ("\u2061", "\u2062", "\u2063", "\u2064")):
@@ -983,6 +999,8 @@ def _detect_stegcloak_stream(text: str) -> str | None:
 
 def _detect_zero_width_binary_payload(text: str) -> dict[str, str]:
     """Decode covert payloads from ``GroundTruth-MCP``, ``zengkan0703``, ``BitJacker``, and ``phantomoji``."""
+    if text.isascii():
+        return {}
     found: dict[str, str] = {}
 
     gt_match = re.search(r"[\u2061\u2062]{64}", text)
@@ -1041,26 +1059,34 @@ def _detect_variation_selector_stego_payload(
     excluded_indices: frozenset[int] = frozenset(),
 ) -> dict[str, str]:
     """Decode ``paulgb/emoji-encoder``, ``prospectorlabs/subtext-spec``, and ``chinmay29hub/stegmoji`` VS runs."""
+    if text.isascii():
+        return {}
     found: dict[str, str] = {}
     runs: list[list[int]] = []
     current: list[int] = []
+    prev_end = -1
 
-    for idx, ch in enumerate(text):
+    for match in _VARIATION_SELECTOR_RE.finditer(text):
+        idx = match.start()
         if idx in excluded_indices:
             if current:
                 runs.append(current)
                 current = []
+            prev_end = -1
             continue
-        byte_val = variation_selector_to_byte(ch)
-        if byte_val is not None:
-            current.append(byte_val)
-        elif ch == "\u200a" and current:
-            # prospectorlabs/subtext-spec inserts U+200A every 30 VS codepoints for LINE compatibility
+        byte_val = variation_selector_to_byte(match.group(0))
+        if byte_val is None:
             continue
-        else:
-            if current:
-                runs.append(current)
-                current = []
+        # prospectorlabs/subtext-spec inserts U+200A every 30 VS codepoints for LINE compatibility
+        if (
+            current
+            and idx != prev_end
+            and not all(text[pos] == "\u200a" and pos not in excluded_indices for pos in range(prev_end, idx))
+        ):
+            runs.append(current)
+            current = []
+        current.append(byte_val)
+        prev_end = idx + 1
     if current:
         runs.append(current)
 
@@ -1548,10 +1574,14 @@ class _VsrMarkMatch:
 
 def _detect_vsrmark(text: str) -> _VsrMarkMatch | None:
     """Locate a CRC-validated VSRMark frame among variation selectors."""
+    if text.isascii():
+        return None
     positions: list[int] = []
     values = bytearray()
     variant_trailers: set[int] = set()
-    for idx, ch in enumerate(text):
+    for match in _VARIATION_SELECTOR_RE.finditer(text):
+        idx = match.start()
+        ch = match.group(0)
         value = variation_selector_to_byte(ch)
         if value is None:
             continue
@@ -2105,9 +2135,19 @@ def _extract_and_strip_stego_codepoints(
     unless a recognized zero-width payload takes precedence. Combining
     grapheme joiners that block canonical mark reordering are also preserved.
     """
+    if text.isascii():
+        return text, None, 0, 0, 0
     original_length = len(text)
     text, tags_payload = _strip_unicode_tags(text)
     tag_codepoint_count = original_length - len(text)
+    stego_matches = [
+        (match.start(), ch, cp)
+        for match in _STEGO_CANDIDATE_RE.finditer(text)
+        if _is_invisible_or_stego_cp(cp := ord(ch := match.group(0)))
+    ]
+    if not stego_matches:
+        return text, tags_payload, tag_codepoint_count, tag_codepoint_count, 0
+
     valid_bidi_indices = _valid_rtl_bidi_indices(text)
     contextual_indices: set[int] = _contextual_zwsp_indices(text) if preserve_contextual_controls else set()
     if preserve_contextual_controls and "\u2060" in text:
@@ -2125,10 +2165,13 @@ def _extract_and_strip_stego_codepoints(
                 )
             offset += len(span.text)
     out: list[str] = []
+    cursor = 0
     n = len(text)
 
-    for idx, ch in enumerate(text):
-        cp = ord(ch)
+    for idx, ch, cp in stego_matches:
+        if idx > cursor:
+            out.append(text[cursor:idx])
+        cursor = idx + 1
 
         if (
             _is_assistant_citation_cp(cp) and idx not in code_citation_indices
@@ -2214,6 +2257,8 @@ def _extract_and_strip_stego_codepoints(
 
         out.append(ch)
 
+    if cursor < n:
+        out.append(text[cursor:])
     return "".join(out), tags_payload, removed_count, tag_codepoint_count, anomalous_zw_count
 
 

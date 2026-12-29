@@ -9,7 +9,7 @@ import re
 import struct
 import sys
 import zlib
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 from click.testing import CliRunner
@@ -48,8 +48,7 @@ from remove_ai_watermarks.text import (
     verify_text_rewrite_facts,
 )
 
-if TYPE_CHECKING:
-    from pathlib import Path
+PROVENANCE_DIR = Path(__file__).resolve().parent.parent / "data" / "fixtures" / "provenance"
 
 SYNTHETIC_JUMBF_MANIFEST = (
     b"jumbc2pa\x00\x00\x00\x01"
@@ -994,3 +993,85 @@ def test_cli_metadata_and_identify_on_svg(tmp_path: Path) -> None:
     assert bad_res.exit_code == 1
     assert "Error" in bad_res.output
     assert not bad_out.exists()
+
+
+def test_svg_real_nano_banana_3_and_sunburst_fixtures(tmp_path: Path) -> None:
+    """Real tracked hybrid SVG strips Google C2PA losslessly; pure vector SVG stays untouched."""
+    layered = PROVENANCE_DIR / "google-nano-banana-3-svg-layered.svg"
+    vector = PROVENANCE_DIR / "openai-gpt-image-2.6-sunburst-vector.svg"
+
+    report = identify_text(layered)
+    assert report.is_ai_generated is True
+    assert report.confidence == "high"
+    assert report.platform == "Google (Gemini / Imagen)"
+    assert "svg_embedded_raster_metadata" in report.signals
+    assert report.metadata_markers.get("c2pa_issuer") == "Google LLC"
+    assert "c2pa_synthid_watermark" in report.metadata_markers
+
+    cleaned_path = tmp_path / "layered_clean.svg"
+    res = remove_text_metadata(layered, cleaned_path)
+    assert res.remaining_markers == {}
+    assert "svg_embedded_raster_metadata" in res.removed_signals
+    assert identify_text(cleaned_path).has_ai_metadata is False
+
+    orig_match = re.search(r'href="data:image/jpeg;base64,([^"]+)"', layered.read_text(encoding="utf-8"))
+    clean_match = re.search(r'href="data:image/jpeg;base64,([^"]+)"', res.cleaned_text)
+    assert orig_match is not None
+    assert clean_match is not None
+    orig_jpeg = base64.b64decode(orig_match.group(1))
+    clean_jpeg = base64.b64decode(clean_match.group(1))
+    assert b"jumb" in orig_jpeg
+    assert b"jumb" not in clean_jpeg
+    assert b"c2pa" not in clean_jpeg.lower()
+    assert Image.open(io.BytesIO(clean_jpeg)).tobytes() == Image.open(io.BytesIO(orig_jpeg)).tobytes()
+
+    vec_report = identify_text(vector)
+    assert vec_report.is_ai_generated is None
+    assert vec_report.has_ai_metadata is False
+    vec_out = tmp_path / "vector_clean.svg"
+    vec_res = remove_text_metadata(vector, vec_out)
+    assert vec_res.remaining_markers == {}
+    assert vec_out.read_bytes() == vector.read_bytes()
+
+
+def test_stego_fast_path_guards_cover_every_stego_codepoint_and_exclude_ascii() -> None:
+    """Fast-path candidate regexes stay a strict superset of stego predicates and preserve UTF-8/emoji."""
+    ascii_all = "".join(chr(cp) for cp in range(0x80))
+    assert text_module._STEGO_CANDIDATE_RE.search(ascii_all) is None
+    assert text_module._VARIATION_SELECTOR_RE.search(ascii_all) is None
+    assert all(ord(ch) > 0x7F for ch in text_module._INNAMARK_CHARS)
+
+    for b in range(256):
+        ch = byte_to_variation_selector(b)
+        assert text_module._VARIATION_SELECTOR_RE.search(ch) is not None
+        assert text_module._STEGO_CANDIDATE_RE.search(ch) is not None
+
+    # Every BMP codepoint flagged by _is_invisible_or_stego_cp must match _STEGO_CANDIDATE_RE.
+    for cp in range(0x10000):
+        if 0xD800 <= cp <= 0xDFFF:
+            continue
+        if text_module._is_invisible_or_stego_cp(cp):
+            assert text_module._STEGO_CANDIDATE_RE.search(chr(cp)) is not None, hex(cp)
+
+    for cp in (
+        *(c for c in text_module._ZERO_WIDTH_CODEPOINTS if c > 0xFFFF),
+        0x1FFFE,
+        0x10FFFF,
+        0xE0000,
+        0xE007F,
+        0xE0080,
+        0xE00FF,
+        0xE01F0,
+        0xE0FFF,
+    ):
+        assert text_module._is_invisible_or_stego_cp(cp), hex(cp)
+        assert text_module._STEGO_CANDIDATE_RE.search(chr(cp)) is not None, hex(cp)
+
+    # Legitimate emoji variation selector survives while co-present zero-width stego is stripped.
+    utf8_svg_with_stego = '<svg xmlns="http://www.w3.org/2000/svg"><text>✨\ufe0f Проверка\u200b—検証</text></svg>'
+    report = identify_text(utf8_svg_with_stego)
+    assert report.is_ai_generated is True
+    assert "zero_width_steganography" in report.signals
+    cleaned = remove_text_metadata(utf8_svg_with_stego).cleaned_text
+    assert "\u200b" not in cleaned
+    assert "✨\ufe0f Проверка—検証" in cleaned

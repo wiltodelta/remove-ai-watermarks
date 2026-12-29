@@ -1,0 +1,71 @@
+<svg viewBox="0 0 1024 1024" width="1024" height="1024" xmlns="http://www.w3.org/2000/svg">
+  <title>Archive Seal 2026</title>
+  <desc>Clean geometric circular certification emblem in navy blue and gold with laurel motif.</desc>
+  <defs>
+    <radialGradient id="bg-grad" cx="50%" cy="40%" r="70%">
+      <stop offset="0%" stop-color="#1b3f8a" />
+      <stop offset="55%" stop-color="#0d2a66" />
+      <stop offset="100%" stop-color="#07173a" />
+    </radialGradient>
+    <radialGradient id="navy-glow" cx="50%" cy="42%" r="62%">
+      <stop offset="0%" stop-color="#204b9d" stop-opacity="0.35" />
+      <stop offset="100%" stop-color="#204b9d" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="gold-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fff2a6" />
+      <stop offset="18%" stop-color="#f8d95f" />
+      <stop offset="50%" stop-color="#d9a929" />
+      <stop offset="78%" stop-color="#ffd95a" />
+      <stop offset="100%" stop-color="#b8860b" />
+    </linearGradient>
+    <linearGradient id="gold-soft" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fff2bf" />
+      <stop offset="50%" stop-color="#efc949" />
+      <stop offset="100%" stop-color="#c39016" />
+    </linearGradient>
+    <linearGradient id="gold-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#f8e58a" />
+      <stop offset="100%" stop-color="#b47f0d" />
+    </linearGradient>
+    <clipPath id="seal-clip">
+      <circle cx="512" cy="512" r="458" />
+    </clipPath>
+  </defs>
+
+  <rect width="1024" height="1024" fill="#08142f" />
+  <g clip-path="url(#seal-clip)">
+    <rect width="1024" height="1024" fill="url(#bg-grad)" />
+    <circle cx="512" cy="512" r="470" fill="none" stroke="url(#gold-grad)" stroke-width="44" />
+    <circle cx="512" cy="512" r="424" fill="none" stroke="url(#gold-soft)" stroke-width="16" />
+    <circle cx="512" cy="512" r="390" fill="none" stroke="#f4cf54" stroke-width="8" />
+    <circle cx="512" cy="512" r="366" fill="url(#navy-glow)" />
+
+    <g fill="#ffd84f" stroke="#c88f10" stroke-width="2" stroke-linejoin="round">
+      <text x="512" y="354" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="138" font-weight="700" letter-spacing="2">ARCHIVE</text>
+      <text x="512" y="506" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="138" font-weight="700" letter-spacing="2">SEAL</text>
+    </g>
+
+    <g fill="url(#gold-grad)" stroke="#b8870f" stroke-width="2" stroke-linejoin="round">
+      <path d="M512 742                C494 730 468 717 443 708                C401 692 360 681 319 670                C285 660 260 648 235 623                C262 621 290 625 315 635                C352 650 390 673 425 690                C446 700 468 709 492 719                C501 723 507 728 512 733                C517 728 523 723 532 719                C556 709 578 700 599 690                C634 673 672 650 709 635                C734 625 762 621 789 623                C764 648 739 660 705 670                C664 681 623 692 581 708                C556 717 530 730 512 742 Z" />
+      <path d="M219 746 L805 746 L785 784 L824 811 L196 811 L235 784 Z" />
+      <text x="512" y="851" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="148" font-weight="700" fill="#0b1f53" stroke="none">2026</text>
+    </g>
+
+    <g fill="url(#gold-grad)" stroke="#b8870f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M339 641 C312 624 297 600 289 571 C283 549 283 526 289 507 C304 518 317 535 323 556 C329 578 329 600 339 641 Z" />
+      <path d="M300 582 C276 566 260 540 254 516 C249 493 250 472 258 452 C272 470 281 490 285 511 C289 533 292 558 300 582 Z" />
+      <path d="M314 517 C292 502 278 480 273 457 C270 436 272 416 280 397 C293 414 301 433 304 453 C308 474 311 495 314 517 Z" />
+      <path d="M350 579 C375 556 392 527 400 498 C405 480 404 462 398 445 C383 459 372 476 366 496 C359 520 352 549 350 579 Z" />
+      <path d="M362 643 C393 623 417 596 428 565 C434 547 434 528 429 511 C412 526 398 545 389 565 C378 589 369 617 362 643 Z" />
+
+      <path d="M685 641 C712 624 727 600 735 571 C741 549 741 526 735 507 C720 518 707 535 701 556 C695 578 695 600 685 641 Z" />
+      <path d="M724 582 C748 566 764 540 770 516 C775 493 774 472 766 452 C752 470 743 490 739 511 C735 533 732 558 724 582 Z" />
+      <path d="M710 517 C732 502 746 480 751 457 C754 436 752 416 744 397 C731 414 723 433 720 453 C716 474 713 495 710 517 Z" />
+      <path d="M674 579 C649 556 632 527 624 498 C619 480 620 462 626 445 C641 459 652 476 658 496 C665 520 672 549 674 579 Z" />
+      <path d="M662 643 C631 623 607 596 596 565 C590 547 590 528 595 511 C612 526 626 545 635 565 C646 589 655 617 662 643 Z" />
+    </g>
+
+    <circle cx="512" cy="512" r="468" fill="none" stroke="url(#gold-grad)" stroke-width="2" opacity="0.65" />
+    <circle cx="512" cy="512" r="455" fill="none" stroke="#fff3b5" stroke-width="1" opacity="0.35" />
+  </g>
+</svg>
