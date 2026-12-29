@@ -497,9 +497,12 @@ remove-ai-watermarks text identify article.md --json
   matching bytes are forgeable and do not establish provider attribution;
 - Unicode Tags (`U+E0000`..`U+E007F`) and zero-width / Variation Selector
   steganography;
-- Embedded base64 rasters (`data:image/{jpeg,png,webp,gif};base64,...`) with
-  C2PA or AI metadata inside SVG `<image>` / `<feImage>` elements (also
-  supported directly by `remove-ai-watermarks metadata file.svg --check/--remove`).
+- SVG provenance (also supported directly by `remove-ai-watermarks identify file.svg`
+  and `remove-ai-watermarks metadata file.svg --check/--remove`): C2PA 2.x
+  Appendix A.3.3 `<metadata><c2pa:manifest>`, `<metadata>` XMP/IPTC/TC260/remote
+  C2PA declarations, and embedded base64 rasters (`jpeg`/`png`/`webp`/`gif`/
+  `avif`/`heic`/`heif`/`jxl`/`tiff` plus nested `svg+xml`) inside `<image>`,
+  `<feImage>`, CSS `url(...)`, and `<foreignObject><img>`.
 
 Check or strip deterministic text metadata and character steganography
 losslessly:

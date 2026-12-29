@@ -231,6 +231,7 @@ class ProvenanceEvidence:
     xai_signature: bool
     huggingface_job: str | None
     samsung_genai: int | None
+    svg_provenance: dict[str, Any] | None = None
 
 
 def _external_metadata(value: Any) -> tuple[list[tuple[str, Any]], bytes]:
@@ -398,6 +399,25 @@ def evidence_from_metadata_record(
         "metadata_base64",
         "tail_base64",
     }.issubset(record)
+    if is_portable_record and isinstance(record.get("svg"), dict):
+        svg_rec = cast("dict[str, Any]", record["svg"])
+        svg_c2pa = svg_rec.get("c2pa_info")
+        svg_markers = svg_rec.get("metadata_markers")
+        return ProvenanceEvidence(
+            path=path,
+            c2pa_info=dict(cast("dict[str, Any]", svg_c2pa)) if isinstance(svg_c2pa, dict) else {},
+            ai_metadata={str(k): str(v) for k, v in cast("dict[Any, Any]", svg_markers).items()}
+            if isinstance(svg_markers, dict)
+            else {},
+            scan=b"",
+            iptc_ai_system=None,
+            aigc_label=None,
+            exif_generator=None,
+            xai_signature=False,
+            huggingface_job=None,
+            samsung_genai=None,
+            svg_provenance=dict(svg_rec),
+        )
     evidence_record = (
         {key: record[key] for key in ("metadata_base64", "tail_base64", "pil", "exif") if key in record}
         if is_portable_record
@@ -628,6 +648,30 @@ def _c2pa_validation(info: dict[str, Any]) -> dict[str, Any] | None:
 
 def extract_provenance_evidence(image_path: Path) -> ProvenanceEvidence:
     """Read all file-backed metadata needed by provenance verdict logic once."""
+    if image_path.suffix.lower() == ".svg":
+        from remove_ai_watermarks._internal.svg import collect_svg_provenance_record
+
+        try:
+            svg_rec = collect_svg_provenance_record(image_path)
+        except (OSError, UnicodeDecodeError, ValueError):
+            svg_rec = {}
+        svg_c2pa = svg_rec.get("c2pa_info")
+        svg_markers = svg_rec.get("metadata_markers")
+        return ProvenanceEvidence(
+            path=image_path,
+            c2pa_info=dict(cast("dict[str, Any]", svg_c2pa)) if isinstance(svg_c2pa, dict) else {},
+            ai_metadata={str(k): str(v) for k, v in cast("dict[Any, Any]", svg_markers).items()}
+            if isinstance(svg_markers, dict)
+            else {},
+            scan=b"",
+            iptc_ai_system=None,
+            aigc_label=None,
+            exif_generator=None,
+            xai_signature=False,
+            huggingface_job=None,
+            samsung_genai=None,
+            svg_provenance=svg_rec,
+        )
     return ProvenanceEvidence(
         path=image_path,
         c2pa_info=extract_c2pa_info(image_path),
@@ -1305,6 +1349,8 @@ def _identify_from_evidence(
     """
     if (check_visible or check_invisible) and image_path is None:
         raise ValueError("Pixel-backed checks require image_path")
+    if evidence.svg_provenance is not None:
+        return _identify_svg_from_summary(evidence.path, evidence.svg_provenance)
     pixel_path = image_path
     # One decode for every pixel detector in this report. Built here, per call, so it
     # dies with the report -- an in-place rewrite between two calls cannot be answered
@@ -1829,6 +1875,115 @@ def identify_metadata_record(record: dict[str, Any], *, path: Path) -> Provenanc
     return identify_from_evidence(evidence_from_metadata_record(record, path=path))
 
 
+def _identify_svg_from_summary(image_path: Path, summary: dict[str, Any]) -> ProvenanceReport:
+    """Build a :class:`ProvenanceReport` from a structured SVG provenance summary."""
+    from remove_ai_watermarks._internal.svg import SVG_EMBEDDED_RASTER_PIXEL_CAVEAT, SVG_SIGNAL_NAMES
+
+    if not summary:
+        return ProvenanceReport(
+            path=image_path,
+            is_ai_generated=None,
+            platform=None,
+            confidence="none",
+            caveats=[_STRIP_CAVEAT],
+        )
+
+    raw_c2pa = summary.get("c2pa_info")
+    c2pa_info: dict[str, Any] = dict(cast("dict[str, Any]", raw_c2pa)) if isinstance(raw_c2pa, dict) else {}
+    raw_markers = summary.get("metadata_markers")
+    markers: dict[str, str] = (
+        {str(k): str(v) for k, v in cast("dict[Any, Any]", raw_markers).items()}
+        if isinstance(raw_markers, dict)
+        else {}
+    )
+    raw_signals = summary.get("signals")
+    text_signals: list[str] = [str(s) for s in cast("list[Any]", raw_signals)] if isinstance(raw_signals, list) else []
+    raw_caveats = summary.get("caveats")
+    text_caveats: list[str] = [str(c) for c in cast("list[Any]", raw_caveats)] if isinstance(raw_caveats, list) else []
+    raw_conf = str(summary.get("confidence") or "unknown")
+    is_ai_raw = summary.get("is_ai_generated")
+    is_ai_generated: bool | None = True if is_ai_raw is True else None
+    platform_raw = summary.get("platform")
+    platform: str | None = str(platform_raw) if isinstance(platform_raw, str) and platform_raw else None
+
+    c2pa_validation = _c2pa_validation(c2pa_info) if c2pa_info else None
+    c2pa_level = c2pa_credential_level(c2pa_info) if c2pa_info else "none"
+    signals: list[Signal] = []
+    watermarks: list[str] = []
+    caveats: list[str] = []
+
+    has_svg_c2pa = "svg_c2pa_manifest" in text_signals
+    has_embedded_raster = "svg_embedded_raster_metadata" in text_signals
+    if has_svg_c2pa:
+        parts = [
+            str(c2pa_info[k])
+            for k in ("issuer", "claim_generator", "source_type")
+            if k in c2pa_info and str(c2pa_info[k]).strip()
+        ]
+        detail = ", ".join(parts) if parts else markers.get("svg_c2pa_manifest", "C2PA SVG manifest")
+        sig_conf = "high" if c2pa_level == "verified" else "medium"
+        signals.append(Signal("c2pa", detail, sig_conf))
+
+    if has_embedded_raster:
+        detail = markers.get("svg_embedded_raster", "Embedded raster with AI metadata")
+        signals.append(Signal("svg_embedded_raster_metadata", detail, "high"))
+
+    if has_svg_c2pa or (has_embedded_raster and c2pa_info):
+        issuer_label = str(c2pa_info.get("issuer") or c2pa_info.get("claim_generator") or "C2PA")
+        watermarks.append(f"C2PA Content Credentials ({issuer_label})")
+
+    if synthid := c2pa_info.get("synthid_watermark"):
+        watermarks.append(f"SynthID watermark ({synthid})")
+
+    if "svg_xmp_ai_metadata" in text_signals:
+        for marker_key, signal_name in (
+            ("svg_iptc_digital_source_type", "iptc"),
+            ("svg_iptc_ai_system", "iptc_ai_system"),
+            ("svg_aigc_label", "aigc"),
+            ("svg_xmp_generator", "exif_generator"),
+            ("svg_c2pa_remote_manifest", "c2pa_remote_manifest"),
+        ):
+            if val := markers.get(marker_key):
+                signals.append(Signal(signal_name, val, "high"))
+                watermarks.append(val)
+
+    for sig in text_signals:
+        if sig in SVG_SIGNAL_NAMES:
+            continue
+        detail = markers.get(sig, sig)
+        sig_conf = "high" if raw_conf == "high" else "medium"
+        signals.append(Signal(sig, detail, sig_conf))
+
+    ai_source_kind = _metadata_source_kind(
+        c2pa_info,
+        markers.get("svg_iptc_digital_source_type", "").encode("utf-8", "replace"),
+    )
+
+    if (
+        c2pa_validation is not None
+        and c2pa_validation["integrity"] == "valid"
+        and c2pa_validation["signer_trust"] == "untrusted"
+    ):
+        caveats.append(_C2PA_UNTRUSTED_CAVEAT)
+    if SVG_EMBEDDED_RASTER_PIXEL_CAVEAT in text_caveats:
+        caveats.append(SVG_EMBEDDED_RASTER_PIXEL_CAVEAT)
+    caveats.append(_STRIP_CAVEAT)
+
+    confidence = "none" if raw_conf == "unknown" else raw_conf
+    return ProvenanceReport(
+        path=image_path,
+        is_ai_generated=is_ai_generated,
+        platform=platform,
+        confidence=confidence,
+        ai_source_kind=ai_source_kind,
+        ai_from_metadata=bool(is_ai_generated),
+        watermarks=watermarks,
+        signals=signals,
+        caveats=caveats,
+        c2pa_validation=c2pa_validation,
+    )
+
+
 def identify(
     image_path: Path,
     *,
@@ -1838,7 +1993,7 @@ def identify(
     """Identify an image's origin platform and watermark inventory.
 
     Args:
-        image_path: Path to the image (PNG, JPEG, WebP, or ISOBMFF container).
+        image_path: Path to the image (PNG, JPEG, WebP, SVG, or ISOBMFF container).
         check_visible: Also run the registered visible-mark detectors through cv2.
             Set False for a metadata-only, dependency-light scan.
         check_invisible: Also decode optional open invisible watermarks

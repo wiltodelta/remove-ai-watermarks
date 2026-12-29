@@ -1967,7 +1967,11 @@ GIF walks its block chain while skipping `0x2C` LZW frame sub-blocks, so late
 XMP/C2PA extensions remain visible without shipping coded frames or parsing
 appended trailer bytes as chunks. PNGs converted from C2PA-signed JPEGs by
 ImageMagick (`Raw profile type app11` `tEXt`/`zTXt` hex profiles) decode to the
-same C2PA fallback fields on both the file and portable-record paths.
+same C2PA fallback fields on both the file and portable-record paths. SVG files
+carry a compact structured `"svg"` summary (`collect_svg_provenance_record`)
+with empty `metadata_base64`/`tail_base64`, keeping multi-megabyte hybrid
+base64-raster SVGs small while reproducing the exact file-backed `identify()`
+verdict through `ProvenanceEvidence.svg_provenance`.
 
 Pixel forensics are deliberately absent: the provenance path does not read them.
 Verdict equivalence is checked over tracked fixtures and a separate local evaluation
@@ -4307,16 +4311,33 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   A.7 (`text/html` `<head>`)**: inline `data:application/c2pa;base64,...` JUMBF
   manifests are decoded and inspected; multiple C2PA elements in HTML `<head>`
   surface the Appendix A.7 validation caveat.
-- **SVG embedded base64 rasters (`svg_embedded_raster_metadata`)**: hybrid SVGs
-  (such as `gemini-nano-banana-3` `SVG_LAYERING`) embed base64 rasters inside
-  `<image>` / `<feImage>` `href` or `xlink:href` data URIs that carry full
-  signed C2PA JUMBF manifests or other AI metadata. `_strip_svg_embedded_raster_metadata`
-  delegates each decoded raster payload (outside fenced Markdown code blocks) to
-  `metadata.strip_raster_bytes_ai_metadata`, keeping clean embedded rasters
-  byte-for-byte untouched, stripping AI-bearing JPEGs/PNGs/WebPs/GIFs via the
-  same lossless container walkers and fail-closed `strip_and_verify` path as
-  standalone files, and surfacing C2PA/container attribution in `identify_text`,
-  `remove_text_metadata`, and `remove-ai-watermarks metadata <file.svg>`.
+- **SVG provenance & scrubbing ([`_internal/svg.py`](../src/remove_ai_watermarks/_internal/svg.py))**:
+  shared by `identify`, `identify_text`, `remove_text_metadata`, `metadata`,
+  `metadata_record.collect_metadata_record`, and
+  `forensic_metadata.collect_forensic_metadata`. Covers three deterministic SVG
+  layers outside Markdown code fences:
+  1. **C2PA 2.x Appendix A.3.3 (`svg_c2pa_manifest`)**: `<metadata><c2pa:manifest>`
+     (plus arbitrary prefixes bound to `http://c2pa.org/manifest` and
+     namespaced `<ns0:svg>` roots where `c2pa-rs 0.91` fails). File-backed calls
+     validate through `extract_c2pa_info()` first, falling back to base64 JUMBF
+     `parse_c2pa_chunk()`. Neutral transport signers (such as Anthropic Files
+     `com.anthropic.claude.provided`) are surfaced as removable metadata without
+     asserting `is_ai_generated=True`.
+  2. **SVG `<metadata>` XMP/RDF/IPTC/TC260/remote C2PA (`svg_xmp_ai_metadata`)**:
+     detects and surgically removes AI `DigitalSourceType`, IPTC 2025.1 AI
+     disclosure properties, China TC260 `AIGC`, C2PA remote manifest
+     `dcterms:provenance`, and AI generator tags (`is_ai_value`) while
+     preserving non-AI XMP fields under `keep_standard=True` and never stripping
+     accessibility `<title>`/`<desc>` elements.
+  3. **Embedded base64 rasters (`svg_embedded_raster_metadata`)**: scans
+     `<image>`/`<feImage>` `href`/`xlink:href`, CSS `url(...)` inside `<style>`
+     and inline `style="..."`, and `<foreignObject><img>` across JPEG, PNG,
+     WebP, GIF, AVIF, HEIC/HEIF, JXL, TIFF, and single-level nested `svg+xml`,
+     delegating rasters to `metadata.strip_raster_bytes_ai_metadata` (fail-closed)
+     and attaching `SVG_EMBEDDED_RASTER_PIXEL_CAVEAT` whenever embedded rasters
+     co-occur with AI provenance.
+  Pure-ASCII payloads in `text.py` skip per-character non-ASCII stego scans so
+  multi-megabyte hybrid SVGs avoid O(N) Python character loops.
 - **`VSRMark` (`com.cognitive-proof.vsrmark.1`)**: interleaved Variation
   Selectors unpacking `>4sBH` (`b"VSR1"`, `version=1`, `uint16` length) +
   UTF-8 payload + `>I` `zlib.crc32` verification. If the raw stream has no

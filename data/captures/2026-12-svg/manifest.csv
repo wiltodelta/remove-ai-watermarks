@@ -1,0 +1,9 @@
+sha256,path,stored,service,source_name,captured,ai_from_metadata,platform
+88b3b04461a9477a284ee6fdbf585392853d49a4edd608b31794f613161ec541,data/captures/2026-12-svg/gemini-api/nano-banana-3-svg-layering.svg,new,gemini-api,gemini-nano-banana-3 (SVG_LAYERING),2026-12-28,True,Google (Gemini / Imagen)
+c05763c845f7ce5766d6f3b899fcb622925ea80699c51f7205578b0c8f6200f1,data/captures/2026-12-svg/higgsfield/nano-banana-3.svg,new,higgsfield,nano_banana_3 (svg),2026-12-28,True,Google (Gemini / Imagen)
+4ef73a81fe74db1973cf4f6050893e1680d2477db97e5d6fe4c87998b1c43bc3,data/captures/2026-12-svg/higgsfield/recraft-v4-1-vector.svg,new,higgsfield,recraft_v4_1 (vector),2026-12-28,True,Recraft
+e845c9ad39120ee006362bbc92b665c0ac503f810a570cb8df0a443384117146,data/captures/2026-12-svg/higgsfield/ideogram-vector.svg,new,higgsfield,ideogram_vector (generate),2026-12-28,False,
+3d90ba76ca351d914e5b22701918e229dead8b9906d549bb6345fee8a43d9356,data/captures/2026-12-svg/higgsfield/gpt-image-2-6.svg,new,higgsfield,gpt_image_2_6 (svg),2026-12-28,False,
+c44a875185f93fcf17662788afec8f910e60c8e1e03244c15d8035fb50a0cc77,data/captures/2026-12-svg/openai-api/gpt-image-2-6-flare.svg,new,openai-api,gpt-image-2.6-flare (svg.model=gpt-6.1-terra),2026-12-28,False,
+8ccf7c7cf5f483066f70d82532e7cef856b17e7d86a0ba34999a591de241b691,data/captures/2026-12-svg/openai-api/code-interpreter-mug.svg,new,openai-api,gpt-5.4-mini (code_interpreter file),2026-12-28,False,
+84cf876ea6baf0eeaabb4f1c8d219fc3bed21e06c9d66de6003020c4b8c3906a,data/captures/2026-12-svg/claude-web/sonnet-5-6-artifact-coffee-mug.svg,new,claude-web,claude.ai Sonnet 5.6 (Download as SVG),2026-12-28,False,Anthropic Claude (C2PA signer)

@@ -54,12 +54,21 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast, overload
 
 from remove_ai_watermarks._internal.c2pa import c2pa_vendor_platform, claim_generator_platform, parse_c2pa_chunk
+from remove_ai_watermarks._internal.constants import C2PA_SIGNER_PLATFORM_BY_ORG
 from remove_ai_watermarks._internal.emoji_flag_codes import EMOJI_FLAG_TAG_CODES
 from remove_ai_watermarks._internal.standardized_variants import STANDARDIZED_VARIATION_BASES
+from remove_ai_watermarks._internal.svg import (
+    C2PA_TEXT_MARKER_KEYS as _C2PA_TEXT_MARKER_KEYS,
+)
+from remove_ai_watermarks._internal.svg import (
+    SVG_SIGNAL_NAMES,
+    SvgProvenanceResult,
+    inspect_and_strip_svg,
+)
 from remove_ai_watermarks._internal.utils import staged_sibling
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Iterator, Sequence
 
     _DocumentRepairer = Callable[[tuple[str, ...], tuple[str, ...]], list[str] | tuple[str, ...] | None]
 
@@ -1265,21 +1274,6 @@ def _fenced_code_spans(content: str) -> list[tuple[int, int]]:
     return fences
 
 
-def _iter_outside_fences(pattern: re.Pattern[str], content: str) -> Iterator[re.Match[str]]:
-    """Yield regex matches in ``content`` that do not overlap Markdown fenced code blocks."""
-    fences = _fenced_code_spans(content)
-    if not fences:
-        yield from pattern.finditer(content)
-        return
-    remaining = iter(fences)
-    fence = next(remaining, None)
-    for match in pattern.finditer(content):
-        while fence is not None and fence[1] <= match.start():
-            fence = next(remaining, None)
-        if fence is None or fence[0] >= match.end():
-            yield match
-
-
 def _sub_outside_fences(
     pattern: re.Pattern[str],
     replace: Callable[[re.Match[str]], str],
@@ -1407,160 +1401,80 @@ def _strip_html_c2pa(text: str) -> tuple[str, _HtmlC2paMatch | None]:
     )
 
 
-_SVG_ROOT_RE = re.compile(r"[<:]svg", re.IGNORECASE)
-_DATA_IMAGE_URI_HINT_RE = re.compile(r"data:image/", re.IGNORECASE)
-_SVG_IMAGE_ELEMENT_RE = re.compile(
-    r"<(?:[A-Za-z_][\w.-]*:)?(?:image|feImage)\b[^<>\"']*(?:(?:\"[^\"]*\"|'[^']*')[^<>\"']*)*>",
-    re.IGNORECASE,
-)
-_SVG_DATA_URI_HREF_RE = re.compile(
-    r"(?P<prefix>\b(?:xlink:)?href\s*=\s*(?P<quote>[\"'])data:image/"
-    r"(?:jpeg|jpg|png|webp|gif)(?:;[^;,\"'\s]*)*;base64,)"
-    r"(?P<payload>[^\"']+)"
-    r"(?P=quote)",
-    re.IGNORECASE,
-)
-_C2PA_TEXT_MARKER_KEYS: tuple[str, ...] = (
-    "issuer",
-    "ai_tool",
-    "source_type",
-    "claim_generator",
-    "soft_binding",
-    "synthid_watermark",
-)
-
-
-def has_svg_root(text: str) -> bool:
-    """Return True when ``text`` contains an SVG root or namespaced ``svg`` tag."""
-    return _SVG_ROOT_RE.search(text) is not None
-
-
-@dataclass(frozen=True)
-class _SvgEmbeddedRasterMatch:
-    image_count: int
-    formats: tuple[str, ...]
-    c2pa_info: dict[str, Any]
-    embedded_markers: dict[str, str]
-    surviving_markers: dict[str, str]
-
-
-def _decode_base64_payload(payload: str) -> bytes | None:
-    """Decode a base64 payload, skipping whitespace compaction on the common clean path."""
-    try:
-        return base64.b64decode(payload, validate=True)
-    except (ValueError, binascii.Error):
-        compact = "".join(payload.split())
-        if not compact:
-            return None
-        try:
-            return base64.b64decode(compact, validate=True)
-        except (ValueError, binascii.Error):
-            return None
-
-
-def _svg_embedded_marker_dict(
-    image_count: int,
-    formats: Iterable[str],
-    c2pa_info: dict[str, Any],
-    embedded_markers: dict[str, str],
-) -> dict[str, str]:
-    """Build normalized metadata marker entries for SVG embedded raster provenance."""
-    fmt_desc = ", ".join(sorted(formats)) or "raster"
-    out: dict[str, str] = {"svg_embedded_raster": f"{image_count} embedded {fmt_desc} image(s) with AI metadata"}
-    for key, value in embedded_markers.items():
-        if key not in _C2PA_TEXT_MARKER_KEYS:
-            out.setdefault(f"svg_embedded_{key}", value)
-    for key in _C2PA_TEXT_MARKER_KEYS:
-        if key in c2pa_info:
-            out[f"c2pa_{key}"] = str(c2pa_info[key])
-    return out
-
-
-def _strip_svg_embedded_raster_metadata(
+def _inspect_and_strip_svg_outside_fences(
     text: str,
     *,
-    keep_standard: bool = True,
-    strip: bool = True,
-) -> tuple[str, _SvgEmbeddedRasterMatch | None]:
-    """Inspect and strip AI metadata (including C2PA JUMBF) from base64 rasters inside SVG ``<image>`` tags."""
-    if _DATA_IMAGE_URI_HINT_RE.search(text) is None or not has_svg_root(text):
-        return text, None
-
-    from remove_ai_watermarks.metadata import strip_raster_bytes_ai_metadata
-
-    image_count = 0
-    formats: set[str] = set()
-    c2pa_info: dict[str, Any] = {}
-    embedded_markers: dict[str, str] = {}
-    surviving_count = 0
-    surviving_formats: set[str] = set()
-    surviving_c2pa: dict[str, Any] = {}
-    surviving_embedded: dict[str, str] = {}
-
-    def _scrub_href(match: re.Match[str]) -> str:
-        nonlocal image_count, surviving_count
-        raw = _decode_base64_payload(match.group("payload"))
-        if not raw:
-            return match.group(0)
-
-        cleaned_bytes, fmt, raster_markers, raster_c2pa = strip_raster_bytes_ai_metadata(
-            raw,
+    source: Path | None,
+    keep_standard: bool,
+    strip: bool,
+    check_embedded_rasters: bool,
+) -> tuple[str, SvgProvenanceResult]:
+    """Run deterministic SVG inspection/stripping only outside Markdown fenced code blocks."""
+    fences = _fenced_code_spans(text)
+    if not fences:
+        return inspect_and_strip_svg(
+            text,
+            source=source,
             keep_standard=keep_standard,
             strip=strip,
+            check_embedded_rasters=check_embedded_rasters,
         )
-        if not raster_markers:
-            return match.group(0)
-
-        image_count += 1
-        if fmt:
-            formats.add(fmt)
-        for key, value in raster_c2pa.items():
-            c2pa_info.setdefault(key, value)
-        for key, value in raster_markers.items():
-            embedded_markers.setdefault(key, value)
-        if not strip:
-            return match.group(0)
-        if cleaned_bytes == raw:
-            surviving_count += 1
-            if fmt:
-                surviving_formats.add(fmt)
-            for key, value in raster_c2pa.items():
-                surviving_c2pa.setdefault(key, value)
-            for key, value in raster_markers.items():
-                surviving_embedded.setdefault(key, value)
-            return match.group(0)
-
-        new_b64 = base64.b64encode(cleaned_bytes).decode("ascii")
-        quote = match.group("quote")
-        return f"{match.group('prefix')}{new_b64}{quote}"
-
-    if not strip:
-        for tag_match in _iter_outside_fences(_SVG_IMAGE_ELEMENT_RE, text):
-            for href_match in _SVG_DATA_URI_HREF_RE.finditer(tag_match.group(0)):
-                _scrub_href(href_match)
-        cleaned = text
-    else:
-        cleaned = _sub_outside_fences(
-            _SVG_IMAGE_ELEMENT_RE,
-            lambda tag_match: _SVG_DATA_URI_HREF_RE.sub(_scrub_href, tag_match.group(0)),
-            text,
-        )
-    if image_count == 0:
-        return text, None
-    surviving_markers = (
-        _svg_embedded_marker_dict(surviving_count, surviving_formats, surviving_c2pa, surviving_embedded)
-        if surviving_count > 0
-        else {}
-    )
-    return (
-        cleaned,
-        _SvgEmbeddedRasterMatch(
-            image_count=image_count,
-            formats=tuple(sorted(formats)),
-            c2pa_info=c2pa_info,
-            embedded_markers=embedded_markers,
-            surviving_markers=surviving_markers,
-        ),
+    parts: list[str] = []
+    merged_signals: list[str] = []
+    merged_markers: dict[str, str] = {}
+    merged_c2pa: dict[str, Any] = {}
+    merged_caveats: list[str] = []
+    merged_surviving: dict[str, str] = {}
+    merged_formats: set[str] = set()
+    total_rasters = 0
+    total_manifests = 0
+    has_meta = False
+    asserts_ai = False
+    platform_hint: str | None = None
+    cursor = 0
+    for f_start, f_end in (*fences, (len(text), len(text))):
+        if f_start > cursor:
+            cleaned_seg, seg_res = inspect_and_strip_svg(
+                text[cursor:f_start],
+                source=None,
+                keep_standard=keep_standard,
+                strip=strip,
+                check_embedded_rasters=check_embedded_rasters,
+            )
+            parts.append(cleaned_seg)
+            for sig in seg_res.signals:
+                if sig not in merged_signals:
+                    merged_signals.append(sig)
+            for k, v in seg_res.markers.items():
+                merged_markers.setdefault(k, v)
+            for k, v in seg_res.c2pa_info.items():
+                merged_c2pa.setdefault(k, v)
+            for cav in seg_res.caveats:
+                if cav not in merged_caveats:
+                    merged_caveats.append(cav)
+            merged_surviving.update(seg_res.surviving_markers)
+            merged_formats.update(seg_res.embedded_raster_formats)
+            total_rasters += seg_res.embedded_raster_count
+            total_manifests += seg_res.c2pa_manifest_count
+            has_meta = has_meta or seg_res.has_metadata_block
+            asserts_ai = asserts_ai or seg_res.asserts_ai
+            if platform_hint is None and seg_res.platform_hint is not None:
+                platform_hint = seg_res.platform_hint
+        if f_end > f_start:
+            parts.append(text[f_start:f_end])
+        cursor = f_end
+    return "".join(parts), SvgProvenanceResult(
+        signals=tuple(merged_signals),
+        markers=merged_markers,
+        c2pa_info=merged_c2pa,
+        asserts_ai=asserts_ai,
+        embedded_raster_count=total_rasters,
+        embedded_raster_formats=tuple(sorted(merged_formats)),
+        platform_hint=platform_hint,
+        caveats=tuple(merged_caveats),
+        surviving_markers=merged_surviving,
+        c2pa_manifest_count=total_manifests,
+        has_metadata_block=has_meta,
     )
 
 
@@ -2271,6 +2185,9 @@ def _platform_from_c2pa_info(c2pa_info: dict[str, Any]) -> str | None:
         resolved = claim_generator_platform(generator) or c2pa_vendor_platform(generator)
         if resolved is not None:
             return resolved
+    issuer = c2pa_info.get("issuer")
+    if isinstance(issuer, str) and issuer in C2PA_SIGNER_PLATFORM_BY_ORG:
+        return C2PA_SIGNER_PLATFORM_BY_ORG[issuer]
     for key in ("ai_tool", "issuer", "claim_generator", "soft_binding"):
         val = c2pa_info.get(key)
         if isinstance(val, str) and val.strip():
@@ -2328,7 +2245,7 @@ def _inspect_and_strip_text(
     source: Path | None = None,
     *,
     keep_standard: bool = True,
-    strip_embedded_rasters: bool = True,
+    strip_svg: bool = True,
     check_embedded_rasters: bool = True,
 ) -> tuple[TextProvenanceReport, str, dict[str, str]]:
     """Run all deterministic text provenance, steganography, and homoglyph inspection/stripping passes."""
@@ -2393,29 +2310,26 @@ def _inspect_and_strip_text(
         if html_match.outside_head:
             caveats.append("C2PA Appendix A.7 warning: C2PA HTML element found outside <head>.")
 
-    if check_embedded_rasters:
-        after_svg, svg_raster_match = _strip_svg_embedded_raster_metadata(
-            after_html,
-            keep_standard=keep_standard,
-            strip=strip_embedded_rasters,
-        )
-    else:
-        after_svg, svg_raster_match = after_html, None
-    if svg_raster_match is not None:
-        signals.append("svg_embedded_raster_metadata")
-        for k, v in svg_raster_match.c2pa_info.items():
+    after_svg, svg_res = _inspect_and_strip_svg_outside_fences(
+        after_html,
+        source=source,
+        keep_standard=keep_standard,
+        strip=strip_svg,
+        check_embedded_rasters=check_embedded_rasters,
+    )
+    if svg_res.signals:
+        signals.extend(svg_res.signals)
+        for k, v in svg_res.c2pa_info.items():
             c2pa_info.setdefault(k, v)
-        for k, v in _svg_embedded_marker_dict(
-            svg_raster_match.image_count,
-            svg_raster_match.formats,
-            {},
-            svg_raster_match.embedded_markers,
-        ).items():
+        for k, v in svg_res.markers.items():
             markers.setdefault(k, v)
+    for caveat in svg_res.caveats:
+        if caveat not in caveats:
+            caveats.append(caveat)
 
-    vsrmark_match = _detect_vsrmark(after_svg)
     vsrmark_payload: str | None = None
     vsrmark_indices: frozenset[int] = frozenset()
+    vsrmark_match = _detect_vsrmark(after_svg)
     if vsrmark_match is not None:
         vsrmark_payload = vsrmark_match.payload
         vsrmark_indices = vsrmark_match.indices
@@ -2490,23 +2404,21 @@ def _inspect_and_strip_text(
         if key in c2pa_info:
             markers[f"c2pa_{key}"] = str(c2pa_info[key])
 
-    has_c2pa_or_vsrmark = any(
+    has_c2pa_or_vsrmark = svg_res.asserts_ai or any(
         sig in signals
         for sig in (
             "c2pa_text_manifest_wrapper",
             "c2pa_ascii_armor",
             "c2pa_html_head",
-            "svg_embedded_raster_metadata",
             "vsrmark",
             "innamark_whitespace",
         )
     )
+    has_other_ai_signal = any(sig not in SVG_SIGNAL_NAMES for sig in signals)
     has_any_signal = bool(signals)
     platform = _platform_from_c2pa_info(c2pa_info)
-    if platform is None and svg_raster_match is not None:
-        from remove_ai_watermarks.metadata import platform_from_container_metadata
-
-        platform = platform_from_container_metadata(svg_raster_match.embedded_markers)
+    if platform is None and svg_res.platform_hint is not None:
+        platform = svg_res.platform_hint
     if platform is None and vsrmark_match is not None:
         platform = "VSRMark (com.cognitive-proof.vsrmark.1)"
     elif platform is None and innamark_payload is not None:
@@ -2515,7 +2427,7 @@ def _inspect_and_strip_text(
     if has_c2pa_or_vsrmark:
         is_ai: Literal[True] | None = True
         confidence: Literal["high", "medium", "unknown"] = "high"
-    elif has_any_signal:
+    elif has_other_ai_signal:
         is_ai = True
         confidence = "medium"
     else:
@@ -2538,14 +2450,17 @@ def _inspect_and_strip_text(
         stego_codepoint_count=total_stego_cp,
         caveats=tuple(caveats),
     )
-    surviving_raster_markers = svg_raster_match.surviving_markers if svg_raster_match is not None else {}
-    return report, bom + cleaned_text, surviving_raster_markers
+    return report, bom + cleaned_text, dict(svg_res.surviving_markers)
 
 
 def identify_text(text_or_path: str | Path) -> TextProvenanceReport:
     """Inspect a text string or text file for C2PA wrappers and character steganography."""
     source, text = _read_text_input(text_or_path)
-    report, _, _ = _inspect_and_strip_text(text, source=source, strip_embedded_rasters=False)
+    report, _, _ = _inspect_and_strip_text(
+        text,
+        source=source,
+        strip_svg=False,
+    )
     return report
 
 
@@ -2555,18 +2470,18 @@ def remove_text_metadata(
     *,
     keep_standard: bool = True,
 ) -> TextMetadataResult:
-    """Strip C2PA text/HTML wrappers, embedded SVG raster AI metadata, VSRMark, and steganography.
+    """Strip C2PA text/HTML/SVG wrappers, SVG AI metadata, embedded raster AI metadata, VSRMark, and steganography.
 
     Preserves supported Unicode shaping controls, including ZWJ in Devanagari
     standalone half forms, legacy Malayalam chillus, and explicit Saurashtra conjuncts.
     """
     source, resolved_output, text = _prepare_text_io(text_or_path, output_path)
 
-    before_report, cleaned_text, surviving_raster_markers = _inspect_and_strip_text(
+    before_report, cleaned_text, surviving_svg_markers = _inspect_and_strip_text(
         text,
         source=source,
         keep_standard=keep_standard,
-        strip_embedded_rasters=True,
+        strip_svg=True,
     )
     if cleaned_text == text and not before_report.has_ai_metadata:
         remaining_markers = dict(before_report.metadata_markers)
@@ -2575,10 +2490,10 @@ def remove_text_metadata(
         # avoid re-decoding/re-scanning them on disk and merge any unstrippable survivors.
         after_report, _, _ = _inspect_and_strip_text(
             cleaned_text,
-            strip_embedded_rasters=False,
+            strip_svg=False,
             check_embedded_rasters=False,
         )
-        remaining_markers = {**after_report.metadata_markers, **surviving_raster_markers}
+        remaining_markers = {**after_report.metadata_markers, **surviving_svg_markers}
     if not remaining_markers:
         _write_output_text(resolved_output, cleaned_text)
 
@@ -2601,7 +2516,7 @@ _BLOCK_SPAN_RE = re.compile(
     r"(?:(?<=~)|(?=[^`\n]*$))[^\n]*(?:\n|\Z)"
     r"[\s\S]*?(?:^[ \t]*(?P=fence)(?P=fence_char)*[ \t]*$|\Z))"
     r"|(?P<math_block>\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\])"
-    r"|(?P<html_block><(?P<block_tag>script|style|pre|code|head|svg|math)\b[^>]*>[\s\S]*?"
+    r"|(?P<html_block><(?P<block_tag>(?:[A-Za-z_][\w.-]*:)?(?:script|style|pre|code|head|svg|math))\b[^>]*>[\s\S]*?"
     r"</(?P=block_tag)\s*>)"
     r"|(?P<markdown_structure>^(?:[ \t]*#{1,6}[ \t]+[^\n]+|[ \t]*\|[^\n]+\|[ \t]*(?=\n|$)"
     r"|[ \t]*\[[^\]]+\]:[ \t]+\S+[^\n]*"

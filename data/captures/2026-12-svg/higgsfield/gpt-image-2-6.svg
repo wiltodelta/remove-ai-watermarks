@@ -1,0 +1,60 @@
+<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" width="1024" height="1024">
+  <title>COFFEE ceramic mug poster</title>
+  <defs>
+    <radialGradient id="background-grad" cx="49%" cy="46%" r="74%">
+      <stop offset="0" stop-color="#ffe1b2" />
+      <stop offset="1" stop-color="#f7d19e" />
+    </radialGradient>
+    <linearGradient id="ceramic-grad" x1="0" y1="0" x2="1" y2=".6">
+      <stop offset="0" stop-color="#fcedd5" />
+      <stop offset=".65" stop-color="#faead1" />
+      <stop offset="1" stop-color="#e4c5a0" />
+    </linearGradient>
+    <linearGradient id="handle-grad" x1="0" y1="0" x2=".8" y2="1">
+      <stop offset="0" stop-color="#fff4e1" />
+      <stop offset="1" stop-color="#f7e5c9" />
+    </linearGradient>
+    <linearGradient id="inner-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d3a77d" />
+      <stop offset="1" stop-color="#e6c29b" />
+    </linearGradient>
+    <radialGradient id="coffee-grad" cx="65%" cy="70%" r="80%">
+      <stop offset="0" stop-color="#542008" />
+      <stop offset="1" stop-color="#411500" />
+    </radialGradient>
+    <linearGradient id="shadow-grad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#733c1e" />
+      <stop offset=".6" stop-color="#653015" />
+      <stop offset="1" stop-color="#71391b" />
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#background-grad)" />
+  <g id="heading" fill="#4a1c07">
+    <path d="M234 61 Q238 64 234 69 L212 100 Q209 105 205 101 C192 90 184 86 169 86 C144 86 126 104 126 130 C126 155 143 172 168 172 C183 172 194 166 205 154 Q209 150 212 154 L235 182 Q239 186 234 190 C216 210 193 220 165 220 C111 220 72 182 72 131 C72 79 115 38 169 38 C195 38 217 46 234 61Z" />
+    <path fill-rule="evenodd" d="M331 38 C382 38 422 77 422 129 C422 181 383 220 331 220 C278 220 238 182 238 130 C238 79 278 38 331 38ZM330 86 C307 86 291 104 291 130 C291 155 307 172 330 172 C352 172 368 154 368 130 C368 105 352 86 330 86Z" />
+    <path d="M439 40 H542 Q546 40 546 44 V81 Q546 85 542 85 H487 V105 H532 Q536 105 536 109 V143 Q536 147 532 147 H487 V211 Q487 215 483 215 H439 Q435 215 435 211 V44 Q435 40 439 40Z" />
+    <path d="M568 40 H675 Q679 40 679 44 V81 Q679 85 675 85 H615 V105 H667 Q671 105 671 109 V143 Q671 147 667 147 H615 V212 Q615 216 611 216 H568 Q564 216 564 212 V44 Q564 40 568 40Z" />
+    <path d="M700 40 H809 Q813 40 813 44 V81 Q813 85 809 85 H747 V105 H801 Q805 105 805 109 V143 Q805 147 801 147 H747 V173 H809 Q813 173 813 177 V213 Q813 217 809 217 H700 Q696 217 696 213 V44 Q696 40 700 40Z" />
+    <path d="M838 40 H948 Q952 40 952 44 V81 Q952 85 948 85 H886 V105 H939 Q943 105 943 109 V143 Q943 147 939 147 H886 V173 H948 Q952 173 952 177 V213 Q952 217 948 217 H838 Q834 217 834 213 V44 Q834 40 838 40Z" />
+  </g>
+  <path id="ochre-disc" d="M907 639 C911 823 754 981 516 981 C281 981 84 849 84 635 C84 426 286 232 500 232 C719 232 899 409 907 639Z" fill="#ba5c1c" />
+  <ellipse id="ground-shadow" cx="523.5" cy="953" rx="369.5" ry="52" fill="url(#shadow-grad)" />
+  <g id="handle">
+    <path fill="url(#handle-grad)" fill-rule="evenodd" d="M710 554 C770 515 837 527 878 575 C925 631 921 706 889 765 C850 839 759 888 679 878 L696 809 C742 821 805 773 830 724 C850 686 850 648 826 616 C805 588 765 588 724 636ZM724 636 C765 588 805 588 826 616 C850 648 850 686 830 724 C805 773 742 821 696 809Z" />
+    <path d="M730 549 C781 518 840 529 877 575 L895 603 C858 549 792 528 731 571Z" fill="#fff5e6" />
+    <path d="M803 597 C834 597 857 626 862 658 C868 696 848 732 818 751 C845 714 852 675 837 636 C829 615 818 603 803 597Z" fill="#e5c7a4" />
+  </g>
+  <path id="mug-body" d="M223 504 C214 623 219 829 282 919 C296 940 300 951 324 962 C381 989 559 999 617 967 C651 949 668 919 684 871 C719 770 732 611 732 506Z" fill="url(#ceramic-grad)" />
+  <path id="mug-front" d="M223 505 C217 609 219 748 250 844 C264 891 284 931 306 950 C319 962 334 965 356 961 C459 947 546 886 598 798 C636 734 650 649 651 560Z" fill="#faead2" />
+  <path id="reflection" d="M263 593 C265 582 271 580 279 584 L302 592 C311 595 312 602 310 615 C303 684 304 737 313 791 C319 827 304 820 294 804 C268 764 257 651 263 593Z" fill="#fff9ef" />
+  <g id="rim">
+    <ellipse cx="477.5" cy="508" rx="254.5" ry="80.5" fill="#fff5e6" />
+    <ellipse cx="478" cy="507" rx="230" ry="61.5" fill="url(#inner-grad)" />
+    <path d="M253 520 C280 492 370 471 479 471 C584 471 676 491 703 519 C682 547 586 569 478 569 C367 569 278 549 253 520Z" fill="url(#coffee-grad)" />
+    <path d="M281 536 C268 516 322 498 387 493 C430 490 475 497 511 506 C450 498 382 503 358 521 C328 544 383 563 436 567 C365 564 309 552 281 536Z" fill="#bb5f20" />
+  </g>
+  <g id="steam" fill="#fbedD5">
+    <path d="M499 489 C456 466 432 433 433 389 C434 351 462 329 491 307 C522 283 544 264 546 233 C547 213 540 192 529 174 C564 194 585 227 584 261 C584 306 552 329 519 352 C489 373 473 394 473 422 C473 445 483 469 499 489Z" />
+    <path d="M538 476 C516 450 515 422 528 400 C542 376 570 367 590 349 C607 334 615 313 610 292 C634 316 635 342 615 364 C602 379 578 386 558 402 C535 420 528 447 538 476Z" />
+  </g>
+</svg>

@@ -322,10 +322,13 @@ remove-ai-watermarks text all article.md -o article_clean.md --invisible --seed 
 ```
 
 `text identify` and `text metadata` need no optional extras: they inspect and
-strip C2PA 2.3/2.4 Appendix A.8 (`C2PATXT\0`), Appendix A.9 (`-----BEGIN C2PA
-MANIFEST-----`), Appendix A.7 (`text/html` `<head>`), embedded base64 rasters
-carrying C2PA or AI metadata inside SVG `<image>` / `<feImage>` elements (also
-handled by `metadata` on `.svg`), `VSRMark`
+strip C2PA 2.x Appendix A.3.3 SVG `<metadata><c2pa:manifest>`, C2PA 2.3/2.4
+Appendix A.8 (`C2PATXT\0`), Appendix A.9 (`-----BEGIN C2PA MANIFEST-----`),
+Appendix A.7 (`text/html` `<head>`), SVG `<metadata>` XMP/IPTC/TC260/remote
+C2PA declarations, embedded base64 rasters (`jpeg`/`png`/`webp`/`gif`/`avif`/
+`heic`/`heif`/`jxl`/`tiff` and nested `svg+xml`) inside SVG `<image>`,
+`<feImage>`, CSS `url(...)`, and `<foreignObject><img>` (all also handled by
+`identify` and `metadata` on `.svg`), `VSRMark`
 (`com.cognitive-proof.vsrmark.1`), Unicode Tags (`U+E0000`..`U+E007F`), and
 zero-width steganography while preserving valid Emoji `U+FE0E`/`U+FE0F` and
 Emoji `U+200D` ZWJ sequences. Without `-o`, `text` commands write

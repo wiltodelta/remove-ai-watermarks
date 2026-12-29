@@ -243,6 +243,7 @@ def _container_regions(image_path: Path, head: bytes) -> tuple[str, bytes]:
     appended bytes as chunks, inflating the record and creating false signals.
     """
     from remove_ai_watermarks._internal.isobmff import is_isobmff
+    from remove_ai_watermarks.forensic_metadata import sniff_format
     from remove_ai_watermarks.metadata import gif_late_metadata, png_late_metadata, riff_late_metadata
 
     if head.startswith(b"\xff\xd8"):
@@ -257,6 +258,10 @@ def _container_regions(image_path: Path, head: bytes) -> tuple[str, bytes]:
         return "gif", _gif_regions(head) + gif_late_metadata(image_path, HEAD_WINDOW, strict=True)
     if is_isobmff(head):
         return "isobmff", _isobmff_regions(image_path, head)
+    if image_path.suffix.lower() == ".svg" or sniff_format(head[:1024]) == "svg":
+        # Embedded base64 rasters inside hybrid SVGs can exceed 10 MB; carry a compact
+        # structured SVG provenance summary in ``record["svg"]`` instead of raw bytes.
+        return "svg", b""
     return "unknown", head
 
 
@@ -295,9 +300,10 @@ def _trailer(image_path: Path, container: str) -> bytes:
         # walkers already collect late provenance while skipping ``mdat``; keeping
         # a blind tail here would carry coded media bytes.
         return b""
-    if container == "gif":
+    if container in {"gif", "svg"}:
         # GIF's block walker already collects late extensions up to the 0x3B trailer
         # while skipping LZW frame sub-blocks (where 0x3B bytes occur routinely).
+        # SVG carries its structured provenance summary in ``record["svg"]``.
         return b""
 
     tail = read_file_tail(image_path, TAIL_WINDOW, strict=True)
@@ -428,6 +434,7 @@ def collect_metadata_record(
     info: dict[str, Any] = {}
     exif: dict[str, str] = {}
     store = None
+    svg_summary: dict[str, Any] | None = None
     try:
         image_path.stat()
     except OSError as exc:
@@ -450,26 +457,35 @@ def collect_metadata_record(
             except Exception as exc:
                 logger.debug("metadata region collection failed for %s: %s", image_path, exc)
                 issues.append({"stage": "regions", "code": "collection-failed"})
-            try:
-                tail = _trailer(image_path, container)
-            except Exception as exc:
-                logger.debug("metadata trailer collection failed for %s: %s", image_path, exc)
-                issues.append({"stage": "trailer", "code": "collection-failed"})
-            try:
-                info = _decoder_info(image_path)
-                if container == "isobmff":
-                    from remove_ai_watermarks._internal.isobmff import ai_metadata_tags
+            if container == "svg":
+                from remove_ai_watermarks._internal.svg import collect_svg_provenance_record
 
-                    info.update(ai_metadata_tags(image_path, strict=True))
-                exif = _exif_pairs(info)
-            except Exception as exc:
-                logger.debug("metadata decoder collection failed for %s: %s", image_path, exc)
-                issues.append({"stage": "decoder", "code": "collection-failed"})
-            try:
-                store = read_manifest_store_json(image_path, strict=True)
-            except Exception as exc:
-                logger.debug("C2PA collection failed for %s: %s", image_path, exc)
-                issues.append({"stage": "c2pa", "code": "collection-failed"})
+                try:
+                    svg_summary = collect_svg_provenance_record(image_path)
+                except (OSError, UnicodeDecodeError, ValueError) as exc:
+                    logger.debug("SVG provenance collection failed for %s: %s", image_path, exc)
+                    svg_summary = {}
+            else:
+                try:
+                    tail = _trailer(image_path, container)
+                except Exception as exc:
+                    logger.debug("metadata trailer collection failed for %s: %s", image_path, exc)
+                    issues.append({"stage": "trailer", "code": "collection-failed"})
+                try:
+                    info = _decoder_info(image_path)
+                    if container == "isobmff":
+                        from remove_ai_watermarks._internal.isobmff import ai_metadata_tags
+
+                        info.update(ai_metadata_tags(image_path, strict=True))
+                    exif = _exif_pairs(info)
+                except Exception as exc:
+                    logger.debug("metadata decoder collection failed for %s: %s", image_path, exc)
+                    issues.append({"stage": "decoder", "code": "collection-failed"})
+                try:
+                    store = read_manifest_store_json(image_path, strict=True)
+                except Exception as exc:
+                    logger.debug("C2PA collection failed for %s: %s", image_path, exc)
+                    issues.append({"stage": "c2pa", "code": "collection-failed"})
             if issues:
                 status = "partial"
 
@@ -491,4 +507,6 @@ def collect_metadata_record(
     }
     if store is not None:
         record["c2pa_store"] = store
+    if svg_summary is not None:
+        record["svg"] = svg_summary
     return record

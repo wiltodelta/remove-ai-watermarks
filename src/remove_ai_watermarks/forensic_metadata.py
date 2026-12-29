@@ -58,6 +58,7 @@ SUPPORTED_EXTENSIONS = {
     ".mov",
     ".m4v",
     ".jxl",
+    ".svg",
 }
 
 
@@ -391,6 +392,9 @@ def read_c2pa_store(path: Path) -> dict[str, Any]:
         return {"error": _safe_str(exc)}
 
 
+_LEADING_XML_WS_RE = re.compile(rb"[\xef\xbb\xbf \t\r\n]*")
+
+
 def sniff_format(head: bytes) -> str:
     if head.startswith(b"\x89PNG"):
         return "png"
@@ -406,6 +410,13 @@ def sniff_format(head: bytes) -> str:
         return "tiff"
     if head[4:8] == b"ftyp":
         return f"isobmff:{head[8:12].decode('latin-1', 'replace')}"
+    ws = _LEADING_XML_WS_RE.match(head)
+    offset = ws.end() if ws is not None else 0
+    if offset < len(head) and head[offset : offset + 1] == b"<":
+        from remove_ai_watermarks._internal.svg import has_svg_root
+
+        if has_svg_root(head[offset : offset + 512].decode("latin-1")):
+            return "svg"
     return f"unknown:{head[:16].hex()}"
 
 
@@ -854,6 +865,10 @@ def collect_forensic_metadata(
             record["webp_chunks"] = read_webp_chunks(data)
         elif fmt.startswith("isobmff"):
             record["isobmff"] = read_isobmff_inventory(data)
+        elif fmt == "svg":
+            from remove_ai_watermarks._internal.svg import summarize_svg_for_forensics
+
+            record["svg"] = summarize_svg_for_forensics(data.decode("utf-8", errors="replace"), source=path)
     elif record["content_format"] == "png":
         late_chunks = read_png_late_metadata_path(path)
         if late_chunks:

@@ -276,6 +276,9 @@ def _is_ai_value(value: str) -> bool:
     )
 
 
+is_ai_value = _is_ai_value
+
+
 def _png_late_metadata(image_path: Path, window: int, *, strict: bool = False) -> bytes:
     """Payloads of PNG metadata chunks that start *beyond* the first ``window``
     bytes, found by seeking past the (large) ``IDAT`` pixel stream.
@@ -2491,7 +2494,7 @@ def _unreadable_reason_cached(path_str: str, _mtime_ns: int, size: int) -> str |
     if size == 0:
         return "the file is empty"
     if path.suffix.lower() == ".svg":
-        from remove_ai_watermarks.text import has_svg_root
+        from remove_ai_watermarks._internal.svg import has_svg_root
 
         try:
             raw_text = path.read_bytes().decode("utf-8")
@@ -2924,7 +2927,7 @@ def strip_raster_bytes_ai_metadata(
     keep_standard: bool = True,
     strip: bool = True,
 ) -> tuple[bytes, str | None, dict[str, str], dict[str, Any]]:
-    """Inspect embedded raster bytes (JPEG/PNG/WebP/GIF) and strip AI metadata.
+    """Inspect embedded raster bytes (JPEG/PNG/WebP/GIF/AVIF/HEIF/JXL/TIFF) and strip AI metadata.
 
     Used by SVG provenance inspection/cleaning to process ``data:image/...;base64,``
     payloads with the exact same scanners and lossless container walkers as standalone
@@ -2942,12 +2945,23 @@ def strip_raster_bytes_ai_metadata(
     from remove_ai_watermarks._internal.c2pa import extract_c2pa_info
     from remove_ai_watermarks.forensic_metadata import sniff_format
 
+    sniffed = sniff_format(raw[:16])
     fmt_entry = {
         "jpeg": ("JPEG", ".jpg"),
         "png": ("PNG", ".png"),
         "webp": ("WEBP", ".webp"),
         "gif": ("GIF", ".gif"),
-    }.get(sniff_format(raw[:12]))
+        "tiff": ("TIFF", ".tiff"),
+    }.get(sniffed)
+    if fmt_entry is None:
+        if raw.startswith(_JXL_CONTAINER_MAGIC) or sniffed == "isobmff:jxl ":
+            fmt_entry = ("JXL", ".jxl")
+        elif sniffed.startswith("isobmff:"):
+            brand = sniffed.split(":", 1)[1].strip().lower()
+            if brand in {"avif", "avis"}:
+                fmt_entry = ("AVIF", ".avif")
+            elif brand in {"heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"}:
+                fmt_entry = ("HEIF", ".heic")
     if fmt_entry is None:
         return raw, None, {}, {}
     fmt, suffix = fmt_entry
