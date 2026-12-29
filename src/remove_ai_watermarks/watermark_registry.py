@@ -236,6 +236,20 @@ class MarkRemovalResult:
     residual_region: Region | None = None
 
 
+def aggregate_visible_status(
+    marks: Sequence[MarkRemovalResult],
+    empty: VisibleRemovalStatus = "no_watermark",
+) -> VisibleRemovalStatus:
+    """Aggregate per-mark validation statuses, with known residual taking precedence."""
+    if not marks:
+        return empty
+    if any(mark.status == "partial" for mark in marks):
+        return "partial"
+    if any(mark.status == "unvalidated" for mark in marks):
+        return "unvalidated"
+    return "cleaned"
+
+
 @dataclass(frozen=True)
 class VisibleRemovalResult:
     """Detailed result of one automatic visible-mark pass."""
@@ -251,13 +265,7 @@ class VisibleRemovalResult:
     @property
     def status(self) -> VisibleRemovalStatus:
         """Aggregate status, with a known residual taking precedence over unknown."""
-        if not self.marks:
-            return "no_watermark"
-        if any(mark.status == "partial" for mark in self.marks):
-            return "partial"
-        if any(mark.status == "unvalidated" for mark in self.marks):
-            return "unvalidated"
-        return "cleaned"
+        return aggregate_visible_status(self.marks)
 
 
 @dataclass(frozen=True)

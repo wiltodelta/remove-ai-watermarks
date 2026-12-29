@@ -467,13 +467,20 @@ covered by `tests/test_svg_provenance.py`):
 4. Add `.svg` metadata extraction support to `forensic_metadata.py` (portable
    records).
 
-### P3 / Deferred - Evaluate only after live samples confirm real demand
-- **Optional pixel-domain cleaning for embedded SVG rasters**: e.g., an opt-in
-  flag to run visible/invisible raster cleaning on extracted base64 layers
-  (requires known source model, RGBA alpha preservation, and visual verification
-  on real `SVG_LAYERING` samples so text/vector alignment is not broken).
-- **Visible vector AI badge removal**: defer until a live sample confirms a
-  production AI generator stamping an in-scope visible vector AI watermark.
+### P3 (Done for embedded-raster pixel cleaning) and remaining deferred items
+- **Embedded-raster pixel cleaning inside SVG (Done)**:
+  `remove_all()` / `all`, `visible`, and `invisible` on `.svg` extract
+  embedded base64 rasters (`<image>`, `<feImage>`, CSS `url(...)`,
+  `<foreignObject><img>`, and single-level nested `svg+xml`, skipping
+  multi-frame animated GIFs), run visible-mark removal and/or diffusion pixel
+  regeneration with a single shared `InvisibleEngine` per SVG (preserving
+  RGBA alpha, exact pixel dimensions, and untouched layers byte-for-byte),
+  re-embed cleaned layers in place without altering surrounding vector/text
+  markup, and finish with fail-closed SVG + raster metadata stripping. Pure
+  vector SVGs skip pixel stages without requiring `cv2` or CUDA.
+- **Visible vector AI badge removal (Deferred)**: defer until a live sample
+  confirms a production AI generator stamping an in-scope visible vector AI
+  watermark.
 - **Explicit non-goals**:
   - Do **not** implement speculative coordinate perturbation / rounding / path
     rewriting for unconfirmed invisible geometric watermarks.

@@ -135,7 +135,7 @@ def _validate_image(path: Path) -> Path:
     if not path.exists():
         console.print(f"Error: File not found: {path}")
         raise SystemExit(1)
-    if not is_supported_format(path):
+    if path.suffix.lower() != ".svg" and not is_supported_format(path):
         console.print(f"Warning: {path.suffix} may not be supported (expected: {', '.join(SUPPORTED_FORMATS)})")
     return path
 
@@ -159,6 +159,40 @@ def _unreadable_input_exit(source: Path, *, after_report: bool, to_stderr: bool 
     else:
         console.print(f"  {message}")
     raise SystemExit(1)
+
+
+def _build_invisible_options(
+    *,
+    strength: float | None,
+    vendor: str | None,
+    pipeline: str,
+    seed: int | None,
+    hf_token: str | None,
+    adaptive_polish: bool | None,
+    max_resolution: int,
+    controlnet_scale: float,
+    cpu_offload: bool,
+    tile: bool,
+    tile_size: int,
+    tile_overlap: int,
+) -> Any:
+    """Build :class:`api.InvisibleOptions` from the shared CLI diffusion flags."""
+    from remove_ai_watermarks.api import InvisibleOptions
+
+    return InvisibleOptions(
+        strength=strength,
+        vendor=_explicit_vendor(vendor),
+        pipeline=pipeline,
+        seed=seed,
+        hf_token=hf_token,
+        adaptive_polish=adaptive_polish,
+        max_resolution=max_resolution,
+        controlnet_conditioning_scale=controlnet_scale,
+        cpu_offload=cpu_offload,
+        tile=tile,
+        tile_size=tile_size,
+        tile_overlap=tile_overlap,
+    )
 
 
 def _resolved_strength_for_display(
@@ -439,7 +473,11 @@ def _pixels_required(func: Callable[..., None]) -> Callable[..., None]:
                 from remove_ai_watermarks.text import TEXT_EXTENSIONS
                 from remove_ai_watermarks.video import VIDEO_EXTENSIONS
 
-                if src_arg.suffix.lower() in (*VIDEO_EXTENSIONS, *AUDIO_EXTENSIONS, *TEXT_EXTENSIONS):
+                if src_arg.suffix.lower() != ".svg" and src_arg.suffix.lower() in (
+                    *VIDEO_EXTENSIONS,
+                    *AUDIO_EXTENSIONS,
+                    *TEXT_EXTENSIONS,
+                ):
                     raise
             dir_arg = kwargs.get("directory")
             if (
@@ -801,6 +839,32 @@ def cmd_visible(
     if resolved_backend == "cv2" and not watermark_registry.inpaint_model_available():
         console.print("  Note: using cv2 fill (install the 'migan' extra for a lightweight ONNX model).")
 
+    if source.suffix.lower() == ".svg":
+        from remove_ai_watermarks.api import MetadataStripIncomplete, remove_svg_visible
+
+        t0 = time.monotonic()
+        try:
+            svg_res = remove_svg_visible(
+                source,
+                output,
+                mark=mark,
+                detect=detect,
+                backend=bk,
+                sensitivity=sens,
+                strip_metadata=strip_metadata,
+            )
+        except (MetadataStripIncomplete, ValueError, RuntimeError, OSError) as exc:
+            console.print(f"  Error: {exc}")
+            raise SystemExit(1) from exc
+        if svg_res.output is None:
+            console.print(f"  No visible AI watermark detected in embedded rasters of {source.name}")
+            _no_visible_mark_exit(source)
+        elapsed = time.monotonic() - t0
+        _print_visible_validation(svg_res.status, svg_res.marks, ", ".join(svg_res.labels))
+        size_kb = svg_res.output.stat().st_size / 1024
+        console.print(f"  Saved: {svg_res.output}  ({size_kb:.0f} KB, {elapsed:.2f}s)")
+        return
+
     # ``auto`` removes EVERY detected in_auto mark in one pass (a Jimeng-basic image
     # carries the top-left pill AND the bottom-right wordmark). Delegate the whole
     # read -> provenance -> localize/fill -> write -> metadata-strip to the library
@@ -1005,6 +1069,40 @@ def cmd_invisible(
     source = _validate_image(source)
     if output is None:
         output = source.with_stem(source.stem + "_clean")
+    if source.suffix.lower() == ".svg":
+        from remove_ai_watermarks.api import MetadataStripIncomplete, remove_svg_invisible
+
+        t0 = time.monotonic()
+        try:
+            result_svg, _ = remove_svg_invisible(
+                source,
+                output,
+                invisible=_build_invisible_options(
+                    strength=strength,
+                    vendor=vendor,
+                    pipeline=pipeline,
+                    seed=seed,
+                    hf_token=hf_token,
+                    adaptive_polish=adaptive_polish,
+                    max_resolution=max_resolution,
+                    controlnet_scale=controlnet_scale,
+                    cpu_offload=cpu_offload,
+                    tile=tile,
+                    tile_size=tile_size,
+                    tile_overlap=tile_overlap,
+                ),
+                force=force,
+                progress=lambda _stage, msg: console.print(f"  {msg}"),
+            )
+        except (MetadataStripIncomplete, OSError, RuntimeError, ValueError) as exc:
+            console.print(f"  Error: {exc}")
+            raise SystemExit(1) from exc
+        if result_svg is None:
+            _no_invisible_signal_exit(source)
+        elapsed = time.monotonic() - t0
+        size_kb = result_svg.stat().st_size / 1024
+        console.print(f"\n  Saved: {result_svg}  ({size_kb:.0f} KB, {elapsed:.1f}s)")
+        return
     # The scrub gate reads an undecodable file as "no target", which would exit 2
     # (nothing to remove) for a file this command never looked at.
     if image_io.imread(source) is None:
@@ -3591,7 +3689,7 @@ def cmd_all(
             scheme="auto",
         )
         return
-    if suffix in TEXT_EXTENSIONS:
+    if suffix in TEXT_EXTENSIONS and suffix != ".svg":
         ctx.invoke(
             cmd_text_all,
             source=source,
@@ -3614,7 +3712,7 @@ def cmd_all(
 
     t0 = time.monotonic()
 
-    from remove_ai_watermarks.api import InvisibleOptions, MetadataStripIncomplete, remove_all
+    from remove_ai_watermarks.api import MetadataStripIncomplete, remove_all
 
     stage_labels = {
         "visible": "\n  1) Visible watermark removal",
@@ -3659,15 +3757,15 @@ def cmd_all(
             output,
             backend=backend,  # type: ignore[arg-type]
             sensitivity=_parse_sensitivity(sensitivity),
-            invisible=InvisibleOptions(
+            invisible=_build_invisible_options(
                 strength=strength,
-                vendor=_explicit_vendor(vendor),
+                vendor=vendor,
                 pipeline=pipeline,
                 seed=seed,
                 hf_token=hf_token,
                 adaptive_polish=adaptive_polish,
                 max_resolution=max_resolution,
-                controlnet_conditioning_scale=controlnet_scale,
+                controlnet_scale=controlnet_scale,
                 cpu_offload=cpu_offload,
                 tile=tile,
                 tile_size=tile_size,
@@ -3838,20 +3936,19 @@ def cmd_batch(
     if images:
         if vendor is not None and vendor not in _IMAGE_VENDOR_CHOICES and not (videos or audios):
             raise click.UsageError(f"--vendor {vendor} is only supported for audio or video inputs")
-        from remove_ai_watermarks.api import InvisibleOptions
         from remove_ai_watermarks.api import remove_batch as api_remove_batch
 
         img_vendor = vendor if vendor in _IMAGE_VENDOR_CHOICES else None
         extra_batch_kwargs: dict[str, Any] = {"include_invisible": False} if (lossless_only and mode == "all") else {}
-        invisible_options = InvisibleOptions(
+        invisible_options = _build_invisible_options(
             strength=strength,
-            vendor=_explicit_vendor(img_vendor),
+            vendor=img_vendor,
             pipeline=pipeline,
             seed=seed,
             hf_token=hf_token,
             adaptive_polish=adaptive_polish,
             max_resolution=max_resolution,
-            controlnet_conditioning_scale=controlnet_scale,
+            controlnet_scale=controlnet_scale,
             cpu_offload=cpu_offload,
             tile=tile,
             tile_size=tile_size,

@@ -4311,16 +4311,22 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   A.7 (`text/html` `<head>`)**: inline `data:application/c2pa;base64,...` JUMBF
   manifests are decoded and inspected; multiple C2PA elements in HTML `<head>`
   surface the Appendix A.7 validation caveat.
-- **SVG provenance & scrubbing ([`_internal/svg.py`](../src/remove_ai_watermarks/_internal/svg.py))**:
+- **SVG provenance, scrubbing & embedded-raster pixel cleaning ([`_internal/svg.py`](../src/remove_ai_watermarks/_internal/svg.py), [`_internal/c2pa.py`](../src/remove_ai_watermarks/_internal/c2pa.py), [`api.py`](../src/remove_ai_watermarks/api.py))**:
   shared by `identify`, `identify_text`, `remove_text_metadata`, `metadata`,
-  `metadata_record.collect_metadata_record`, and
-  `forensic_metadata.collect_forensic_metadata`. Covers three deterministic SVG
-  layers outside Markdown code fences:
+  `metadata_record.collect_metadata_record`,
+  `forensic_metadata.collect_forensic_metadata`, `remove_all`,
+  `remove_svg_visible`, and `remove_svg_invisible`. Covers three deterministic SVG
+  layers outside Markdown code fences plus optional pixel cleaning on embedded
+  rasters:
   1. **C2PA 2.x Appendix A.3.3 (`svg_c2pa_manifest`)**: `<metadata><c2pa:manifest>`
      (plus arbitrary prefixes bound to `http://c2pa.org/manifest` and
      namespaced `<ns0:svg>` roots where `c2pa-rs 0.91` fails). File-backed calls
-     validate through `extract_c2pa_info()` first, falling back to base64 JUMBF
-     `parse_c2pa_chunk()`. Neutral transport signers (such as Anthropic Files
+     validate through `_internal/c2pa.py::extract_c2pa_info()`, which tries
+     `c2pa-python` first and falls back to `_extract_c2pa_info_svg()`
+     (self-contained base64 JUMBF `_parse_c2pa_chunk()` inside `_internal/c2pa.py`)
+     so direct callers of `extract_c2pa_info()` also handle `<ns0:svg>` and
+     custom prefixes without circular imports.
+     Neutral transport signers (such as Anthropic Files
      `com.anthropic.claude.provided`) are surfaced as removable metadata without
      asserting `is_ai_generated=True`.
   2. **SVG `<metadata>` XMP/RDF/IPTC/TC260/remote C2PA (`svg_xmp_ai_metadata`)**:
@@ -4333,9 +4339,18 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
      `<image>`/`<feImage>` `href`/`xlink:href`, CSS `url(...)` inside `<style>`
      and inline `style="..."`, and `<foreignObject><img>` across JPEG, PNG,
      WebP, GIF, AVIF, HEIC/HEIF, JXL, TIFF, and single-level nested `svg+xml`,
-     delegating rasters to `metadata.strip_raster_bytes_ai_metadata` (fail-closed)
-     and attaching `SVG_EMBEDDED_RASTER_PIXEL_CAVEAT` whenever embedded rasters
-     co-occur with AI provenance.
+     delegating lossless metadata stripping to `metadata.strip_raster_bytes_ai_metadata`
+     (fail-closed) and attaching `SVG_EMBEDDED_RASTER_PIXEL_CAVEAT` whenever
+     embedded rasters co-occur with AI provenance.
+  4. **Embedded-raster pixel cleaning (`transform_svg_embedded_rasters`, `_remove_all_svg`, `remove_svg_visible`, `remove_svg_invisible`)**:
+     `all`, `visible`, and `invisible` on `.svg` extract decodable embedded
+     rasters (skipping multi-frame animated GIFs to preserve animation), run
+     visible mark removal and/or diffusion pixel regeneration with one shared
+     `InvisibleEngine` per SVG (preserving RGBA alpha, pixel dimensions, and
+     lossless bytes on untouched layers), re-embed modified layers in place
+     without altering vector/text markup, and finish with fail-closed SVG +
+     raster metadata stripping. Pure vector SVGs without embedded rasters skip
+     pixel passes cleanly without requiring `cv2` or CUDA.
   Pure-ASCII payloads in `text.py` skip per-character non-ASCII stego scans so
   multi-megabyte hybrid SVGs avoid O(N) Python character loops.
 - **`VSRMark` (`com.cognitive-proof.vsrmark.1`)**: interleaved Variation

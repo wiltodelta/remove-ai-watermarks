@@ -328,7 +328,9 @@ Appendix A.7 (`text/html` `<head>`), SVG `<metadata>` XMP/IPTC/TC260/remote
 C2PA declarations, embedded base64 rasters (`jpeg`/`png`/`webp`/`gif`/`avif`/
 `heic`/`heif`/`jxl`/`tiff` and nested `svg+xml`) inside SVG `<image>`,
 `<feImage>`, CSS `url(...)`, and `<foreignObject><img>` (all also handled by
-`identify` and `metadata` on `.svg`), `VSRMark`
+`identify` and `metadata` on `.svg`; for embedded-raster pixel cleaning inside
+hybrid SVGs such as Gemini `SVG_LAYERING`, use `all`, `visible`, or `invisible`
+on `.svg`), `VSRMark`
 (`com.cognitive-proof.vsrmark.1`), Unicode Tags (`U+E0000`..`U+E007F`), and
 zero-width steganography while preserving valid Emoji `U+FE0E`/`U+FE0F` and
 Emoji `U+200D` ZWJ sequences. Without `-o`, `text` commands write

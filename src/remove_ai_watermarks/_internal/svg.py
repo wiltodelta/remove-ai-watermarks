@@ -34,9 +34,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from remove_ai_watermarks._internal.c2pa import (
-    extract_c2pa_info,
+    c2pa_info_from_manifest_store,
     markers_claim_ai,
     parse_c2pa_chunk,
+    read_manifest_store_json,
 )
 
 if TYPE_CHECKING:
@@ -85,7 +86,20 @@ _XMLNS_C2PA_RE = re.compile(
 )
 
 # Embedded raster & SVG data-URI matchers
-_RASTER_SUBTYPES = r"(?:jpeg|jpg|png|webp|gif|avif|heic|heif|jxl|tiff|tif|svg\+xml)"
+_RASTER_EXT_BY_SUBTYPE: dict[str, str] = {
+    "jpeg": ".jpg",
+    "jpg": ".jpg",
+    "png": ".png",
+    "webp": ".webp",
+    "gif": ".gif",
+    "avif": ".avif",
+    "heic": ".heic",
+    "heif": ".heif",
+    "jxl": ".jxl",
+    "tiff": ".tiff",
+    "tif": ".tiff",
+}
+_RASTER_SUBTYPES = rf"(?:{'|'.join(_RASTER_EXT_BY_SUBTYPE)}|svg\+xml)"
 _SVG_IMAGE_ELEMENT_RE = re.compile(
     r"<(?:[A-Za-z_][\w.-]*:)?(?:image|feImage)\b[^<>\"']*(?:(?:\"[^\"]*\"|'[^']*')[^<>\"']*)*>",
     re.IGNORECASE,
@@ -317,6 +331,26 @@ def _strip_empty_metadata_wrappers(text: str) -> str:
     return _SVG_METADATA_BLOCK_RE.sub(lambda m: m.group(0) if m.group("body").strip() else "", text)
 
 
+def raster_suffix_for_subtype(subtype: str) -> str | None:
+    """Return the canonical file suffix for an embedded SVG raster MIME subtype."""
+    return _RASTER_EXT_BY_SUBTYPE.get(subtype.lower())
+
+
+def _parse_svg_c2pa_matches(matches: Iterable[re.Match[str]]) -> dict[str, Any]:
+    """Parse the first base64 JUMBF payload across matched C2PA Appendix A.3.3 elements."""
+    for m in matches:
+        body = (m.group("pbody") or m.group("dbody") or "").strip()
+        if not body:
+            continue
+        raw = _decode_base64_payload(body)
+        if raw:
+            parsed: dict[str, Any] = {}
+            parse_c2pa_chunk(raw, parsed)
+            if parsed:
+                return parsed
+    return {}
+
+
 def _strip_svg_c2pa_manifests(
     text: str,
     *,
@@ -334,20 +368,12 @@ def _strip_svg_c2pa_manifests(
 
     c2pa_info: dict[str, Any] = {}
     if source is not None and source.suffix.lower() == ".svg" and source.is_file():
-        c2pa_info = extract_c2pa_info(source)
+        store = read_manifest_store_json(source)
+        if store is not None:
+            c2pa_info = c2pa_info_from_manifest_store(store)
 
     if not c2pa_info:
-        for m in matches:
-            body = (m.group("pbody") or m.group("dbody") or "").strip()
-            if not body:
-                continue
-            raw = _decode_base64_payload(body)
-            if raw:
-                parsed: dict[str, Any] = {}
-                parse_c2pa_chunk(raw, parsed)
-                if parsed:
-                    c2pa_info = parsed
-                    break
+        c2pa_info = _parse_svg_c2pa_matches(matches)
 
     if not strip:
         return text, len(matches), c2pa_info, {}
@@ -552,6 +578,104 @@ def _svg_embedded_marker_dict(
     return out
 
 
+def _format_data_uri_replacement(
+    match: re.Match[str],
+    new_bytes: bytes,
+    suffix_group: str | None,
+) -> str:
+    """Re-encode ``new_bytes`` into ``match`` preserving prefix, quotes, and CSS tail."""
+    new_b64 = base64.b64encode(new_bytes).decode("ascii")
+    quote = match.group("quote")
+    tail = match.group(suffix_group) if suffix_group else ""
+    return f"{match.group('prefix')}{new_b64}{quote}{tail}"
+
+
+def _walk_svg_embedded_data_uris(
+    text: str,
+    callback: Callable[[re.Match[str], str | None], str | None],
+    *,
+    mutate: bool,
+) -> str:
+    """Visit or rewrite every embedded raster/SVG data URI across the four SVG carrier surfaces.
+
+    When ``mutate=True``, callbacks return replacement text when a match changed or
+    ``None`` to leave it untouched; all edits are spliced in one final pass so no-op
+    runs allocate zero multi-megabyte string copies.
+    """
+    edits: list[tuple[int, int, str]] = []
+
+    def _visit(match: re.Match[str], suffix_group: str | None) -> None:
+        replacement = callback(match, suffix_group)
+        if mutate and replacement is not None:
+            edits.append((match.start(), match.end(), replacement))
+
+    for outer_re, inner_re, suffix_group in (
+        (_SVG_IMAGE_ELEMENT_RE, _SVG_DATA_URI_HREF_RE, None),
+        (_SVG_STYLE_BLOCK_RE, _CSS_DATA_URI_URL_RE, "suffix"),
+    ):
+        for outer_m in outer_re.finditer(text):
+            for inner_m in inner_re.finditer(text, outer_m.start(), outer_m.end()):
+                _visit(inner_m, suffix_group)
+    if _has_inline_style_data_uri(text):
+        for attr_m in _SVG_INLINE_STYLE_ATTR_RE.finditer(text):
+            for url_m in _CSS_DATA_URI_URL_RE.finditer(text, attr_m.start(), attr_m.end()):
+                _visit(url_m, "suffix")
+    for fo_m in _SVG_FOREIGN_OBJECT_RE.finditer(text):
+        for img_m in _HTML_IMG_ELEMENT_RE.finditer(text, fo_m.start(), fo_m.end()):
+            for src_m in _HTML_IMG_DATA_URI_SRC_RE.finditer(text, img_m.start(), img_m.end()):
+                _visit(src_m, None)
+
+    if not mutate or not edits:
+        return text
+    edits.sort(key=lambda item: item[0])
+    return _splice_replacements(text, edits)
+
+
+def transform_svg_embedded_rasters(
+    text: str,
+    transform: Callable[[bytes, str], bytes | None],
+    *,
+    _depth: int = 0,
+) -> tuple[str, int]:
+    """Rewrite embedded base64 rasters in ``text`` via ``transform(raw_bytes, subtype)``.
+
+    ``transform`` returns replacement bytes to re-embed (preserving the original
+    data-URI prefix, quotes, and surrounding vector markup), or ``None`` to leave
+    the layer untouched. Supports single-level recursion for nested ``svg+xml``.
+    """
+    if _DATA_IMAGE_URI_HINT_RE.search(text) is None or not has_svg_root(text):
+        return text, 0
+    replaced_count = 0
+
+    def _rewrite(match: re.Match[str], suffix_group: str | None) -> str | None:
+        nonlocal replaced_count
+        subtype = match.group("subtype").lower()
+        raw = _decode_base64_payload(match.group("payload"))
+        if not raw:
+            return None
+        if subtype == "svg+xml":
+            if _depth >= 1:
+                return None
+            try:
+                nested_svg = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                return None
+            nested_out, nested_cnt = transform_svg_embedded_rasters(nested_svg, transform, _depth=_depth + 1)
+            if nested_cnt == 0 or nested_out == nested_svg:
+                return None
+            new_bytes: bytes | None = nested_out.encode("utf-8")
+            replaced_count += nested_cnt
+        else:
+            new_bytes = transform(raw, subtype)
+            if new_bytes is None or new_bytes == raw:
+                return None
+            replaced_count += 1
+        return _format_data_uri_replacement(match, new_bytes, suffix_group)
+
+    updated = _walk_svg_embedded_data_uris(text, _rewrite, mutate=True)
+    return updated, replaced_count
+
+
 def _strip_svg_embedded_rasters(
     text: str,
     *,
@@ -587,24 +711,24 @@ def _strip_svg_embedded_rasters(
     surviving_embedded: dict[str, str] = {}
     any_asserts_ai = False
 
-    def _scrub_data_uri(match: re.Match[str], *, suffix_group: str | None = None) -> str:
+    def _scrub_data_uri(match: re.Match[str], suffix_group: str | None = None) -> str | None:
         nonlocal total_raster_count, image_count, surviving_count, any_asserts_ai
         subtype = match.group("subtype").lower()
         raw = _decode_base64_payload(match.group("payload"))
         if not raw:
-            return "" if not strip else match.group(0)
+            return None
 
         item_surviving: dict[str, str] = {}
         item_c2pa_surviving: dict[str, Any] = {}
         if subtype == "svg+xml":
             if depth >= 1:
-                return "" if not strip else match.group(0)
+                return None
             try:
                 nested_svg = raw.decode("utf-8")
             except UnicodeDecodeError:
-                return "" if not strip else match.group(0)
+                return None
             if not has_svg_root(nested_svg):
-                return "" if not strip else match.group(0)
+                return None
             nested_cleaned, nested_res = inspect_and_strip_svg(
                 nested_svg,
                 keep_standard=keep_standard,
@@ -614,7 +738,7 @@ def _strip_svg_embedded_rasters(
             )
             total_raster_count += nested_res.embedded_raster_count
             if not nested_res.markers:
-                return "" if not strip else match.group(0)
+                return None
             fmt: str | None = "SVG"
             item_markers = nested_res.markers
             item_c2pa = nested_res.c2pa_info
@@ -630,7 +754,7 @@ def _strip_svg_embedded_rasters(
             if fmt is not None:
                 total_raster_count += 1
             if not item_markers:
-                return "" if not strip else match.group(0)
+                return None
             if any_asserts_ai:
                 item_asserts_ai = False
             else:
@@ -650,7 +774,7 @@ def _strip_svg_embedded_rasters(
         if item_asserts_ai:
             any_asserts_ai = True
         if not strip:
-            return ""
+            return None
         if item_surviving or cleaned_bytes == raw:
             surviving_count += 1
             if fmt:
@@ -659,46 +783,11 @@ def _strip_svg_embedded_rasters(
                 surviving_c2pa.setdefault(key, value)
             for key, value in item_surviving.items():
                 surviving_embedded.setdefault(key, value)
-            return match.group(0)
+            return None
 
-        new_b64 = base64.b64encode(cleaned_bytes).decode("ascii")
-        quote = match.group("quote")
-        tail = match.group(suffix_group) if suffix_group else ""
-        return f"{match.group('prefix')}{new_b64}{quote}{tail}"
+        return _format_data_uri_replacement(match, cleaned_bytes, suffix_group)
 
-    def _scrub_css_url(match: re.Match[str]) -> str:
-        return _scrub_data_uri(match, suffix_group="suffix")
-
-    def _process_container(
-        content: str,
-        outer_re: re.Pattern[str],
-        inner_re: re.Pattern[str],
-        callback: Callable[[re.Match[str]], str],
-    ) -> str:
-        if not strip:
-            for outer_m in outer_re.finditer(content):
-                for inner_m in inner_re.finditer(content, outer_m.start(), outer_m.end()):
-                    callback(inner_m)
-            return content
-        return outer_re.sub(lambda outer_m: inner_re.sub(callback, outer_m.group(0)), content)
-
-    cleaned = _process_container(text, _SVG_IMAGE_ELEMENT_RE, _SVG_DATA_URI_HREF_RE, _scrub_data_uri)
-    cleaned = _process_container(cleaned, _SVG_STYLE_BLOCK_RE, _CSS_DATA_URI_URL_RE, _scrub_css_url)
-    if _has_inline_style_data_uri(cleaned):
-        cleaned = _process_container(cleaned, _SVG_INLINE_STYLE_ATTR_RE, _CSS_DATA_URI_URL_RE, _scrub_css_url)
-    if not strip:
-        for fo_m in _SVG_FOREIGN_OBJECT_RE.finditer(cleaned):
-            for img_m in _HTML_IMG_ELEMENT_RE.finditer(cleaned, fo_m.start(), fo_m.end()):
-                for src_m in _HTML_IMG_DATA_URI_SRC_RE.finditer(cleaned, img_m.start(), img_m.end()):
-                    _scrub_data_uri(src_m)
-    else:
-        cleaned = _SVG_FOREIGN_OBJECT_RE.sub(
-            lambda fo_m: _HTML_IMG_ELEMENT_RE.sub(
-                lambda img_m: _HTML_IMG_DATA_URI_SRC_RE.sub(_scrub_data_uri, img_m.group(0)),
-                fo_m.group(0),
-            ),
-            cleaned,
-        )
+    cleaned = _walk_svg_embedded_data_uris(text, _scrub_data_uri, mutate=strip)
 
     surviving_markers = (
         _svg_embedded_marker_dict(surviving_count, surviving_formats, surviving_c2pa, surviving_embedded)

@@ -18,7 +18,7 @@ Imports stay lazy (inside the functions), so ``import remove_ai_watermarks`` is 
 from __future__ import annotations
 
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -519,6 +519,18 @@ def remove_all(
 
     opts = invisible if invisible is not None else InvisibleOptions()
     src, out = Path(source), Path(output)
+    if src.suffix.lower() == ".svg":
+        return _remove_all_svg(
+            src,
+            out,
+            backend=backend,
+            sensitivity=sensitivity,
+            opts=opts,
+            force=force,
+            include_invisible=include_invisible,
+            engine=engine,
+            progress=progress,
+        )
     watermark_registry.validate_sensitivity(sensitivity)
 
     image, alpha = image_io.read_bgr_and_alpha(src)
@@ -633,6 +645,29 @@ def visible_vendor_of(path: Path, evidence: _SourceEvidence | None = None) -> Li
     return _visible_vendor(d.key for d in detections if d.detected and d.key not in vetoed)
 
 
+def _should_run_invisible(
+    force: bool,
+    opts: InvisibleOptions,
+    evidence: _SourceEvidence,
+    visible_vendor: Callable[[], Literal["google"] | None],
+) -> bool:
+    """Return True when the diffusion scrub gate permits running on this input."""
+    return force or opts.vendor is not None or evidence.has_invisible_target() or visible_vendor() is not None
+
+
+def _build_invisible_engine(opts: InvisibleOptions, say: Callable[[str, str], None]) -> Any:
+    """Construct one :class:`InvisibleEngine` configured from ``opts``."""
+    from remove_ai_watermarks.invisible_engine import InvisibleEngine
+
+    return InvisibleEngine(
+        pipeline=opts.pipeline,
+        hf_token=opts.hf_token,
+        progress_callback=lambda message: say("invisible", message),
+        controlnet_conditioning_scale=opts.controlnet_conditioning_scale,
+        cpu_offload=opts.cpu_offload,
+    )
+
+
 def _run_invisible(
     vendor_source: Path,
     in_path: Path,
@@ -657,7 +692,7 @@ def _run_invisible(
     if not is_available():
         say("invisible", "unavailable")
         return "unavailable"
-    if not (force or opts.vendor is not None or evidence.has_invisible_target() or visible_vendor() is not None):
+    if not _should_run_invisible(force, opts, evidence, visible_vendor):
         say("invisible", "no-signal")
         return "no-signal"
 
@@ -676,17 +711,8 @@ def _run_invisible(
         with Image.open(vendor_source) as probe:
             say("invisible", f"strength={resolve_strength(opts.strength, vendor, opts.pipeline, size=probe.size)}")
 
-    if engine is None:
-        from remove_ai_watermarks.invisible_engine import InvisibleEngine
-
-        engine = InvisibleEngine(
-            pipeline=opts.pipeline,
-            hf_token=opts.hf_token,
-            progress_callback=lambda message: say("invisible", message),
-            controlnet_conditioning_scale=opts.controlnet_conditioning_scale,
-            cpu_offload=opts.cpu_offload,
-        )
-    engine.remove_watermark(
+    active_engine: Any = engine if engine is not None else _build_invisible_engine(opts, say)
+    active_engine.remove_watermark(
         image_path=in_path,
         output_path=out_path,
         strength=opts.strength,
@@ -904,3 +930,434 @@ def _run_batch_one(
         if src_bgr is None or not _publish_image(out_path, src_bgr, src_alpha, display_tags_from=img_path):
             raise OSError(f"failed to copy input through to output: {out_path}")
     return BatchItemResult(img_path, out_path, mode, invisible=outcome)
+
+
+@dataclass(frozen=True)
+class SvgVisibleResult:
+    """Outcome of visible-mark removal across embedded rasters inside an SVG."""
+
+    output: Path | None
+    labels: list[str]
+    status: VisibleRemovalStatus
+    marks: tuple[MarkRemovalResult, ...] = ()
+
+
+def _is_animated_gif(raw: bytes) -> bool:
+    """Return True when ``raw`` is a multi-frame animated GIF (preserve animation frames)."""
+    if raw[:6] not in (b"GIF87a", b"GIF89a"):
+        return False
+    import io
+
+    from PIL import Image
+
+    with suppress(Exception), Image.open(io.BytesIO(raw)) as im:
+        return int(getattr(im, "n_frames", 1)) > 1
+    return False
+
+
+def _publish_svg_text(out: Path, content: str) -> None:
+    """Atomically write UTF-8 SVG text through a staged sibling, preserving mode if replacing."""
+    import shutil
+
+    from remove_ai_watermarks._internal.utils import staged_sibling
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    target = out.resolve()
+    with staged_sibling(target) as staged:
+        with staged.open("w", encoding="utf-8", newline="") as handle:
+            handle.write(content)
+        if target.exists():
+            shutil.copymode(target, staged)
+
+
+def _strip_svg_metadata_or_raise(svg_text: str) -> str:
+    """Strip SVG + embedded-raster AI metadata fail-closed, raising on any surviving marker."""
+    from remove_ai_watermarks.text import remove_text_metadata
+
+    res = remove_text_metadata(svg_text, keep_standard=True)
+    if res.remaining_markers:
+        raise MetadataStripIncomplete(set(res.remaining_markers))
+    return res.cleaned_text
+
+
+def _read_valid_svg(src: Path) -> str:
+    """Read and validate an SVG file in one pass, raising ``ValueError`` when unreadable."""
+    from remove_ai_watermarks._internal.svg import has_svg_root
+
+    try:
+        raw = src.read_bytes()
+    except OSError as exc:
+        raise ValueError(f"Could not read SVG: {src} ({exc})") from exc
+    if not raw:
+        raise ValueError(f"Could not read SVG: {src} (the file is empty)")
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"Could not read SVG: {src} (cannot be read as UTF-8 SVG: {exc})") from exc
+    if not has_svg_root(text):
+        raise ValueError(f"Could not read SVG: {src} (the content is not a valid SVG image)")
+    return text
+
+
+def _transform_svg_raster_files(
+    svg_text: str,
+    *,
+    prefix: str,
+    process_layer: Callable[[Path, Path], bool],
+) -> tuple[str, int, int]:
+    """Stage each non-animated embedded raster to temp files and call ``process_layer(in_path, out_path)``.
+
+    Lazily allocates the temporary directory only when an eligible embedded raster is
+    actually encountered, so pure-vector SVGs pay zero temp-dir or callback overhead.
+    Returns ``(updated_svg, eligible_layer_count, replaced_count)``.
+    """
+    import tempfile
+
+    from remove_ai_watermarks._internal.svg import raster_suffix_for_subtype, transform_svg_embedded_rasters
+
+    tmp_ctx: tempfile.TemporaryDirectory[str] | None = None
+    tmp_root: Path | None = None
+    eligible_layers = 0
+
+    def _stage_and_process(raw: bytes, subtype: str) -> bytes | None:
+        nonlocal tmp_ctx, tmp_root, eligible_layers
+        suffix = raster_suffix_for_subtype(subtype)
+        if suffix is None or _is_animated_gif(raw):
+            return None
+        if tmp_root is None:
+            tmp_ctx = tempfile.TemporaryDirectory(prefix=prefix)
+            tmp_root = Path(tmp_ctx.name)
+        idx = eligible_layers
+        eligible_layers += 1
+        layer_in = tmp_root / f"layer_{idx}_in{suffix}"
+        layer_out = tmp_root / f"layer_{idx}_out{suffix}"
+        layer_in.write_bytes(raw)
+        if not process_layer(layer_in, layer_out):
+            return None
+        return layer_out.read_bytes()
+
+    try:
+        updated_svg, replaced_count = transform_svg_embedded_rasters(svg_text, _stage_and_process)
+    finally:
+        if tmp_ctx is not None:
+            tmp_ctx.cleanup()
+    return updated_svg, eligible_layers, replaced_count
+
+
+def _remove_all_svg(
+    src: Path,
+    out: Path,
+    *,
+    backend: Backend,
+    sensitivity: Sensitivity,
+    opts: InvisibleOptions,
+    force: bool,
+    include_invisible: bool,
+    engine: Any | None,
+    progress: Callable[[str, str], None] | None,
+) -> RemoveAllResult:
+    """Clean visible marks, invisible watermarks, and AI metadata on an SVG and its embedded rasters."""
+    from remove_ai_watermarks import image_io, watermark_registry
+    from remove_ai_watermarks._internal.watermark_profiles import vendor_for_strength
+    from remove_ai_watermarks.invisible_engine import is_available as invisible_available
+    from remove_ai_watermarks.optional_deps import pixels_available
+
+    def say(stage: str, detail: str) -> None:
+        if progress is not None:
+            progress(stage, detail)
+
+    svg_text = _read_valid_svg(src)
+    watermark_registry.validate_sensitivity(sensitivity)
+
+    svg_vendor: Any = None
+    svg_vendor_resolved = False
+    shared_engine = engine
+    all_marks: list[MarkRemovalResult] = []
+    layer_outcomes: list[InvisibleOutcome] = []
+
+    def _clean_layer(layer_in: Path, layer_out: Path) -> bool:
+        nonlocal shared_engine, svg_vendor, svg_vendor_resolved
+        if not pixels_available():
+            raise ImportError("cv2")
+
+        bgr, alpha = image_io.read_bgr_and_alpha(layer_in)
+        if bgr is None:
+            return False
+
+        evidence = _SourceEvidence(layer_in)
+        vis_prov, vis_vetoed = evidence.visible_context()
+        visible = watermark_registry.remove_auto_marks_detailed(
+            bgr,
+            sensitivity=sensitivity,
+            provenance=vis_prov,
+            vetoed_marks=vis_vetoed,
+            backend=backend,
+        )
+        all_marks.extend(visible.marks)
+        vis_changed = bool(visible.labels)
+
+        if include_invisible:
+            if not svg_vendor_resolved:
+                svg_vendor = opts.vendor or vendor_for_strength(src)
+                svg_vendor_resolved = True
+            layer_vendor = opts.vendor or vendor_for_strength(layer_in) or svg_vendor
+            layer_opts = replace(opts, vendor=layer_vendor) if layer_vendor != opts.vendor else opts
+            vis_vendor = _visible_vendor(m.key for m in visible.marks)
+
+            if not invisible_available():
+                outcome: InvisibleOutcome = "unavailable"
+            elif not _should_run_invisible(force, layer_opts, evidence, lambda: vis_vendor):
+                outcome = "no-signal"
+            else:
+                if shared_engine is None:
+                    shared_engine = _build_invisible_engine(layer_opts, say)
+                inv_in = layer_in
+                if vis_changed:
+                    if not image_io.write_bgr_with_alpha(
+                        layer_out, visible.image, alpha, display_tags_from=layer_in, orientation_applied=False
+                    ):
+                        raise OSError(f"failed to write embedded SVG raster: {layer_out}")
+                    inv_in = layer_out
+                outcome = _run_invisible(
+                    layer_in,
+                    inv_in,
+                    layer_out,
+                    layer_opts,
+                    shared_engine,
+                    say,
+                    evidence,
+                    force,
+                    lambda: vis_vendor,
+                )
+        else:
+            outcome = "no-signal"
+
+        layer_outcomes.append(outcome)
+        # Avoid lossy recompression when neither visible nor invisible modified pixels;
+        # the lossless SVG metadata strip below cleans metadata without touching pixels.
+        if not vis_changed and outcome != "removed":
+            return False
+        if outcome != "removed":
+            if not image_io.write_bgr_with_alpha(
+                layer_out, visible.image, alpha, display_tags_from=layer_in, orientation_applied=False
+            ):
+                raise OSError(f"failed to write embedded SVG raster: {layer_out}")
+        elif alpha is not None:
+            final_bgr, _ = image_io.read_bgr_and_alpha(layer_out)
+            if final_bgr is None or not image_io.write_bgr_with_alpha(
+                layer_out, final_bgr, alpha, display_tags_from=layer_out, orientation_applied=False
+            ):
+                raise OSError(f"failed to re-attach alpha on embedded SVG raster: {layer_out}")
+        return True
+
+    cleaned_svg, _seen, _replaced = _transform_svg_raster_files(
+        svg_text,
+        prefix="raiw_svg_all_",
+        process_layer=_clean_layer,
+    )
+
+    visible_label = ", ".join(m.label for m in all_marks) or None
+    say("visible", visible_label or "")
+
+    agg_invisible: InvisibleOutcome
+    if "unavailable" in layer_outcomes:
+        agg_invisible = "unavailable"
+    elif "removed" in layer_outcomes:
+        agg_invisible = "removed"
+    else:
+        agg_invisible = "no-signal"
+    say("invisible", agg_invisible)
+
+    final_svg = _strip_svg_metadata_or_raise(cleaned_svg)
+    say("metadata", "stripped")
+    _publish_svg_text(out, final_svg)
+    return RemoveAllResult(
+        out,
+        visible_label,
+        agg_invisible,
+        watermark_registry.aggregate_visible_status(all_marks),
+        tuple(all_marks),
+    )
+
+
+def remove_svg_visible(
+    source: str | Path,
+    output: str | Path,
+    *,
+    mark: str = "auto",
+    detect: bool = True,
+    backend: Backend = "auto",
+    sensitivity: Sensitivity = "auto",
+    strip_metadata: bool = True,
+) -> SvgVisibleResult:
+    """Remove known visible AI watermarks from embedded base64 rasters inside an SVG."""
+    from remove_ai_watermarks import image_io, watermark_registry
+    from remove_ai_watermarks.optional_deps import pixels_available
+
+    src, out = Path(source), Path(output)
+    watermark_registry.validate_sensitivity(sensitivity)
+    svg_text = _read_valid_svg(src)
+
+    svg_prov_loaded = False
+    svg_provenance: frozenset[str] = frozenset()
+    svg_vetoed: frozenset[str] = frozenset()
+    all_labels: list[str] = []
+    all_marks: list[MarkRemovalResult] = []
+
+    def _clean_layer(layer_in: Path, layer_out: Path) -> bool:
+        nonlocal svg_prov_loaded, svg_provenance, svg_vetoed
+        if not pixels_available():
+            raise ImportError("cv2")
+        if not svg_prov_loaded:
+            svg_provenance, svg_vetoed = _visible_context(src)
+            svg_prov_loaded = True
+
+        bgr, alpha = image_io.read_bgr_and_alpha(layer_in)
+        if bgr is None:
+            return False
+        layer_prov, layer_vetoed = _visible_context(layer_in)
+        merged_prov = layer_prov | svg_provenance
+        merged_vetoed = layer_vetoed | svg_vetoed
+
+        if mark == "auto" and detect:
+            res = watermark_registry.remove_auto_marks_detailed(
+                bgr,
+                sensitivity=sensitivity,
+                provenance=merged_prov,
+                vetoed_marks=merged_vetoed,
+                backend=backend,
+            )
+            if not res.labels:
+                return False
+            result_bgr = res.image
+            all_labels.extend(res.labels)
+            all_marks.extend(res.marks)
+        else:
+            target = "gemini" if mark == "auto" else mark
+            chosen = watermark_registry.get_mark(target)
+            trust = watermark_registry.resolve_trust(
+                chosen.key,
+                sensitivity=sensitivity,
+                provenance=merged_prov,
+                strict_keys=set(),
+            )
+            relax = trust != "strict"
+            detection = chosen.detect(bgr, provenance=relax)
+            if detect and not detection.detected:
+                return False
+            result_bgr, _ = chosen.remove(
+                bgr,
+                backend=backend,
+                provenance=relax,
+                force=not detect,
+                detection=detection,
+            )
+            all_labels.append(chosen.label)
+
+        if not image_io.write_bgr_with_alpha(
+            layer_out, result_bgr, alpha, display_tags_from=layer_in, orientation_applied=False
+        ):
+            raise OSError(f"failed to write embedded SVG raster: {layer_out}")
+        return True
+
+    cleaned_svg, _seen, _replaced = _transform_svg_raster_files(
+        svg_text,
+        prefix="raiw_svg_vis_",
+        process_layer=_clean_layer,
+    )
+
+    if not all_labels:
+        return SvgVisibleResult(None, [], "no_watermark", ())
+
+    final_svg = _strip_svg_metadata_or_raise(cleaned_svg) if strip_metadata else cleaned_svg
+    _publish_svg_text(out, final_svg)
+    return SvgVisibleResult(
+        out,
+        all_labels,
+        watermark_registry.aggregate_visible_status(all_marks, empty="cleaned"),
+        tuple(all_marks),
+    )
+
+
+def remove_svg_invisible(
+    source: str | Path,
+    output: str | Path,
+    *,
+    invisible: InvisibleOptions | None = None,
+    force: bool = False,
+    engine: Any | None = None,
+    progress: Callable[[str, str], None] | None = None,
+) -> tuple[Path | None, InvisibleOutcome]:
+    """Regenerate pixels of embedded rasters inside an SVG to disrupt invisible watermarks."""
+    from remove_ai_watermarks._internal.watermark_profiles import vendor_for_strength
+    from remove_ai_watermarks.invisible_engine import is_available as invisible_available
+
+    def say(stage: str, detail: str) -> None:
+        if progress is not None:
+            progress(stage, detail)
+
+    src, out = Path(source), Path(output)
+    opts = invisible if invisible is not None else InvisibleOptions()
+    svg_text = _read_valid_svg(src)
+
+    svg_vendor: Any = None
+    svg_vendor_resolved = False
+    shared_engine = engine
+    unavailable_hit = False
+
+    def _clean_layer(layer_in: Path, layer_out: Path) -> bool:
+        nonlocal shared_engine, svg_vendor, svg_vendor_resolved, unavailable_hit
+        if not invisible_available():
+            unavailable_hit = True
+            return False
+        if not svg_vendor_resolved:
+            svg_vendor = opts.vendor or vendor_for_strength(src)
+            svg_vendor_resolved = True
+
+        evidence = _SourceEvidence(layer_in)
+        layer_vendor = opts.vendor or vendor_for_strength(layer_in) or svg_vendor
+        layer_opts = replace(opts, vendor=layer_vendor) if layer_vendor != opts.vendor else opts
+
+        cached_vis_vendor: Literal["google"] | None = None
+        vis_checked = False
+
+        def _get_vis_vendor() -> Literal["google"] | None:
+            nonlocal cached_vis_vendor, vis_checked
+            if not vis_checked:
+                cached_vis_vendor = visible_vendor_of(layer_in, evidence)
+                vis_checked = True
+            return cached_vis_vendor
+
+        if not _should_run_invisible(force, layer_opts, evidence, _get_vis_vendor):
+            return False
+
+        if shared_engine is None:
+            shared_engine = _build_invisible_engine(layer_opts, say)
+
+        outcome = _run_invisible(
+            layer_in,
+            layer_in,
+            layer_out,
+            layer_opts,
+            shared_engine,
+            say,
+            evidence,
+            force,
+            _get_vis_vendor,
+        )
+        return outcome == "removed"
+
+    cleaned_svg, _seen, replaced_count = _transform_svg_raster_files(
+        svg_text,
+        prefix="raiw_svg_inv_",
+        process_layer=_clean_layer,
+    )
+
+    if unavailable_hit:
+        return None, "unavailable"
+    if replaced_count == 0:
+        return None, "no-signal"
+
+    final_svg = _strip_svg_metadata_or_raise(cleaned_svg)
+    _publish_svg_text(out, final_svg)
+    return out, "removed"

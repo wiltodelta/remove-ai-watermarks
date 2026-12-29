@@ -438,3 +438,262 @@ def test_forensic_metadata_and_cli_on_live_a33_svgs(tmp_path: Path) -> None:
         assert via_record.ai_source_kind == via_file.ai_source_kind
         assert sorted(s.name for s in via_record.signals) == sorted(s.name for s in via_file.signals)
         assert sorted(via_record.watermarks) == sorted(via_file.watermarks)
+
+
+def test_direct_extract_c2pa_info_fallback_on_ns0_svg(tmp_path: Path) -> None:
+    """Direct extract_c2pa_info() parses C2PA A.3.3 on <ns0:svg> where c2pa-rs 0.91 fails."""
+    from remove_ai_watermarks._internal.c2pa import extract_c2pa_info, read_manifest_store_json
+
+    b64_jumbf = base64.b64encode(SYNTHETIC_JUMBF).decode("ascii")
+    ns0_svg = (
+        '<ns0:svg xmlns:ns0="http://www.w3.org/2000/svg" xmlns:my="http://c2pa.org/manifest" width="64" height="64">\n'
+        f"  <ns0:metadata><my:manifest>{b64_jumbf}</my:manifest></ns0:metadata>\n"
+        '  <ns0:rect width="64" height="64" fill="#123456"/>\n'
+        "</ns0:svg>\n"
+    )
+    svg_path = tmp_path / "ns0_c2pa.svg"
+    svg_path.write_text(ns0_svg, encoding="utf-8")
+
+    # c2pa-rs 0.91 rejects <ns0:svg> root elements, returning None from read_manifest_store_json.
+    assert read_manifest_store_json(svg_path) is None
+
+    # Direct extract_c2pa_info() falls back to _extract_c2pa_info_svg() and recovers the manifest.
+    info = extract_c2pa_info(svg_path)
+    assert info.get("c2pa_manifest")
+    assert "trainedAlgorithmicMedia" in str(info.get("source_type", ""))
+
+
+def test_svg_remove_all_pure_vector_works_without_pixel_stack(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pure vector SVGs skip visible/invisible passes cleanly even without cv2/CUDA."""
+    import remove_ai_watermarks.optional_deps as opt_deps
+    from remove_ai_watermarks.api import remove_all
+
+    recraft_src = CAPTURES_2026_12 / "higgsfield" / "recraft-v4-1-vector.svg"
+    monkeypatch.setattr(opt_deps, "pixels_available", lambda: False)
+
+    out = tmp_path / "recraft_all.svg"
+    res = remove_all(recraft_src, out)
+    assert res.output == out
+    assert res.visible_label is None
+    assert res.invisible == "no-signal"
+    assert res.visible_status == "no_watermark"
+    assert out.is_file()
+    assert identify(out).is_ai_generated is None
+    assert has_ai_metadata(out) is False
+    assert "<path" in out.read_text(encoding="utf-8")
+
+
+def _decode_embedded_layers(svg_text: str) -> list[tuple[str, bytes, Image.Image]]:
+    """Decode every embedded raster data URI in ``svg_text`` into ``(subtype, raw, PIL.Image)``."""
+    from remove_ai_watermarks._internal.svg import _SVG_DATA_URI_HREF_RE, _decode_base64_payload
+
+    layers: list[tuple[str, bytes, Image.Image]] = []
+    for m in _SVG_DATA_URI_HREF_RE.finditer(svg_text):
+        raw = _decode_base64_payload(m.group("payload"))
+        assert raw is not None
+        im = Image.open(io.BytesIO(raw))
+        im.load()
+        layers.append((m.group("subtype").lower(), raw, im))
+    return layers
+
+
+def test_svg_p3_embedded_raster_pixel_cleaning_preserves_alpha_and_reuses_engine(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """remove_all() on hybrid <ns0:svg> cleans RGBA PNG + JPEG with one engine, exact alpha, and no C2PA."""
+    import numpy as np
+
+    import remove_ai_watermarks.invisible_engine as inv_mod
+    from remove_ai_watermarks.api import remove_all
+
+    src = CAPTURES_2026_12 / "higgsfield" / "nano-banana-3.svg"
+    orig_layers = _decode_embedded_layers(src.read_text(encoding="utf-8"))
+    assert len(orig_layers) == 2
+    assert orig_layers[0][2].mode == "RGBA"
+
+    calls: list[tuple[str | None, tuple[int, int], str]] = []
+
+    class _FakeEngine:
+        def remove_watermark(
+            self,
+            *,
+            image_path: Path,
+            output_path: Path,
+            vendor: str | None = None,
+            **_kwargs: object,
+        ) -> Path:
+            with Image.open(image_path) as im:
+                im.load()
+                calls.append((vendor, im.size, im.mode))
+                alpha = im.getchannel("A") if im.mode == "RGBA" else None
+                rgb = np.asarray(im.convert("RGB"), dtype=np.uint8).copy()
+                # Deterministic pixel edit (+1 mod 256 on R channel) simulating diffusion output.
+                rgb[:, :, 0] = (rgb[:, :, 0].astype(np.uint16) + 1) % 256
+                out_im = Image.fromarray(rgb, mode="RGB")
+                if alpha is not None:
+                    out_im.putalpha(alpha)
+                out_im.save(output_path)
+            return output_path
+
+    monkeypatch.setattr(inv_mod, "is_available", lambda: True)
+    fake_engine = _FakeEngine()
+
+    out = tmp_path / "nb3_all_clean.svg"
+    res = remove_all(src, out, engine=fake_engine)
+    assert res.invisible == "removed"
+    assert len(calls) == 2
+    assert all(vendor == "google" for vendor, _, _ in calls)
+
+    # Zero surviving C2PA or AI metadata anywhere in the SVG or embedded rasters.
+    assert identify(out).is_ai_generated is None
+    assert has_ai_metadata(out) is False
+
+    out_text = out.read_text(encoding="utf-8")
+    # Vector & typography markup preserved verbatim.
+    assert "<ns0:svg" in out_text
+    assert "@font-face" in out_text
+
+    out_layers = _decode_embedded_layers(out_text)
+    assert len(out_layers) == 2
+
+    # Layer 0 (RGBA PNG): exact dimensions, exact RGBA mode, byte-identical alpha, modified RGB pixels.
+    assert out_layers[0][0] == "png"
+    assert out_layers[0][2].size == orig_layers[0][2].size
+    assert out_layers[0][2].mode == "RGBA"
+    assert out_layers[0][2].getchannel("A").tobytes() == orig_layers[0][2].getchannel("A").tobytes()
+    assert out_layers[0][2].convert("RGB").tobytes() != orig_layers[0][2].convert("RGB").tobytes()
+
+    # Layer 1 (RGB JPEG): exact dimensions, modified pixels, zero C2PA bytes.
+    assert out_layers[1][0] == "jpeg"
+    assert out_layers[1][2].size == orig_layers[1][2].size
+    assert out_layers[1][2].tobytes() != orig_layers[1][2].tobytes()
+    assert b"jumb" not in out_layers[1][1]
+
+
+def test_svg_p3_lossless_and_cpu_unavailable_and_unknown_origin_safety(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lossless preset avoids recompression, CPU-only exits 1 on SynthID SVG, unknown origin never scrubs."""
+    import remove_ai_watermarks.invisible_engine as inv_mod
+    from remove_ai_watermarks.api import remove_all, remove_svg_invisible
+
+    layered_src = CAPTURES_2026_12 / "higgsfield" / "nano-banana-3.svg"
+    runner = CliRunner()
+
+    # 1. --preset lossless-fast strips C2PA losslessly without re-encoding untouched pixels.
+    out_lossless = tmp_path / "nb3_lossless.svg"
+    res_lossless = runner.invoke(main, ["all", str(layered_src), "--preset", "lossless-fast", "-o", str(out_lossless)])
+    assert res_lossless.exit_code == 0, res_lossless.output
+    assert out_lossless.is_file()
+    assert has_ai_metadata(out_lossless) is False
+    orig_imgs = [im.tobytes() for _, _, im in _decode_embedded_layers(layered_src.read_text("utf-8"))]
+    clean_imgs = [im.tobytes() for _, _, im in _decode_embedded_layers(out_lossless.read_text("utf-8"))]
+    assert clean_imgs == orig_imgs
+
+    # 2. CPU-only (invisible_engine unavailable): CLI `all` writes metadata-stripped SVG, warns, exits 1.
+    monkeypatch.setattr(inv_mod, "is_available", lambda: False)
+    out_cpu = tmp_path / "nb3_cpu.svg"
+    res_cpu = runner.invoke(main, ["all", str(layered_src), "-o", str(out_cpu)])
+    assert res_cpu.exit_code == 1
+    assert "WARNING: the invisible (SynthID) watermark was NOT removed" in res_cpu.output
+    assert out_cpu.is_file()
+    assert has_ai_metadata(out_cpu) is False
+
+    # 3. Unknown-origin embedded raster: never scrubs invisible pixels without --force / --vendor.
+    clean_png_buf = io.BytesIO()
+    Image.new("RGBA", (32, 32), (80, 120, 160, 200)).save(clean_png_buf, format="PNG")
+    b64_clean = base64.b64encode(clean_png_buf.getvalue()).decode("ascii")
+    unknown_svg = tmp_path / "unknown_origin.svg"
+    unknown_svg.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,{b64_clean}"/></svg>\n',
+        encoding="utf-8",
+    )
+
+    class _NeverCallEngine:
+        def remove_watermark(self, **_kwargs: object) -> Path:
+            raise AssertionError("Engine must not run on unknown-origin SVG")
+
+    monkeypatch.setattr(inv_mod, "is_available", lambda: True)
+    out_unk = tmp_path / "unknown_all.svg"
+    unk_res = remove_all(unknown_svg, out_unk, engine=_NeverCallEngine())
+    assert unk_res.invisible == "no-signal"
+
+    inv_path, inv_outcome = remove_svg_invisible(unknown_svg, tmp_path / "unknown_inv.svg", engine=_NeverCallEngine())
+    assert inv_path is None
+    assert inv_outcome == "no-signal"
+    assert not (tmp_path / "unknown_inv.svg").exists()
+
+    cli_inv = runner.invoke(main, ["invisible", str(unknown_svg), "-o", str(tmp_path / "cli_unk_inv.svg")])
+    assert cli_inv.exit_code == 2
+    assert not (tmp_path / "cli_unk_inv.svg").exists()
+
+
+def test_svg_p3_visible_cli_and_animated_gif_preservation(tmp_path: Path) -> None:
+    """CLI `visible` cleans embedded RGBA PNG when forced, exits 2 when absent, and preserves animated GIFs."""
+    from remove_ai_watermarks._internal.svg import _SVG_DATA_URI_HREF_RE, _decode_base64_payload
+    from remove_ai_watermarks.api import remove_all
+
+    runner = CliRunner()
+
+    # 1. Pure vector SVG -> `visible` exits 2 (EXIT_NO_VISIBLE_MARK) and writes nothing.
+    recraft_src = CAPTURES_2026_12 / "higgsfield" / "recraft-v4-1-vector.svg"
+    out_vec = tmp_path / "vec_vis.svg"
+    res_vec = runner.invoke(main, ["visible", str(recraft_src), "-o", str(out_vec)])
+    assert res_vec.exit_code == 2
+    assert not out_vec.exists()
+
+    # 2. Hybrid RGBA PNG SVG with C2PA -> `visible --mark gemini --no-detect` fills region, keeps alpha, strips C2PA.
+    rgba = Image.new("RGBA", (128, 128), (40, 80, 120, 255))
+    # Leave top-left corner transparent to prove alpha preservation.
+    for x in range(16):
+        for y in range(16):
+            rgba.putpixel((x, y), (0, 0, 0, 0))
+    orig_alpha = rgba.getchannel("A").tobytes()
+    png_buf = io.BytesIO()
+    info = PngInfo()
+    info.add_text("parameters", "a cute icon\nSteps: 20, Sampler: Euler, Model: flux")
+    rgba.save(png_buf, format="PNG", pnginfo=info)
+    b64_png = base64.b64encode(png_buf.getvalue()).decode("ascii")
+    vis_svg = tmp_path / "rgba_vis.svg"
+    vis_svg.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128">\n'
+        f'  <image href="data:image/png;base64,{b64_png}" width="128" height="128"/>\n'
+        f'  <text x="8" y="24">Keep me</text>\n'
+        f"</svg>\n",
+        encoding="utf-8",
+    )
+    out_vis = tmp_path / "rgba_vis_clean.svg"
+    res_vis = runner.invoke(
+        main,
+        ["visible", str(vis_svg), "--mark", "gemini", "--no-detect", "--backend", "cv2", "-o", str(out_vis)],
+    )
+    assert res_vis.exit_code == 0, res_vis.output
+    assert out_vis.is_file()
+    assert has_ai_metadata(out_vis) is False
+    out_vis_text = out_vis.read_text("utf-8")
+    assert '<text x="8" y="24">Keep me</text>' in out_vis_text
+    m = _SVG_DATA_URI_HREF_RE.search(out_vis_text)
+    assert m is not None
+    out_im = Image.open(io.BytesIO(_decode_base64_payload(m.group("payload")) or b""))
+    assert out_im.mode == "RGBA"
+    assert out_im.size == (128, 128)
+    assert out_im.getchannel("A").tobytes() == orig_alpha
+
+    # 3. Animated GIF embedded in SVG keeps all frames under remove_all(..., include_invisible=False).
+    gif_buf = io.BytesIO()
+    f0 = Image.new("RGB", (24, 24), (200, 40, 40))
+    f1 = Image.new("RGB", (24, 24), (40, 40, 200))
+    f0.save(gif_buf, format="GIF", save_all=True, append_images=[f1], comment=b"Generated by Midjourney")
+    b64_gif = base64.b64encode(gif_buf.getvalue()).decode("ascii")
+    gif_svg = tmp_path / "anim.svg"
+    gif_svg.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/gif;base64,{b64_gif}"/></svg>\n',
+        encoding="utf-8",
+    )
+    out_gif_svg = tmp_path / "anim_clean.svg"
+    remove_all(gif_svg, out_gif_svg, include_invisible=False)
+    assert has_ai_metadata(out_gif_svg) is False
+    gm = _SVG_DATA_URI_HREF_RE.search(out_gif_svg.read_text("utf-8"))
+    assert gm is not None
+    out_gif = Image.open(io.BytesIO(_decode_base64_payload(gm.group("payload")) or b""))
+    assert getattr(out_gif, "n_frames", 1) == 2

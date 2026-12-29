@@ -502,7 +502,13 @@ remove-ai-watermarks text identify article.md --json
   Appendix A.3.3 `<metadata><c2pa:manifest>`, `<metadata>` XMP/IPTC/TC260/remote
   C2PA declarations, and embedded base64 rasters (`jpeg`/`png`/`webp`/`gif`/
   `avif`/`heic`/`heif`/`jxl`/`tiff` plus nested `svg+xml`) inside `<image>`,
-  `<feImage>`, CSS `url(...)`, and `<foreignObject><img>`.
+  `<feImage>`, CSS `url(...)`, and `<foreignObject><img>`. For hybrid SVGs
+  carrying embedded base64 rasters (such as Gemini `SVG_LAYERING`),
+  `remove-ai-watermarks visible`, `invisible`, and `all` clean the embedded
+  raster pixels in place (preserving RGBA alpha, dimensions, animated GIF
+  frames, and surrounding vector/text markup) and strip SVG and raster AI
+  metadata fail-closed; pure vector SVGs without embedded rasters skip pixel
+  passes cleanly under `all`.
 
 Check or strip deterministic text metadata and character steganography
 losslessly:
