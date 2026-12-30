@@ -621,6 +621,10 @@ pixel sequences, and an explicit `shape_mismatch` state when frame counts or
 geometry differ - which is why geometry-changing attack arms carry no
 reference instead of a fabricated comparison.
 
+The development oracle includes the original embedder and requires
+PyTorch below 2.16 (`uv run --with 'torch==2.15.0' python ...`). The runtime
+detectors use eager PyTorch and do not require this override.
+
 The `videoseal` adapter loads Meta's standalone TorchScript release of
 VideoSeal (MIT license) from `scripts/videoseal_oracle.py` - one pinned file,
 no `videoseal` package, whose wheel pulls a research dependency chain without

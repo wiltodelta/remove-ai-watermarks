@@ -5358,8 +5358,10 @@ provider keys or SynthID (`test_blind_video_watermark_presence_cli_and_api`,
 `test_blind_video_watermark_presence_handles_untrained_channel0_head`).
 
 `_internal/video_message_models.py` validates content-addressed assets before
-loading. PixelSeal strictly replaces only detector weights in the verified
-VideoSeal JIT graph, with `weights_only=True`; ChunkySeal verifies the archive
+loading. VideoSeal reads the ordered detector tensors from the hash-verified
+archive without executing TorchScript. PixelSeal loads its own detector
+weights with `weights_only=True` into the same eager architecture.
+ChunkySeal verifies the archive
 central directory SHA-256, downloads only the contiguous `3.10 GB` `detector.*`
 ZIP64 slice (`a546154b...`). The slice reader handles both descriptor widths
 and verifies CRC-32 for each entry without executing pickle. The loader

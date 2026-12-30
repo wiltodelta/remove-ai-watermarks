@@ -2,6 +2,7 @@
 
 import hashlib
 import io
+import zipfile
 from types import SimpleNamespace
 
 import numpy as np
@@ -10,26 +11,28 @@ import pytest
 from remove_ai_watermarks._internal import video_message_models as models
 
 
-@pytest.mark.parametrize("corrupt", ["videoseal", "pixelseal"])
-def test_both_assets_are_verified_before_deserializing(tmp_path, monkeypatch, corrupt):
+@pytest.mark.parametrize("scheme", ["videoseal", "pixelseal"])
+def test_detector_rejects_unverified_assets(tmp_path, monkeypatch, scheme):
     monkeypatch.setattr(models, "CACHE_DIR", tmp_path)
     monkeypatch.setattr(models, "is_available", lambda: True)
-    assets = {}
-    for scheme, suffix in [("videoseal", "jit"), ("pixelseal", "pth")]:
-        data = scheme.encode()
-        assets[scheme] = ("https://example.invalid/model", hashlib.sha256(data).hexdigest())
-        (tmp_path / (scheme + "-" + assets[scheme][1] + "." + suffix)).write_bytes(
-            b"corrupt" if corrupt == scheme else data
-        )
-    monkeypatch.setattr(models, "ASSETS", assets)
-    torch = SimpleNamespace(jit=SimpleNamespace(load=lambda *a, **kw: pytest.fail("Unverified graph was loaded")))
-    monkeypatch.setattr(models, "import_module", lambda name: torch)
+    suffix = "jit" if scheme == "videoseal" else "pth"
+    digest = hashlib.sha256(b"trusted").hexdigest()
+    monkeypatch.setattr(models, "ASSETS", {scheme: ("https://example.invalid/model", digest)})
+    (tmp_path / f"{scheme}-{digest}.{suffix}").write_bytes(b"corrupt")
     models.load_detector.cache_clear()
-    try:
-        with pytest.raises(RuntimeError, match="pinned digest"):
-            models.load_detector("pixelseal")
-    finally:
-        models.load_detector.cache_clear()
+    with pytest.raises(RuntimeError, match="pinned digest"):
+        models.load_detector(scheme)
+
+
+def test_videoseal_reads_only_detector_storages(tmp_path):
+    torch = pytest.importorskip("torch")
+    layer = torch.nn.Linear(2, 1)
+    archive = tmp_path / "model.jit"
+    with zipfile.ZipFile(archive, "w") as z:
+        z.writestr("y_256b_img/data/228", np.array([3, 5], dtype="<f4").tobytes())
+        z.writestr("y_256b_img/data/229", np.array([7], dtype="<f4").tobytes())
+    models._load_videoseal_weights(archive, layer)
+    torch.testing.assert_close(layer(torch.tensor([1.0, 2.0])), torch.tensor([20.0]))
 
 
 @pytest.mark.parametrize("valid", [False, True])
@@ -52,7 +55,7 @@ def test_only_verified_downloads_are_published_and_cached(tmp_path, monkeypatch,
         assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize("fault", [None, "empty_graph", "empty_detector", "not_dict", "no_model", "bad_key"])
+@pytest.mark.parametrize("fault", [None, "empty_detector", "not_dict", "no_model", "bad_key"])
 def test_pixel_loading_is_weights_only_and_strict(tmp_path, monkeypatch, fault):
     calls = []
     checkpoint = {"model": {"detector.weight": "pixel", "embedder.weight": "unused"}}
@@ -75,11 +78,10 @@ def test_pixel_loading_is_weights_only_and_strict(tmp_path, monkeypatch, fault):
         assert state == {"weight": "pixel"}
         calls.append("state")
 
-    detector = SimpleNamespace(
-        state_dict=lambda: {} if fault == "empty_graph" else {"weight": "video"}, load_state_dict=load_state
-    )
+    detector = SimpleNamespace(load_state_dict=load_state)
     network = SimpleNamespace(detector=detector, train=lambda training: calls.append(training))
-    torch = SimpleNamespace(jit=SimpleNamespace(load=lambda *a, **kw: network), load=load)
+    torch = SimpleNamespace(load=load)
+    monkeypatch.setattr(models, "_build_detector_network", lambda scheme: network)
     monkeypatch.setattr(models, "is_available", lambda: True)
     monkeypatch.setattr(models, "_asset", lambda scheme: tmp_path / scheme)
     monkeypatch.setattr(models, "import_module", lambda name: torch)
@@ -102,8 +104,7 @@ def test_frame_layout_and_message_columns_are_preserved():
     logits = torch.arange(514, dtype=torch.float32).reshape(2, 257)
 
     class Network:
-        def detect(self, tensor, *, is_video):
-            assert is_video is True
+        def detect(self, tensor):
             torch.testing.assert_close(tensor, torch.from_numpy(frames).permute(0, 3, 1, 2))
             return logits
 
@@ -132,7 +133,7 @@ def test_bad_frames_never_reach_the_network(fault):
 
 def test_chunkyseal_network_architecture():
     pytest.importorskip("torch")
-    net = models._build_chunkyseal_network()
+    net = models._build_detector_network("chunkyseal")
     state = net.detector.state_dict()
     assert len(state) == 381
     keys = list(state)

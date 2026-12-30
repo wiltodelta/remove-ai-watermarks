@@ -323,11 +323,9 @@ release link in the inspected paper; it does not claim a global absence of code.
 
 The [`video message` commands](cli.md#public-model-video-messages)
 and Python APIs expose pinned VideoSeal and PixelSeal decoders without the
-training SDK. PixelSeal detector weights strictly match the verified JIT graph;
-raw logits and decoded bits matched the official pinned implementation across
-single frames, rectangular inputs, a temporal chunk boundary, and larger inputs.
-The swapped graph is exposed only for decoding; its embedding network remains
-VideoSeal and must not generate PixelSeal fixtures.
+training SDK. Both run the detector directly in PyTorch. VideoSeal reads only
+the detector weights from the verified archive. PixelSeal loads its own
+checkpoint without downloading VideoSeal. Neither runtime loads an embedder.
 
 A caller supplies an independently known encoder message. The receiver uses
 every frame, four aggregations, and complete windows including a context tail.

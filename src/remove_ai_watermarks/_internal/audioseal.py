@@ -7,7 +7,8 @@ helpers remain internal and support controlled development fixtures.
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+import sys
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from functools import lru_cache
 from importlib import import_module
@@ -184,10 +185,14 @@ def clear_model_cache() -> None:
 
 @contextmanager
 def _eager() -> Generator[None, None, None]:
-    """Use AudioSeal's local eager context without changing process settings."""
+    """Restore backend settings after AudioSeal inference."""
     with _MODEL_LOCK:
         no_compile = import_module("audioseal.libs.moshi.utils.compile").no_compile
-        with no_compile():
+        # oneDNN cannot create the AudioSeal LSTM primitive on Apple silicon with torch 2.16.
+        backend = (
+            import_module("torch").backends.mkldnn.flags(enabled=False) if sys.platform == "darwin" else nullcontext()
+        )
+        with no_compile(), backend:
             yield
 
 
