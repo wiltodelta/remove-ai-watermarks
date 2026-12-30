@@ -218,7 +218,7 @@ uv run https://huggingface.co/wiltodelta/raiw-source-classify/resolve/main/bench
 Scan repository images on free CPU GitHub Actions runners (no GPU or PyTorch):
 
 ```yaml
-- uses: wiltodelta/raiw-source-classify@v12
+- uses: wiltodelta/raiw-source-classify@51eca03b6633fd79c71929eda538e25c2613d6bc
   with:
     paths: "assets/ docs/"
     fail-on-ai: "false"
