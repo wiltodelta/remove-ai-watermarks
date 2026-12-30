@@ -60,11 +60,20 @@ else
   uv sync --frozen --all-extras
 fi
 
+run_in_gate_slot() {
+  if [ -x "$HOME/.claude/bin/gate-slot.py" ]; then
+    "$HOME/.claude/bin/gate-slot.py" gate -- "$@"
+  else
+    "$@"
+  fi
+}
+
+PYTEST_WORKERS="${PYTEST_WORKERS:-4}"
+
 uv run ruff check --fix
 uv run ruff format
 # Scoped to src/: a full-project pyright run OOM-crashes node on this ML-heavy repo.
-uv run pyright src/
-uv run pytest -n auto --durations=10
+run_in_gate_slot bash -c 'set -euo pipefail; uv run pyright src/ && uv run pytest -n "$1" --durations=10' _ "$PYTEST_WORKERS"
 
 lock_changed=0
 if ! git diff --quiet HEAD -- uv.lock pyproject.toml 2>/dev/null; then

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 import tomllib
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -25,11 +27,33 @@ def test_lock_does_not_mix_opencv_builds() -> None:
     assert len(versions) == 1, "OpenCV distributions share cv2 and must use the same build"
 
 
-# Use the shipping CI matrices (Linux PR + cross-OS main) rather than a second list.
+def _matrix_values(raw: list[str] | str) -> list[str]:
+    if isinstance(raw, list):
+        return raw
+    values: list[str] = []
+    for match in re.findall(r"fromJSON\('([^']+)'\)", raw):
+        for item in json.loads(match):
+            if item not in values:
+                values.append(item)
+    return values
+
+
+def _job_matrix_targets(job: dict) -> list[dict[str, str]]:
+    matrix = job["strategy"]["matrix"]
+    if "include" in matrix:
+        return list(matrix["include"])
+    return [
+        {"os": os_name, "python-version": str(py_ver)}
+        for os_name in _matrix_values(matrix["os"])
+        for py_ver in _matrix_values(matrix["python-version"])
+    ]
+
+
+# Use the shipping CI matrices (Linux PR + cross-OS main/nightly) rather than a second list.
 _WORKFLOW_JOBS = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
 MATRIX = [
-    *_WORKFLOW_JOBS["test"]["strategy"]["matrix"]["include"],
-    *_WORKFLOW_JOBS["test-cross-os"]["strategy"]["matrix"]["include"],
+    *_job_matrix_targets(_WORKFLOW_JOBS["test"]),
+    *_job_matrix_targets(_WORKFLOW_JOBS["test-cross-os"]),
 ]
 
 

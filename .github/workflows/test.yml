@@ -3,6 +3,8 @@ name: Tests
 on:
   push:
     branches: [main]
+    tags:
+      - "v*"
     paths-ignore:
       - ".claude/**"
       - "docs/**"
@@ -16,6 +18,10 @@ on:
       - "README.md"
       - "CLAUDE.md"
       - "CHANGELOG.md"
+  schedule:
+    # Nightly cross-OS (macOS + Windows) safety net.
+    - cron: "30 7 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,10 +32,13 @@ concurrency:
 
 jobs:
   lint:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
       - name: Sync dev environment
         run: uv sync --frozen --extra dev
       - name: Ruff lint
@@ -78,6 +87,7 @@ jobs:
 
   test:
     name: test ${{ matrix.os }} py${{ matrix.python-version }}
+    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -94,6 +104,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
+          enable-cache: true
       - name: Sync dev environment
         run: uv sync --frozen --extra dev
       - name: Require offline video payload
@@ -103,6 +114,8 @@ jobs:
       - name: Run tests
         run: uv run pytest -q -n auto --durations=10
 
+  # Windows stays on every main push (caught 7/23 real CI failures); macOS runs
+  # nightly, on release tags, and on manual dispatch (local dev runs on macOS).
   test-cross-os:
     name: test ${{ matrix.os }} py${{ matrix.python-version }}
     if: github.event_name != 'pull_request'
@@ -110,16 +123,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            python-version: "3.14"
-          - os: windows-latest
-            python-version: "3.14"
+        python-version: ["3.14"]
+        os: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && fromJSON('["windows-latest", "macos-latest"]') || fromJSON('["windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: ${{ matrix.python-version }}
+          enable-cache: true
       - name: Sync dev environment
         run: uv sync --frozen --extra dev
       - name: Require offline video payload
@@ -131,12 +142,14 @@ jobs:
 
   transport-contract-python-314:
     name: versioned transport contracts py3.14
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.14"
+          enable-cache: true
       - name: Create clean runtime contract environment
         run: uv venv --python 3.14 .venv-contract
       - name: Install runtime contract dependencies
@@ -152,6 +165,7 @@ jobs:
 
   video-e2e:
     name: video full-clip end-to-end
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -159,6 +173,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.12"
+          enable-cache: true
       - name: Sync dev environment
         run: uv sync --frozen --extra dev
       - name: Activate the packaged offline FFmpeg tools
