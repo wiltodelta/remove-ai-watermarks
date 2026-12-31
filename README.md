@@ -361,7 +361,7 @@ raster by the public path:
 
 ```bash
 uv run remove-ai-watermarks visible demo_banana_before.png \
-  --backend cv2 -o demo_banana_after.png
+  --backend migan -o demo_banana_after.png
 ```
 
 ### High quality invisible removal
