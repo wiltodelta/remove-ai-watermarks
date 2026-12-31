@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Experimental SFT + DPO/GRPO factual style-rewriter harness for AI-detector research.
 
-This script is intentionally isolated from the published ``remove-ai-watermarks``
-CLI and library scope (see ``CLAUDE.md`` and ``docs/legal-and-safety.md``). It
+This training harness is intentionally kept outside the installed
+``remove_ai_watermarks`` package while feeding the supported span-protected
+prose rewriter checkpoints (see ``CLAUDE.md`` and ``docs/gptzero-ml-research.md``). It
 provides five composable stages for researching whether supervised fine-tuning
 on ``(AI rewrite -> authentic human text)`` pairs followed by DPO/GRPO with a
 calibrated surrogate detector and strict factual-fidelity gate can lower

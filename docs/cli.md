@@ -115,21 +115,21 @@ It uses the same optional extra. Automatic neural
 fallback also needs `audio-codec`; if unavailable, output remains unpublished.
 `--method dac` selects the FP32 44.1 kHz 3-codebook
 Descript Audio Codec (`audio-codec` extra, pinned to
-`descript/dac_44khz@c1bc521685adf9cfe247bc39a5ca58917eda1ac4`, MIT weights in
-`licenses/dac/NOTICE.txt`, defaulting `preserve_hf_hz=14000.0` on `>= 44.1 kHz` tracks). It accepts mono, stereo, and tagged 5.1/7.1 layouts,
+`descript/dac_44khz@c1bc521685adf9cfe247bc39a5ca58917eda1ac4`, MIT weights,
+defaulting `preserve_hf_hz=14000.0` on `>= 44.1 kHz` tracks). It accepts mono, stereo, and tagged 5.1/7.1 layouts,
 and runs single-pass resynthesis up to 30 seconds
 and raised-cosine overlap-window streaming on longer audio (`> 30 s`),
 with raw mid/side stereo, stem RMS preservation, exact
 rational half-open clock (`44.1 kHz` internal grid, preserving up to `22.05 kHz`
 bandwidth), and bitexact WAV writer. EnCodec bandwidth does not apply;
-`--vocoder-device` accepts `cpu` (default), `mps`, or `cuda`. `auto` selects DAC only when pre-strip metadata identifies
+`--vocoder-device` accepts `auto` (default), `cpu`, `mps`, or `cuda`. `auto` selects DAC only when pre-strip metadata identifies
 ElevenLabs (falling back to `encodec` / `combined` if DAC is absent or the
 layout is unsupported) or Google SynthID / Producer.ai (failing closed rather than falling back to
 `encodec` if DAC is absent or the layout is unsupported), or when `--vendor` names a cohort.
 `--method snac` selects the FP32 44.1 kHz 3-codebook
 Multi-Scale Neural Audio Codec (`audio-codec` extra, pinned to
-`hubertsiuzdak/snac_44khz@873ebef9718b89660340c6f55a2b515e98cfa1d9`, MIT weights in
-`licenses/snac/NOTICE.txt`, defaulting `preserve_hf_hz=14000.0` on `>= 44.1 kHz` tracks), accepting mono, raw mid/side stereo, and tagged 5.1/7.1
+`hubertsiuzdak/snac_44khz@873ebef9718b89660340c6f55a2b515e98cfa1d9`, MIT weights,
+defaulting `preserve_hf_hz=14000.0` on `>= 44.1 kHz` tracks), accepting mono, raw mid/side stereo, and tagged 5.1/7.1
 layouts with single-pass resynthesis up to 30 seconds and overlap-window streaming
 on longer tracks across `--vocoder-device [auto|cpu|mps|cuda]`; `auto` excludes `snac`.
 Long audio tracks (`> 30 s`) are verified across
@@ -855,8 +855,7 @@ remove-ai-watermarks video invisible veo.mp4 -o veo_clean.mp4 --profile wan21-sy
 remove-ai-watermarks video all seedance.mp4 -o seedance_clean.mp4 --invisible --profile wan21-seedance
 ```
 
-Both load pinned Apache-2.0 `Wan-AI/Wan2.1-T2V-1.3B-Diffusers` (`0fad780a534b6463e45facd96134c9f345acfa5b`,
-attribution in `licenses/wan/NOTICE.txt`) with tiled/sliced 3D
+Both load pinned Apache-2.0 `Wan-AI/Wan2.1-T2V-1.3B-Diffusers` (`0fad780a534b6463e45facd96134c9f345acfa5b`) with tiled/sliced 3D
 `AutoencoderKLWan` (FP32 on CUDA; FP16 with `256/192` spatial tiling on MPS),
 `WanVideoToVideoPipeline` (BF16 on CUDA; FP16 with 1024-token query-chunked
 attention on MPS), `UniPCMultistepScheduler` (`flow_shift=3.0`, 20 steps,

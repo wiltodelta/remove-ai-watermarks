@@ -200,9 +200,6 @@ jobs:
               ("docs/text-rewriter-hf/quantized/GGUF-README.md", "README.md", "wiltodelta/ai-text-humanizer"),
               ("docs/text-rewriter-hf/quantized/Modelfile", "Modelfile", "wiltodelta/ai-text-humanizer"),
               ("docs/text-rewriter-hf/quantized/MLX-README.md", "README.md", "wiltodelta/raiw-text-rewriter-12b-mlx-4bit"),
-              ("docs/text-rewriter-hf/4b/quantized/GGUF-README.md", "README.md", "wiltodelta/raiw-text-rewriter-4b-GGUF"),
-              ("docs/text-rewriter-hf/4b/quantized/Modelfile", "Modelfile", "wiltodelta/raiw-text-rewriter-4b-GGUF"),
-              ("docs/text-rewriter-hf/4b/quantized/MLX-README.md", "README.md", "wiltodelta/raiw-text-rewriter-4b-mlx-4bit"),
           ]
           card_png = Path("docs/text-rewriter-hf/humanizer-card.png")
           synced_visuals = set()

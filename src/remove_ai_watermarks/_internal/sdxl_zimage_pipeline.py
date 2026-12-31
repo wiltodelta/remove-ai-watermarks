@@ -102,13 +102,13 @@ class SdxlZImagePipeline(TwoStageZImagePipeline):
 
         self._progress("Loading SDXL, Lightning LoRA, and Canny ControlNet...")
         token = {"token": self.hf_token} if self.hf_token else {}
-        controlnet = ControlNetModel.from_pretrained(CONTROLNET_CANNY_MODEL, torch_dtype=torch.float16, **token)
-        vae = AutoencoderKL.from_pretrained(SDXL_VAE_MODEL_ID, torch_dtype=torch.float16, **token)
+        controlnet = ControlNetModel.from_pretrained(CONTROLNET_CANNY_MODEL, dtype=torch.float16, **token)
+        vae = AutoencoderKL.from_pretrained(SDXL_VAE_MODEL_ID, dtype=torch.float16, **token)
         pipe = StableDiffusionXLControlNetImg2ImgPipeline.from_pretrained(
             SDXL_MODEL_ID,
             controlnet=controlnet,
             vae=vae,
-            torch_dtype=torch.float16,
+            dtype=torch.float16,
             variant="fp16",
             add_watermarker=False,
             **token,

@@ -214,10 +214,10 @@ jobs:
         run: |
           set -euo pipefail
           echo "Checking the HF Space pin..."
-          # The Space pin bump is a MANUAL step (see docs/release-and-distribution.md):
-          # distribute.yml only factory-rebuilds whatever is already pinned. Failing
-          # here is the point -- a demo left on an older release is an incomplete
-          # release, and only this check can say so.
+          # distribute.yml dispatches pin-library.yml in wiltodelta/raiw-hf-space
+          # when RAIW_HF_SPACE_TOKEN is configured (otherwise it only factory-rebuilds
+          # whatever is already pinned). Failing here catches a stale Space pin so an
+          # incomplete release cannot pass verification.
           reqs=$(curl -fsSL "https://huggingface.co/spaces/$SPACE_REPO/raw/main/requirements.txt")
           pinned=$(printf '%s\n' "$reqs" | sed -n 's/^remove-ai-watermarks==\([0-9][0-9a-zA-Z.]*\).*/\1/p' | head -1)
           if [ -z "$pinned" ]; then

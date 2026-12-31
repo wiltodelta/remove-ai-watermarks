@@ -12,6 +12,7 @@ to run the tool. Use the maintainer references only when changing the code.
 | [Python API](python-api.md) | You want to call the package from Python. |
 | [Supported signals](supported-signals.md) | You need to know which visible marks, metadata formats, text wrappers, and invisible signals are covered. |
 | [Known limitations](known-limitations.md) | You need the quality, device, format, or verification boundaries. |
+| [Examples](examples.md) | You want before/after visual examples across removal pipelines. |
 | [Source-pipeline classification](source-classify.md) | You want an abstaining 10-provider export-pipeline and model-version signal after metadata removal (`classify-source` / `classify_source`). |
 | [Scope, safety, and legal notes](legal-and-safety.md) | You need the intended use and legal context. |
 
@@ -28,7 +29,7 @@ to run the tool. Use the maintainer references only when changing the code.
 | [Non-SynthID video coverage](non-synthid-video.md) | Evidence map separating video metadata declarations, open-model message decoding, and provider verification. |
 | [Real video and audio roadmap](media-removal-roadmap.md) | Ranked experiments, competitor and paper evidence, provider verifiers, and native product sample acquisition. |
 | [Release and distribution](release-and-distribution.md) | PyPI, Homebrew, Hugging Face Space, `wiltodelta/raiw-source-classify` (Hugging Face Hub and GitHub), `wiltodelta/ai-image-detector-leaderboard` Space, ComfyUI Registry, and the release workflow. |
-| [Agent skill](agent-skill.md) | Install and maintain the published Agent Skill, the Claude plugin and the Codex plugin. |
+| [Agent skill](agent-skill.md) | Install and maintain the published Agent Skill, Claude/Codex/Cursor plugins, and the Gemini CLI extension. |
 | [MCP server](mcp-server.md) | Connect an MCP client to `remove-ai-watermarks mcp`, or publish it to the MCP registry. |
 | [Watermarking landscape](watermarking-landscape.md) | Vendor signals and detection approaches. |
 | [SynthID technical reference](synthid.md) | Mechanism, provenance, robustness, regeneration. |
@@ -61,6 +62,9 @@ The current behavior is defined by the code, tests, README, and user guides.
 - [SynthID detector and removal plan](synthid-detector-removal-plan.md) (chronological mixed archive)
 - [Text protection research](text-protection-research.md)
 - [Text watermark and provenance research](text-watermark-research.md) (C2PA 2.3/2.4 text/HTML Appendices A.7/A.8/A.9, `VSRMark`, Unicode steganography, and statistical token watermarks in Google `SynthID-Text`, Anthropic Claude Fable 5.2 / Mythos 5.2, OpenAI GPT-6 Astra `textGrain`, KGW, and Unigram)
+- [GPTZero ML and text-rewriter research](gptzero-ml-research.md) (stylometric AI-text classifier evaluation, SFT/DPO ablations, and production `raiw-text-rewriter-12b` benchmark history)
+- [Text-rewriter model card](text-rewriter-hf/README.md) (published `wiltodelta/raiw-text-rewriter-12b` weights, evaluation, and intended-use boundary)
+- [AI text humanizer leaderboard](ai-text-humanizer-leaderboard/README.md) (open benchmark leaderboard Space for text rewriters)
 - [SVG and vector AI watermark and provenance research](svg-watermark-research.md) (C2PA 2.x Appendix A.3.3 `<c2pa:manifest>`, XMP/IPTC/TC260 in `<metadata>`, hybrid embedded rasters, academic vector watermarking, v0.94.7 gap analysis, and prioritized roadmap)
 - [Local text-watermark validation](text-watermark-validation.md) (real local-model rewrites, known reference keys, frozen controls and explicit refusals; not a private provider-detector result)
 - [Audio provenance experiment](audio-provenance-experiment.md) (local AudioSeal matched-oracle study of video audio tracks across visual cleaning)

@@ -82,6 +82,7 @@ ffmpeg is missing, or the user asked about Homebrew, pipx, or pip.
 | Image/video/text metadata inspect and strip | no extra |
 | Text token-watermark regeneration, default Transformers backend | `text` (`diffusion` also remains compatible) |
 | Text regeneration with Apple silicon MLX (default `wiltodelta/raiw-text-rewriter-12b-mlx-4bit`) | `text-mlx` |
+| Text regeneration via local Ollama or explicit OpenAI-compatible Chat Completions API | `text-api` |
 | Image identify, `visible`, `erase` | `visible` |
 | HEIC / HEIF / AVIF pixels | add `heif` |
 | Public known-message VideoSeal/PixelSeal/ChunkySeal | `video-detect`, plus `diffusion` for VAE, ffmpeg and ffprobe |
@@ -100,6 +101,7 @@ ffmpeg is missing, or the user asked about Homebrew, pipx, or pip.
 | Invisible images | `qwen-zimage`, plus NVIDIA CUDA |
 | Learned image/video fill | add `migan` or `lama` |
 | Verified text restoration (Python API `text_manifest`) | add `text-restoration` |
+| Draft OCR proposals for operator-verified text manifests (Python API) | add `text-draft` |
 | Open DWT-DCT detect | add `detect` |
 | 10-provider source-pipeline classifier (`classify-source`) | add `source-classify` |
 | Adobe TrustMark | add `trustmark` |

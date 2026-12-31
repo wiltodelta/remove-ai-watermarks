@@ -19,7 +19,7 @@ Install `remove-ai-watermarks[source-classify]`, then call the explicit API:
 ```python
 import remove_ai_watermarks as raiw
 
-result = raiw.classify_source("metadata-stripped.png")
+result = raiw.classify_source("metadata-stripped.png")  # -> SourceClassification
 print(result.label)                  # one of 10 providers or "unknown"
 print(result.version_subfamily)      # Stage-2 model subfamily or None
 print(result.synthetic_detected)     # bool, stays True on transcoded AI when label is "unknown"
@@ -61,7 +61,7 @@ Use the detailed form when the caller needs to distinguish a validated fill
 from a residual or a validator failure:
 
 ```python
-report = raiw.remove_visible_detailed("watermarked.png", "clean.png")
+report = raiw.remove_visible_detailed("watermarked.png", "clean.png")  # -> VisibleRemovalResult
 print(report.status)  # "no_watermark" | "cleaned" | "partial" | "unvalidated"
 for mark in report.marks:
     print(mark.label, mark.status, mark.confidence_before, mark.confidence_after)
@@ -1899,6 +1899,42 @@ unregistered products/powers, ambiguous unit words and general source-to-role bi
 remain outside this check. Short unit symbols can be ambiguous; English `in`
 and Russian `г`/`с` are deliberately excluded. Quantity checks still do not
 prove semantic equivalence or protect every measurement expression.
+
+## Clean embedded SVG rasters
+
+Hybrid SVGs with embedded base64 rasters (`<image>`, `<feImage>`, CSS
+`url(...)`, `<foreignObject><img>`, and single-level nested `svg+xml`) are
+handled automatically by `remove_all` and `remove_batch`, or directly through
+the dedicated helpers:
+
+```python
+import remove_ai_watermarks as raiw
+
+vis = raiw.remove_svg_visible("art.svg", "art_vis.svg")        # -> SvgVisibleResult
+out_path, outcome = raiw.remove_svg_invisible("art.svg", "art_inv.svg")
+```
+
+`remove_svg_visible` returns a `SvgVisibleResult` (`output`, `labels`, `status`,
+`marks`) and strips SVG and embedded-raster AI metadata by default.
+`remove_svg_invisible` returns `(output_path, outcome)` where `outcome` is
+`"removed"`, `"no-signal"`, or `"unavailable"`. Animated GIF layers inside SVGs
+are preserved without raster re-encoding.
+
+## Exported result types and span helpers
+
+All top-level result dataclasses and text-protection helpers are lazily exported
+from `remove_ai_watermarks`:
+
+- Image and SVG: `VisibleRemovalResult`, `RemoveAllResult`, `BatchItemResult`,
+  `BatchSummary`, `SvgVisibleResult`, `SourceClassification`.
+- Audio: `AudioFidelity`, `AudioWindowReading`, `AudioDetection`,
+  `AudioProvenanceReport`, `AudioMetadataReport`, `AudioMetadataResult`,
+  `AudioRemovalResult`, `AudioAllResult`, `AudioBatchItem`, `AudioBatchSummary`.
+- Text: `TextProvenanceReport`, `TextMetadataResult`, `TextInvisibleResult`,
+  `TextAllResult`, `TextWatermarkScore`, `TextSpan`, and
+  `split_protected_text_spans(text)` (partitions text into locked code/math/URL/
+  HTML/heading spans and unlocked prose spans using the same policy as
+  `remove_text_invisible`).
 
 ## Integration operation catalog
 

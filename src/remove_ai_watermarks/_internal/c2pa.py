@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import base64
-import binascii
 import contextlib
 import functools
 import json
@@ -1159,49 +1157,15 @@ def _extract_c2pa_info_png(image_path: Path) -> dict[str, Any]:
                 return app11_fallback
 
 
-_C2PA_SVG_NAMESPACE = "http://c2pa.org/manifest"
-_C2PA_SVG_XMLNS_RE = re.compile(
-    rf"""\bxmlns:(?P<prefix>[A-Za-z_][\w.-]*)\s*=\s*(?P<q>["']){re.escape(_C2PA_SVG_NAMESPACE)}(?P=q)""",
-    re.IGNORECASE,
-)
-_C2PA_SVG_MANIFEST_HINT_RE = re.compile(r"<(?:[A-Za-z_][\w.-]*:)?manifest\b", re.IGNORECASE)
-
-
 def _extract_c2pa_info_svg(image_path: Path) -> dict[str, Any]:
     """Fallback C2PA Appendix A.3.3 reader for SVGs rejected by ``c2pa-rs`` (e.g. ``<ns0:svg>``)."""
+    from remove_ai_watermarks._internal.svg import extract_svg_c2pa_info
+
     try:
         text = image_path.read_bytes().decode("utf-8", errors="replace")
     except OSError:
         return {}
-    if _C2PA_SVG_MANIFEST_HINT_RE.search(text) is None:
-        return {}
-    prefixes = {"c2pa", *(m.group("prefix") for m in _C2PA_SVG_XMLNS_RE.finditer(text))}
-    prefix_alt = "|".join(sorted((re.escape(p) for p in prefixes), key=len, reverse=True))
-    ns_re = re.escape(_C2PA_SVG_NAMESPACE)
-    pattern = re.compile(
-        rf"<(?:(?P<ptag>(?:{prefix_alt}):manifest)\b[^>]*>(?P<pbody>[\s\S]*?)</(?P=ptag)\s*>"
-        rf"|(?P<dtag>manifest)\b[^>]*\bxmlns\s*=\s*(?P<dq>[\"']){ns_re}(?P=dq)[^>]*>(?P<dbody>[\s\S]*?)</(?P=dtag)\s*>)",
-        re.IGNORECASE,
-    )
-    for match in pattern.finditer(text):
-        body = (match.group("pbody") or match.group("dbody") or "").strip()
-        if not body:
-            continue
-        try:
-            raw = base64.b64decode(body, validate=True)
-        except (ValueError, binascii.Error):
-            compact = "".join(body.split())
-            if not compact:
-                continue
-            try:
-                raw = base64.b64decode(compact, validate=True)
-            except (ValueError, binascii.Error):
-                continue
-        parsed: dict[str, Any] = {}
-        _parse_c2pa_chunk(raw, parsed)
-        if parsed:
-            return parsed
-    return {}
+    return extract_svg_c2pa_info(text)
 
 
 def _extract_c2pa_info_impl(image_path: Path) -> dict[str, Any]:

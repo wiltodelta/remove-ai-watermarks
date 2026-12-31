@@ -829,7 +829,7 @@ class TwoStageZImagePipeline:
         processor = AutoProcessor.from_pretrained(SAM_MODEL_ID, **kwargs)
         model = AutoModelForMaskGeneration.from_pretrained(
             SAM_MODEL_ID,
-            torch_dtype=self._face_stage_dtype(),
+            dtype=self._face_stage_dtype(),
             **kwargs,
         ).to(self.device)
         model.train(False)

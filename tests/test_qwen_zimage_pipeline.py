@@ -306,7 +306,7 @@ def test_face_stage_loads_in_its_own_dtype_when_the_global_stage_differs(monkeyp
         return MagicMock(units=[])
 
     def fake_sam(_model_id, **kwargs):
-        captured["sam"] = kwargs["torch_dtype"]
+        captured["sam"] = kwargs["dtype"]
         return MagicMock()
 
     monkeypatch.setattr(z_image.ZImagePipeline, "from_pretrained", staticmethod(fake_zimage))

@@ -92,6 +92,10 @@ TEXT_EXTENSIONS: frozenset[str] = frozenset(
         ".tex",
     }
 )
+# Non-SVG text files routed exclusively through the text pipeline (SVGs route
+# through the image/SVG pipeline so embedded rasters are cleaned instead of
+# LLM-rewritten).
+TEXT_PIPELINE_EXTENSIONS: frozenset[str] = TEXT_EXTENSIONS - {".svg"}
 
 C2PATXT_MAGIC = b"C2PATXT\x00"
 C2PATXT_VERSION = 1
@@ -2644,7 +2648,7 @@ def _load_local_rewriter_cached(model_id: str, resolved_device: str) -> tuple[An
     log.info("Loading local text rewriter model %s on %s", model_id, resolved_device)
     tokenizer: Any = cast("Any", AutoTokenizer).from_pretrained(model_id)
     try:
-        model: Any = cast("Any", AutoModelForCausalLM).from_pretrained(model_id, torch_dtype=dtype)
+        model: Any = cast("Any", AutoModelForCausalLM).from_pretrained(model_id, dtype=dtype)
     except ValueError:
         from transformers import AutoModelForImageTextToText
 

@@ -4,8 +4,8 @@
 # on it, including the ComfyUI node package. The console script below carries
 # the same weight, since users have it on PATH.
 name = "remove-ai-watermarks"
-version = "0.94.10"
-description = "Inspect provenance, strip AI metadata, and remove AI watermarks from images, video, audio, and text"
+version = "0.94.11"
+description = "Inspect provenance, strip AI metadata, and remove AI watermarks from images, video, audio, text, and SVG"
 readme = "README.md"
 requires-python = ">=3.11,<3.15"
 license = {text = "Apache-2.0"}
@@ -29,6 +29,17 @@ keywords = [
     "stable-diffusion",
     "comfyui",
     "ai-detection",
+    "ai-image-detector",
+    "video-watermark",
+    "audio-watermark",
+    "text-watermark",
+    "svg",
+    "veo",
+    "sora",
+    "seedance",
+    "mcp-server",
+    "agent-skill",
+    "ai-humanizer",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",

@@ -697,3 +697,127 @@ def test_svg_p3_visible_cli_and_animated_gif_preservation(tmp_path: Path) -> Non
     assert gm is not None
     out_gif = Image.open(io.BytesIO(_decode_base64_payload(gm.group("payload")) or b""))
     assert getattr(out_gif, "n_frames", 1) == 2
+
+
+def test_svg_batch_routes_through_svg_pipeline_across_modes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`batch` processes `.svg` via the SVG/image pipeline in every mode and never runs LLM text rewriting on SVG."""
+    import remove_ai_watermarks as raiw
+    import remove_ai_watermarks.invisible_engine as inv_mod
+    import remove_ai_watermarks.text as text_mod
+
+    src_dir = tmp_path / "in"
+    src_dir.mkdir()
+    rgba = Image.new("RGBA", (64, 64), (40, 80, 120, 255))
+    png_buf = io.BytesIO()
+    info = PngInfo()
+    info.add_text("parameters", "prompt\nSteps: 20, Sampler: Euler, Model: flux")
+    rgba.save(png_buf, format="PNG", pnginfo=info)
+    b64_png = base64.b64encode(png_buf.getvalue()).decode("ascii")
+    svg_file = src_dir / "art.svg"
+    svg_file.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,{b64_png}"/></svg>\n',
+        encoding="utf-8",
+    )
+
+    runner = CliRunner()
+
+    # 1. `batch --mode visible` includes `.svg` (does not exit 2 or skip it) and strips AI metadata.
+    out_vis = tmp_path / "out_vis"
+    res_vis = runner.invoke(main, ["batch", str(src_dir), "--mode", "visible", "--backend", "cv2", "-o", str(out_vis)])
+    assert res_vis.exit_code == 0, res_vis.output
+    assert (out_vis / "art.svg").is_file()
+    assert has_ai_metadata(out_vis / "art.svg") is False
+
+    # 2. `batch --mode all --force` must NOT route `.svg` into `remove_text_all` (LLM text rewriter).
+    real_remove_text_all = text_mod.remove_text_all
+
+    def _forbid_svg_text_all(source: Path, *args: object, **kwargs: object) -> object:
+        if Path(source).suffix.lower() == ".svg":
+            raise AssertionError("batch must not route .svg to remove_text_all")
+        return real_remove_text_all(source, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(text_mod, "remove_text_all", _forbid_svg_text_all)
+    monkeypatch.setattr(inv_mod, "is_available", lambda: True)
+
+    called_layers: list[Path] = []
+
+    class _StubEngine:
+        def remove_watermark(self, *, image_path: Path, output_path: Path, **_kwargs: object) -> Path:
+            called_layers.append(Path(image_path))
+            Image.new("RGB", (64, 64), (10, 20, 30)).save(output_path, format="PNG")
+            return Path(output_path)
+
+    out_inv = tmp_path / "out_inv"
+    summary = raiw.remove_batch(src_dir, out_inv, mode="invisible", force=True, engine=_StubEngine())
+    assert summary.processed == 1
+    assert summary.failed == 0
+    assert len(called_layers) == 1
+    assert (out_inv / "art.svg").is_file()
+    assert has_ai_metadata(out_inv / "art.svg") is False
+
+    # 3. CLI `batch --mode all --preset lossless-fast` also skips remove_text_all for `.svg`.
+    out_all = tmp_path / "out_all"
+    res_all = runner.invoke(
+        main, ["batch", str(src_dir), "--mode", "all", "--preset", "lossless-fast", "-o", str(out_all)]
+    )
+    assert res_all.exit_code == 0, res_all.output
+    assert (out_all / "art.svg").is_file()
+    assert has_ai_metadata(out_all / "art.svg") is False
+
+    # Top-level lazy exports exist and resolve cleanly.
+    assert raiw.SvgVisibleResult is not None
+    assert callable(raiw.remove_svg_visible)
+    assert callable(raiw.remove_svg_invisible)
+
+
+def test_svg_remove_all_transposes_exif_rotated_rgba_alpha_and_keeps_icc(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_remove_all_svg` EXIF-transposes reattached alpha and keeps the source ICC profile."""
+    from PIL import ImageCms, ImageOps
+
+    import remove_ai_watermarks.invisible_engine as inv_mod
+    from remove_ai_watermarks._internal.svg import _SVG_DATA_URI_HREF_RE, _decode_base64_payload
+    from remove_ai_watermarks.api import remove_all
+
+    # Build a non-square 48x32 RGBA PNG with EXIF Orientation=6 (90 deg CW -> 32x48 upright) and sRGB ICC profile.
+    src_rgba = Image.new("RGBA", (48, 32), (40, 80, 120, 255))
+    for x in range(10):
+        for y in range(6):
+            src_rgba.putpixel((x, y), (40, 80, 120, 0))
+    exif = Image.Exif()
+    exif[274] = 6  # Rotate 90 CW
+    srgb_icc = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    png_buf = io.BytesIO()
+    src_rgba.save(png_buf, format="PNG", exif=exif.tobytes(), icc_profile=srgb_icc)
+    b64_png = base64.b64encode(png_buf.getvalue()).decode("ascii")
+
+    svg_path = tmp_path / "rotated_rgba.svg"
+    svg_path.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,{b64_png}"/></svg>\n',
+        encoding="utf-8",
+    )
+
+    class _ExifTransposingRgbEngine:
+        """Simulates a diffusion engine that applies EXIF transpose and outputs opaque RGB without ICC."""
+
+        def remove_watermark(self, *, image_path: Path, output_path: Path, **_kwargs: object) -> Path:
+            with Image.open(image_path) as im:
+                transposed = ImageOps.exif_transpose(im).convert("RGB")
+                transposed.save(output_path, format="PNG")
+            return Path(output_path)
+
+    monkeypatch.setattr(inv_mod, "is_available", lambda: True)
+    out_svg = tmp_path / "rotated_rgba_clean.svg"
+    res = remove_all(svg_path, out_svg, force=True, engine=_ExifTransposingRgbEngine())
+    assert res.invisible == "removed"
+    assert out_svg.is_file()
+
+    m = _SVG_DATA_URI_HREF_RE.search(out_svg.read_text("utf-8"))
+    assert m is not None
+    out_im = Image.open(io.BytesIO(_decode_base64_payload(m.group("payload")) or b""))
+    assert out_im.mode == "RGBA"
+    assert out_im.size == (32, 48)
+    expected_alpha = ImageOps.exif_transpose(Image.open(io.BytesIO(png_buf.getvalue()))).getchannel("A").tobytes()
+    assert out_im.getchannel("A").tobytes() == expected_alpha
+    assert out_im.info.get("icc_profile") == srgb_icc

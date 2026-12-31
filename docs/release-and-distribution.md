@@ -40,9 +40,9 @@ without its tag also reserves that version: another session is releasing it.
 When a release commit lands on `main` while another release is still in flight:
 
 - take the next version, and rebase onto the in-flight release commit;
-- a push to `main` cancels the `Tests` run already in progress there
-  (`test.yml` sets `cancel-in-progress`), so rerun the cancelled run for the
-  other release commit once your own run finishes;
+- `test.yml` sets `cancel-in-progress` only on `pull_request`, so sequential
+  pushes to `main` run to completion without cancelling each other; wait for
+  your release commit's run to pass before tagging;
 - tag only after the earlier release has finished `distribute.yml`. That
   workflow does not guard against a lower version, so a later-published older
   release would move Homebrew and the Hugging Face Space back to it.

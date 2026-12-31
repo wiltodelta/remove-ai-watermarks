@@ -159,7 +159,7 @@ def load_video_vae_runtime(
     model_options: dict[str, Any] = {}
     if model == DEFAULT_VIDEO_SYNTHID_VAE:
         model_options.update(revision=DEFAULT_VIDEO_SYNTHID_VAE_REVISION, use_safetensors=True)
-    vae = AutoencoderKL.from_pretrained(model, torch_dtype=dtype, **model_options).to(resolved_device)
+    vae = AutoencoderKL.from_pretrained(model, dtype=dtype, **model_options).to(resolved_device)
     vae.train(False)
     vae.enable_slicing()
     scaling_factor = float(vae.config.scaling_factor)

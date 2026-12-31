@@ -572,15 +572,7 @@ def remove_all(
         if alpha is not None and outcome == "removed":
             # Diffusion bakes EXIF into its RGB pixels. Apply the same transform to
             # the original alpha before recombining, including mirrored images.
-            import numpy as np
-            from PIL import Image, ImageOps
-
-            with Image.open(src) as original:
-                orientation = original.getexif().get(274, 1)
-            if orientation in range(2, 9):
-                alpha_image = Image.fromarray(alpha)
-                alpha_image.getexif()[274] = orientation
-                alpha = np.asarray(ImageOps.exif_transpose(alpha_image))
+            alpha = _exif_transpose_alpha(src, alpha)
 
         # ── 3. AI metadata ──
         # Read the pristine ORIGINAL for provenance above and the STAGED file here:
@@ -602,6 +594,20 @@ def remove_all(
         if staged.exists():
             staged.unlink()
     return RemoveAllResult(out, visible_label, outcome, visible.status, visible.marks)
+
+
+def _exif_transpose_alpha(src: Path, alpha: NDArray[Any]) -> NDArray[Any]:
+    """Apply ``src``'s EXIF orientation to ``alpha`` so it matches EXIF-transposed RGB pixels."""
+    import numpy as np
+    from PIL import Image, ImageOps
+
+    with Image.open(src) as original:
+        orientation = original.getexif().get(274, 1)
+    if orientation in range(2, 9):
+        alpha_image = Image.fromarray(alpha)
+        alpha_image.getexif()[274] = orientation
+        return np.asarray(ImageOps.exif_transpose(alpha_image))
+    return alpha
 
 
 def _publish_image(out: Path, bgr: NDArray[Any], alpha: NDArray[Any] | None, *, display_tags_from: Path) -> bool:
@@ -794,11 +800,11 @@ def remove_batch(
     terminal stage -- ``done`` or ``failed`` -- whatever the mode does in between, so a
     caller driving a progress bar can advance on that alone.
     """
-    from remove_ai_watermarks._internal.utils import is_supported_format
+    from remove_ai_watermarks._internal.utils import is_supported_image_or_svg
     from remove_ai_watermarks.optional_deps import pixels_available
 
     src_dir, out_dir = Path(directory), Path(output_dir)
-    sources = sorted(p for p in src_dir.iterdir() if is_supported_format(p))
+    sources = sorted(p for p in src_dir.iterdir() if is_supported_image_or_svg(p) and p.is_file())
     if sources:  # an empty run leaves no empty output directory behind
         out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -889,6 +895,16 @@ def _run_batch_one(
     # precedes it. One holder spanning the write would answer the invisible gate from
     # pre-write evidence and scrub a file that today is correctly skipped.
     if mode == "visible":
+        if img_path.suffix.casefold() == ".svg":
+            svg_res = remove_svg_visible(
+                img_path,
+                out_path,
+                backend=backend,
+                sensitivity=sensitivity,
+                strip_metadata=True,
+                write_noop=True,
+            )
+            return BatchItemResult(img_path, out_path, mode, svg_res.status, svg_res.marks)
         # Deliberately NOT `remove_visible`: its no-op branch copies the original bytes
         # through when nothing was removed, which is right for a single lossless call
         # and wrong here. A batch must produce every output through the one writer, so a
@@ -907,6 +923,28 @@ def _run_batch_one(
         if leftover:
             raise MetadataStripIncomplete(set(leftover))
         return BatchItemResult(img_path, out_path, mode)
+
+    if img_path.suffix.casefold() == ".svg":
+        _, svg_outcome = remove_svg_invisible(
+            img_path,
+            out_path,
+            invisible=invisible,
+            force=force,
+            engine=engine,
+            progress=lambda stage, detail: say(img_path, stage, detail),
+        )
+        if svg_outcome != "removed" and out_path.resolve() != img_path.resolve():
+            import shutil
+
+            from remove_ai_watermarks._internal.utils import staged_sibling
+
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            target = out_path.resolve()
+            with staged_sibling(target) as staged:
+                shutil.copyfile(img_path, staged)
+                if target.exists():
+                    shutil.copymode(target, staged)
+        return BatchItemResult(img_path, out_path, mode, invisible=svg_outcome)
 
     # Invisible-only has no preceding visible pass. An output from an earlier run
     # may already exist; only the current outcome decides whether to copy through.
@@ -1143,9 +1181,12 @@ def _remove_all_svg(
             ):
                 raise OSError(f"failed to write embedded SVG raster: {layer_out}")
         elif alpha is not None:
-            final_bgr, _ = image_io.read_bgr_and_alpha(layer_out)
-            if final_bgr is None or not image_io.write_bgr_with_alpha(
-                layer_out, final_bgr, alpha, display_tags_from=layer_out, orientation_applied=False
+            final_bgr, out_alpha = image_io.read_bgr_and_alpha(layer_out)
+            if final_bgr is None:
+                raise OSError(f"failed to re-attach alpha on embedded SVG raster: {layer_out}")
+            reattach_alpha = out_alpha if out_alpha is not None else _exif_transpose_alpha(layer_in, alpha)
+            if not image_io.write_bgr_with_alpha(
+                layer_out, final_bgr, reattach_alpha, display_tags_from=layer_in, orientation_applied=True
             ):
                 raise OSError(f"failed to re-attach alpha on embedded SVG raster: {layer_out}")
         return True
@@ -1189,6 +1230,7 @@ def remove_svg_visible(
     backend: Backend = "auto",
     sensitivity: Sensitivity = "auto",
     strip_metadata: bool = True,
+    write_noop: bool = False,
 ) -> SvgVisibleResult:
     """Remove known visible AI watermarks from embedded base64 rasters inside an SVG."""
     from remove_ai_watermarks import image_io, watermark_registry
@@ -1267,7 +1309,11 @@ def remove_svg_visible(
     )
 
     if not all_labels:
-        return SvgVisibleResult(None, [], "no_watermark", ())
+        if not write_noop:
+            return SvgVisibleResult(None, [], "no_watermark", ())
+        final_svg = _strip_svg_metadata_or_raise(svg_text) if strip_metadata else svg_text
+        _publish_svg_text(out, final_svg)
+        return SvgVisibleResult(out, [], "no_watermark", ())
 
     final_svg = _strip_svg_metadata_or_raise(cleaned_svg) if strip_metadata else cleaned_svg
     _publish_svg_text(out, final_svg)

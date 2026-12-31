@@ -39,7 +39,7 @@ from remove_ai_watermarks._internal.constants import (
     VIDEO_MESSAGE_SCHEMES,
 )
 from remove_ai_watermarks.integration import input_schema, plan_operation, require_distinct_output, run_operation
-from remove_ai_watermarks.text import TEXT_EXTENSIONS
+from remove_ai_watermarks.text import TEXT_PIPELINE_EXTENSIONS
 from remove_ai_watermarks.video import VIDEO_EXTENSIONS
 
 log = logging.getLogger(__name__)
@@ -362,7 +362,7 @@ def _is_audio(path: str) -> bool:
 
 
 def _is_text(path: str) -> bool:
-    return Path(path).suffix.lower() in TEXT_EXTENSIONS
+    return Path(path).suffix.lower() in TEXT_PIPELINE_EXTENSIONS
 
 
 def _identify_command(values: dict[str, Any]) -> tuple[list[str], str | None]:

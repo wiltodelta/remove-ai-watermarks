@@ -99,11 +99,11 @@ Known examples:
   requires LiblibAI metadata or the bottom-center wordmark and a flat footprint;
   `--sensitivity strict` leaves this corroboration-only component untouched.
 - Kling AI support covers the calibrated variants rather than every Kling AI label.
-- Dreamina's boxed `AI` badge (top-left) is registered only for video
-  (`dreamina` in `video visible`); the image badge is deliberately not
-  registered; see the EU disclosure-icon boundary in
-  [legal-and-safety.md](legal-and-safety.md) and the decision in
-  [research-sweep-2026-09.md](research-sweep-2026-09.md#decisions).
+- Dreamina's boxed `AI` badge (top-left) is registered for both video
+  (`dreamina` in `video visible`) and still images (`dreamina` in `visible`,
+  since CLI 0.83.10, plus its companion `Dreamina AI` wordmark when present);
+  regulator-defined disclosure icons (EU Code of Practice Annex 1) remain out
+  of scope; see [legal-and-safety.md](legal-and-safety.md).
 - The Gemini sparkle detector scores up to 0.67 on non-Gemini images (whiteboard
   photos, UI screenshots, digital art, wood grain), while real Gemini sparkles
   start near 0.55. Both `identify` and the file-backed visible removal paths

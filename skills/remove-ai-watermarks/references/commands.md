@@ -341,13 +341,12 @@ unwatermarked local causal LM (default Transformers backend with
 `wiltodelta/raiw-text-rewriter-12b`, `text` extra; `diffusion` remains
 compatible).
 Since CLI 0.63.0, both regeneration commands accept `--rewriter-model`,
-`--rewriter-backend transformers|mlx|ollama`, `--ollama-url`, and `--strict-residual`. For Apple silicon MLX,
+`--rewriter-backend transformers|mlx|ollama|api`, `--ollama-url`, and `--strict-residual` (`api` and `--api-*` flags since CLI 0.94.8). For Apple silicon MLX,
 install `text-mlx` and pass `--rewriter-backend mlx` (defaults to
 `wiltodelta/raiw-text-rewriter-12b-mlx-4bit`, overridable via `--rewriter-model`). `text all` requires
 `--invisible` with these options. The MLX backend uses the same acceptance guards
 and refuses truncated completions; it does not establish stronger removal or
-meaning preservation. These options require a build whose `--help` lists them;
-this pending surface is not a published release claim. This is best-effort:
+meaning preservation. This is best-effort:
 invalid candidates can be refused, and a returned rewrite is not a verified
 private-provider watermark removal. Review facts and language before using it.
 For a model already served by local Ollama, install `text-api` and pass
@@ -409,7 +408,7 @@ Install `video-detect`, plus `diffusion` for VAE. Auto tries codec, zero-noise V
 then noise 0.15 and 0.25. Output is at most 12 fps and defaults to
 `SOURCE_message_processed.mp4`. Processing requires one video
 stream (CFR, VFR, or non-zero start PTS) and optional audio, with
-MP4/MOV/M4V/MKV/WebM output. Audio is copied and checked,
+MP4/MOV/M4V/MKV/WebM/AVI/FLV output (use MP4, MOV, MKV, or WebM to preserve VFR or non-zero start PTS). Audio is copied and checked,
 not cleaned. Metadata is dropped. Quality can change visibly; JSON output reports
 delivered metrics and `quality_passed`.
 

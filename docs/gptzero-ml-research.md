@@ -458,12 +458,13 @@ Markdown passages across 3 teacher families: `gpt-4o-mini`, `gpt-4.1-mini`,
 
 ### Track A: Local Apple Silicon Prototyping (`$0` GPU)
 
-Use [`scripts/modal_train_rewriter.py`](../scripts/modal_train_rewriter.py)
-`local-mlx` for all prompt, domain-mix, and filtering experiments before
-spending cloud GPU dollars:
+Use the external cloud/MLX training harness `modal_train_rewriter.py`
+(maintained outside `scripts/`, since cloud GPU harnesses stay out of this
+repository per `.claude/rules/development.md`) with `local-mlx` for prompt,
+domain-mix, and filtering experiments before spending cloud GPU dollars:
 
 ```bash
-uv run python scripts/modal_train_rewriter.py local-mlx \
+uv run python /path/to/modal_train_rewriter.py local-mlx \
   --base-model mlx-community/Qwen3.5-9B-4bit \
   --data-dir "$HOME/Library/Application Support/remove-ai-watermarks/gptzero-prod/sft_data_prod_v1" \
   --output-dir "$HOME/Library/Application Support/remove-ai-watermarks/gptzero-prod/adapters_qwen35_9b_mlx" \
@@ -490,7 +491,7 @@ uvx --from modal modal volume put raiw-style-rewriter \
 # 2) Run full low-cost bf16 pipeline:
 #    1-epoch LoRA SFT (r=32, ~20m) -> merge -> batched vLLM K=4 build-dpo (~8m)
 #    -> 1-epoch bf16 DPO (beta=0.08, ~15m) -> final merge
-uvx --from modal modal run scripts/modal_train_rewriter.py \
+uvx --from modal modal run /path/to/modal_train_rewriter.py \
   --release-tag qwen35-9b-v1 --dataset-name sft_data_prod_v1
 ```
 

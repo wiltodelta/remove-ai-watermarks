@@ -56,9 +56,12 @@ _GPU_MARKERS = ("GPU ", "gpu:")
 # chunked DAC/SNAC stem inference.
 # 0.83.10 adds the `meta_ai`, `dreamina`, and `tiktok_ai` visible image marks.
 # 0.84.0 adds the `vivo_ai` visible image mark.
+# 0.94.11 adds `--rewriter-backend api` / `--api-*`, C2PA Appendix A.3.3 SVG
+# metadata stripping, embedded-raster pixel cleaning for `.svg`, and SVG routing
+# in `batch` and MCP.
 # tests/test_agent_skill.py pins it against the package version and against every
 # "(since CLI X.Y.Z)" annotation.
-MIN_CLI_VERSION = (0, 84, 0)
+MIN_CLI_VERSION = (0, 94, 11)
 # Markers a build without the pixel stack prints. The first is the current CLI's own
 # install hint; the rest are what older builds emit before the guard existed, and the
 # legacy Homebrew installs can still contain such a build.

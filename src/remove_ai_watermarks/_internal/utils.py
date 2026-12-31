@@ -21,6 +21,11 @@ def is_supported_format(file_path: Path) -> bool:
     return file_path.suffix.casefold() in SUPPORTED_FORMATS
 
 
+def is_supported_image_or_svg(file_path: Path) -> bool:
+    """Return whether ``file_path`` routes through the image/SVG pipeline."""
+    return is_supported_format(file_path) or file_path.suffix.casefold() == ".svg"
+
+
 def get_image_format(file_path: Path) -> str:
     """Return the Pillow save format used by the legacy metadata API.
 

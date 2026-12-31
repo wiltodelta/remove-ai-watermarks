@@ -323,7 +323,7 @@ separate from development studies using the original EnCodec package.
 
 `_internal/audio_dac.py` implements the 44.1 kHz
 Descript Audio Codec profile (`descript/dac_44khz@c1bc521685adf9cfe247bc39a5ca58917eda1ac4`,
-MIT weights attributed in `licenses/dac/NOTICE.txt`) using built-in
+MIT weights) using built-in
 `transformers.DacModel` in FP32 on the selected vocoder device (`auto` resolves
 to CUDA/MPS when available, else CPU; EnCodec takes the same device) with
 SHA-256-verified configuration and safetensors, fixed `n_quantizers=3`, default
@@ -343,8 +343,7 @@ surround pair as mid/side stems and only low-passes the LFE channel below
 
 `_internal/audio_snac.py` and `_internal/_snac_network.py` implement the
 44.1 kHz Multi-Scale Neural Audio Codec profile
-(`hubertsiuzdak/snac_44khz@873ebef9718b89660340c6f55a2b515e98cfa1d9`, MIT weights
-and adaptation notices in `licenses/snac/`) via a pure-PyTorch lazy builder with
+(`hubertsiuzdak/snac_44khz@873ebef9718b89660340c6f55a2b515e98cfa1d9`, MIT weights) via a pure-PyTorch lazy builder with
 SHA-256-verified configuration and 286-key checkpoint (`weights_only=True`),
 post-load weight-norm fusion, fixed `n_quantizers=3` (`vq_strides` `8, 4, 2`,
 dropping the finest `stride=1` residual codebook where `Perth` survives), rational
@@ -678,7 +677,7 @@ and `_video_codec_args` switches to `libx265` (`hvc1` tag in MP4/MOV/M4V, VP9
 profile 2 in WebM) carrying the primaries, transfer and matrix tags into
 `-x265-params`; the stationary-matte precalibration is skipped on that path
 (`test_10bit_hdr_bt2020_pq_erase_preserves_depth_and_hdr_color_tags`,
-`tests/test_av_wave3_features.py`). Any other depth above 8 bits or a PQ/HLG
+`tests/test_video_hdr_and_temporal_inpainting.py`). Any other depth above 8 bits or a PQ/HLG
 transfer (`_HDR_TRANSFERS`) that cannot be represented in
 `HIGH_BIT_DEPTH_PIXEL_FORMATS` is still rejected before encoding (and the
 Seedance profile remains 8-bit SDR only), so no path silently reduces HDR to SDR
@@ -841,7 +840,7 @@ CIE Lab low-frequency color anchoring, and sigma-1 texture restoration on the
 accelerator in 4-8 frame micro-batches so 4K post-processing does not stall the GPU),
 loads pinned Apache-2.0
 `Wan-AI/Wan2.1-T2V-1.3B-Diffusers@0fad780a534b6463e45facd96134c9f345acfa5b`
-(`licenses/wan/NOTICE.txt`) with a tiled/sliced `AutoencoderKLWan` (FP32 on CUDA;
+with a tiled/sliced `AutoencoderKLWan` (FP32 on CUDA;
 FP16 with `WAN21_MPS_VAE_TILE_SIZE = 256` / `WAN21_MPS_VAE_TILE_STRIDE = 192`
 always enabled on MPS to prevent multi-tens-of-GB 3D Conv allocations), BF16/FP16
 `WanVideoToVideoPipeline` (attaching `_ChunkedMpsWanAttnProcessor(WAN21_MPS_ATTN_CHUNK_SIZE = 1024)`

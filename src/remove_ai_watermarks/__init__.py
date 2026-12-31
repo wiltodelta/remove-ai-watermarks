@@ -46,7 +46,7 @@ _os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
 _warnings.filterwarnings("ignore", message=r".*ImageProcessorFast.*")
 
 
-__version__ = "0.94.10"
+__version__ = "0.94.11"
 
 __all__ = [
     "AudioAllResult",
@@ -66,6 +66,7 @@ __all__ = [
     "MetadataStripIncomplete",
     "RemoveAllResult",
     "SourceClassification",
+    "SvgVisibleResult",
     "SynthIDThreefryScore",
     "TextAllResult",
     "TextInvisibleResult",
@@ -106,6 +107,8 @@ __all__ = [
     "remove_audio_invisible",
     "remove_audio_metadata",
     "remove_batch",
+    "remove_svg_invisible",
+    "remove_svg_visible",
     "remove_text_all",
     "remove_text_invisible",
     "remove_text_metadata",
@@ -143,9 +146,12 @@ if TYPE_CHECKING:
         InvisibleOptions,
         MetadataStripIncomplete,
         RemoveAllResult,
+        SvgVisibleResult,
         VisibleRemovalResult,
         remove_all,
         remove_batch,
+        remove_svg_invisible,
+        remove_svg_visible,
         remove_visible,
         remove_visible_detailed,
         visible_provenance,
@@ -252,9 +258,12 @@ def __getattr__(name: str) -> object:
         "InvisibleOptions",
         "MetadataStripIncomplete",
         "RemoveAllResult",
+        "SvgVisibleResult",
         "VisibleRemovalResult",
         "remove_all",
         "remove_batch",
+        "remove_svg_invisible",
+        "remove_svg_visible",
         "remove_visible",
         "remove_visible_detailed",
         "visible_provenance",

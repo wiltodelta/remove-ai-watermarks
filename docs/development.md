@@ -24,25 +24,25 @@ The optional TrustMark decoder downloads weights into its installed package dire
 
 `maintain.sh` and the CI `security` job run a fix-aware `uv audit --locked --output-format json` check (or `~/.claude/bin/audit-lockfile.py` when present): every vulnerability is printed without suppression, and the check blocks only when a fixed version is published, an adverse status exists, or the scanner itself fails. `tests/test_maintenance.py` exercises fixable, unfixed, and nonzero-scanner-exit cases with isolated command stubs. Do not add advisory ignores or suppress scanner output. Run and report Ruff, Pyright scoped to `src/`, and tests separately when a fixable security finding blocks the gate.
 
-Rechecked on 2026-10-02 against the locked versions and the advisory sources:
+Rechecked on 2026-12-29 against the locked versions and the advisory sources:
 
+- `pillow 13.0.0`, a core dependency, is reported under
+  [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) /
+  [CVE-2026-137940](https://nvd.nist.gov/vuln/detail/CVE-2026-137940)
+  (`ImageMath` integer division/modulo hardware exception). No patched release
+  is published yet, so the fix-aware audit prints the finding without blocking
+  the gate (`src/` does not call `PIL.ImageMath`).
 - `lightning` and `pytorch-lightning`, pulled by the optional `trustmark`
-  extra, are pinned to 2.6.6. That release clears PYSEC-2026-3624 and
+  extra, remain at or above 2.6.6, which cleared PYSEC-2026-3624 and
   PYSEC-2026-3967; do not reintroduce an older transitive resolution.
-- `accelerate`, required by the diffusion stack, is affected by
+- `accelerate`, required by the diffusion stack, was affected by
   [GHSA-4j2p-28q2-5m79](https://github.com/advisories/GHSA-4j2p-28q2-5m79)
-  and PYSEC-2026-3804. The sharded-checkpoint loader accepts unsafe
-  `weight_map` paths; neither advisory lists a patched release. The lock
-  carries 1.15.0, which is outside the advisory's `<= 1.14.0` range, so the
-  scanner no longer blocks the gate. Its
-  `load_checkpoint_in_model` still joins `weight_map` entries with no
-  containment check, and the sanitizer PRs
+  and PYSEC-2026-3804 (`<= 1.14.0`). The lock carries a newer release outside
+  that advisory range, though upstream closed the sanitizer PRs
   ([#4138](https://github.com/huggingface/accelerate/pull/4138),
-  [#4214](https://github.com/huggingface/accelerate/pull/4214)) were closed
-  without merging. Do not treat the passing scan as a fix. The project has no
-  direct call to `load_checkpoint_in_model` or
-  `load_checkpoint_and_dispatch`, but this does not prove indirect
-  model-loading paths are unaffected.
+  [#4214](https://github.com/huggingface/accelerate/pull/4214)) without
+  merging; the project has no direct call to `load_checkpoint_in_model` or
+  `load_checkpoint_and_dispatch`.
 
 When a new block appears, or before carrying one forward, rerun `uv audit --locked` and check
 PyPI for a fixed release. Upgrade a fixed package with
@@ -108,10 +108,14 @@ The release gate checks the live C2PA registry. The separate
 sync script, snapshot or workflow on main. Transient connection errors and
 HTTP 502, 503 and 504 get two retries. A stale snapshot still fails the check.
 
-`.github/workflows/test.yml` runs Ruff, a test matrix over every supported Python
-minor with default plus development dependencies and pytest-xdist, cross-platform coverage at the
-oldest and newest minors, and a separate Ubuntu job that activates the packaged
-offline FFmpeg/ffprobe pair on PATH to
+`.github/workflows/test.yml` runs Ruff lint and format checks (Pyright scoped to
+`src/` runs in the local `--all-extras` `maintain.sh` gate rather than in the
+lean `--extra dev` CI `lint` job), an Ubuntu test matrix at the floor and latest
+supported Python minors (`3.11` and `3.14`) with default plus development
+dependencies and pytest-xdist, cross-platform `3.14` coverage (Windows on every
+`main` push; macOS nightly, on `v*` release tags, and on manual dispatch), and a
+separate Ubuntu `video-e2e` job (`3.12`) that activates
+the packaged offline FFmpeg/ffprobe pair on PATH to
 run the full-clip video test, the video fidelity probe, experimental Seedance
 profile and study integration tests, video audio and message tests, and the
 media removal benchmark tests. FFmpeg-dependent cases skip when those binaries are
@@ -126,14 +130,15 @@ A `transport-contract-python-314` job installs only the runtime `pixels` and
 `heif` extras into a clean Python 3.14 environment and runs the versioned
 forensic-metadata, metadata-record, and pixel-evidence transport contract tests.
 
-A separate `security` job runs the `maintain.sh` lockfile scan, so an advisory
-without a released fix turns `main` red; see
-[Known security-gate blocks](#known-security-gate-blocks). Vulnerability
-reporting is described in [`SECURITY.md`](../SECURITY.md).
+A separate `security` job runs the same fix-aware `uv audit` lockfile scan as
+`maintain.sh`: every finding is printed without suppression, and the job fails
+only when a fixed release is published, an adverse status exists, or the scanner
+fails; see [Known security-gate blocks](#known-security-gate-blocks).
+Vulnerability reporting is described in [`SECURITY.md`](../SECURITY.md).
 
 Keep `uv.lock` compatible with `uv sync --frozen`. Dependency pull-request checks use GitHub's merge result against current `main`; if `main` moves, merge it locally and rerun the full gate because a newer linter can expose stale directives in later code.
 
-`test.yml` runs one concurrency group per ref with `cancel-in-progress: true`, so a newer push cancels the previous run mid-flight. A cancelled run is not a failure verdict: the superseding run's head includes the cancelled commits as ancestors, so watch that run to completion instead of retrying the push.
+`test.yml` runs one concurrency group per ref with `cancel-in-progress: ${{ github.event_name == 'pull_request' }}`, so newer commits on a pull request cancel the previous run mid-flight while pushes to `main` run to completion. A cancelled PR run is not a failure verdict: the superseding run's head includes the cancelled commits as ancestors, so watch that run to completion instead of retrying the push.
 
 Release and distribution behavior is canonical in [`release-and-distribution.md`](release-and-distribution.md).
 

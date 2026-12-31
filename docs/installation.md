@@ -127,8 +127,7 @@ hash-checked model/configuration artifacts on first use. It is a distinct
 processing method, with its own quality and watermark-verification results.
 The same extra supplies `--method dac`, a pinned FP32 44.1 kHz 3-codebook
 Descript Audio Codec (`descript/dac_44khz` at revision
-`c1bc521685adf9cfe247bc39a5ca58917eda1ac4`, MIT weights in
-`licenses/dac/NOTICE.txt`), and `--method snac`, a pinned 44.1 kHz multi-scale
+`c1bc521685adf9cfe247bc39a5ca58917eda1ac4`, MIT weights), and `--method snac`, a pinned 44.1 kHz multi-scale
 SNAC codec (`hubertsiuzdak/snac_44khz`). Model licenses remain distinct from the
 library and Transformers code licenses. Retain the requested decoder extra for
 verification.

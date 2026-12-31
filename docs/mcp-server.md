@@ -2,7 +2,7 @@
 
 `remove-ai-watermarks mcp` runs a [Model Context Protocol](https://modelcontextprotocol.io/)
 server on stdin and stdout, so an agent client can identify and clean the
-user's own images, video, and audio without a shell. It is a thin wrapper: each tool
+user's own images, video, audio, text, and SVG files without a shell. It is a thin wrapper: each tool
 runs one command of this CLI in a child process and returns that command's exit
 code, output path and text.
 
@@ -66,13 +66,13 @@ when an optional backend is absent.
 
 | Tool | Runs | Writes |
 | --- | --- | --- |
-| `identify` | `identify --json` for an image, `video identify --json` for a video suffix (`check_audio: true` adds `--audio`), `audio identify --json` for an audio suffix, or `text identify --json` for a text suffix; `check_visible: false` adds `--no-visible` (or `--no-invisible` for audio unless `check_audio` overrides it) | Nothing |
-| `remove` | `metadata --remove`, `visible` or `all` for an image; `video metadata --remove`, `video visible` or `video all` for a video; `audio metadata --remove` or `audio all --invisible` for audio; `text metadata --remove` or `text all` for text (or top-level `all --preset` when `preset` is set) | One output file, `<name>_clean` beside the source unless `output` is given |
+| `identify` | `identify --json` for an image or `.svg`, `video identify --json` for a video suffix (`check_audio: true` adds `--audio`), `audio identify --json` for an audio suffix, or `text identify --json` for a non-SVG text suffix; `check_visible: false` adds `--no-visible` (or `--no-invisible` for audio unless `check_audio` overrides it) | Nothing |
+| `remove` | `metadata --remove`, `visible` or `all` for an image or `.svg` (cleaning embedded rasters as well as SVG provenance); `video metadata --remove`, `video visible` or `video all` for a video; `audio metadata --remove` or `audio all --invisible` for audio; `text metadata --remove` or `text all` for non-SVG text (or top-level `all --preset` when `preset` is set) | One output file, `<name>_clean` beside the source unless `output` is given |
 | `batch` | `batch --mode` for images or mixed directories (`media: "all"`), with optional `--preset`; `video batch --mode` for video (`media: "video"`); or `audio batch --mode` for audio (`media: "audio"`) | A separate output directory, `<dir>_clean` unless `output_dir` is given |
 | `audio_identify` | `audio identify --json`; `check_invisible: false` skips models | Nothing |
 | `audio_invisible` | `audio invisible --json`, with explicit `stream`, `vendor`, `allow_unverified`, `force`, and `verify` options | `.wav`, `.flac`, `.mp3`, `.m4a`, `.ogg`, `.oga`, `.opus`, `.aac`, or `.mka`, `<name>_processed.wav` by default |
 | `video_message_identify` | `video message identify --json`, required `reference`, optional `scheme` | Nothing |
-| `video_message_remove` | `video message remove --json`, same reference and scheme, profile and verification options | MP4, MOV, or M4V, `<name>_message_processed.mp4` by default |
+| `video_message_remove` | `video message remove --json`, same reference and scheme, profile and verification options | MP4, MOV, M4V, MKV, WebM, AVI, or FLV, `<name>_message_processed.mp4` by default |
 | `video_audio` | `video audio --json`, with optional `stream` (omitted cleans all watermarked tracks) and the same audio options | MKV/MOV/AVI with PCM, MP4/M4V/FLV with AAC, or WebM with Opus, `<name>_audio_processed.mkv` by default |
 
 Audio tools ship since 0.63.0. `stream` is a nonnegative audio-track ordinal (`video_audio` inspects all tracks and cleans every detected watermarked track while stream-copying unmarked tracks when `stream` is omitted, or targets one track when `stream` is set).

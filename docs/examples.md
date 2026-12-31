@@ -17,10 +17,15 @@ remove-ai-watermarks all <input> -o <output>
 - on **video**, it removes visible marks, automatically trims confirmed trailing
   AI outro bumpers, runs `profile="auto"` invisible regeneration whenever AI
   provenance or a visible AI mark is present (routing ByteDance/Seedance clips
-  to `wan21-seedance` on BF16 CUDA or 10-bit-capable `seedance` on CPU/MPS, and
-  Google/other clips to `wan21-synthid` or `synthid`), cleans watermarked or
+  to `wan21-seedance` on BF16 CUDA or `>= 16 GiB` Apple Silicon MPS, or
+  10-bit-capable `seedance` otherwise, and Google/other clips to `wan21-synthid`
+  or `synthid`), cleans watermarked or
   provenance-identified AI audio tracks, and strips all container/SEI/AV1 OBU/C2PA
   metadata;
+- on **SVG**, it strips C2PA 2.x Appendix A.3.3 (`<metadata><c2pa:manifest>`),
+  SVG `<metadata>` XMP/IPTC/TC260/remote C2PA declarations, and embedded-raster
+  AI metadata, and cleans visible or invisible watermarks inside embedded base64
+  rasters while preserving RGBA alpha and vector markup;
 - on **audio**, it detects local waveform marks (`AudioSeal`, `WavMark`, `Perth`,
   `SilentCipher`) or proprietary AI-audio provenance (Google SynthID, ElevenLabs,
   Cartesia, OpenAI), resynthesizes with quality verification, and strips metadata;
@@ -104,8 +109,9 @@ remove-ai-watermarks all data/fixtures/provenance/google-gemini-omni-app.mp4 -o 
 ```
 
 One command removes the visible `Veo` corner diamond, runs `wan21-synthid` on
-BF16 CUDA (or `synthid` on CPU/MPS), resynthesizes the Google SynthID audio track
-with `DAC 44.1 kHz`, and strips all C2PA/container metadata.
+BF16 CUDA or `>= 16 GiB` Apple Silicon MPS (or `synthid` otherwise),
+resynthesizes the Google SynthID audio track with `DAC 44.1 kHz`, and strips
+all C2PA/container metadata.
 
 ### ByteDance Seedance (`MP4` - 10-bit HEVC/HDR + TC260 + invisible Seedance)
 
@@ -114,7 +120,8 @@ remove-ai-watermarks all data/fixtures/provenance/dreamina-seedance-2-mini.mp4 -
 ```
 
 `all` (and `video all --invisible`) automatically detects ByteDance/Seedance
-provenance and routes to `wan21-seedance` on BF16 CUDA or `seedance` on CPU/MPS.
+provenance and routes to `wan21-seedance` on BF16 CUDA or `>= 16 GiB` Apple
+Silicon MPS (or `seedance` otherwise).
 Native **10-bit HEVC (`yuv420p10le`) and BT.709/BT.2020 HDR color tags** are
 preserved without downgrading to 8-bit H.264. You can also select a profile
 explicitly:
@@ -124,15 +131,20 @@ remove-ai-watermarks video invisible clip.mp4 -o clean.mp4 --profile seedance
 remove-ai-watermarks video invisible clip.mp4 -o clean.mp4 --profile wan21-seedance
 ```
 
-### Meta `VideoSeal` / `PixelSeal` (`MP4`, `MOV`, `MKV`, `WebM`, VFR & non-zero PTS)
+### Meta `VideoSeal` / `PixelSeal` / `ChunkySeal` (`MP4`, `MOV`, `MKV`, `WebM`, VFR & non-zero PTS)
 
 ```bash
-remove-ai-watermarks video message marked.mp4 -o clean.mp4 --scheme videoseal
+# Blind public-model presence check (no reference message required):
+remove-ai-watermarks video message detect marked.mp4 --scheme videoseal --json
+
+# Known-message removal with independent 64-hex encoder reference:
+remove-ai-watermarks video message remove marked.mp4 --reference <64-hex-message> --scheme videoseal -o clean.mp4 --json
 ```
 
-Decodes the embedded message before cleaning, cleans with minimal-distortion
-re-encoding or VAE fallback, and verifies the saved output is decoder-negative
-(including VFR and non-zero start-PTS clips).
+Verifies the independently supplied encoder message before cleaning, cleans with
+minimal-distortion codec or VAE fallback, and verifies the saved output is
+decoder-negative across all frames and sliding windows (including VFR and
+non-zero start-PTS clips).
 
 ---
 
@@ -189,7 +201,28 @@ remove-ai-watermarks text all article.md -o article_clean.md --invisible
 
 ---
 
-## 5. Interactive browser demo
+## 5. Hybrid and vector SVG (`SVG`)
+
+```bash
+# Pure vector SVG with C2PA 2.x Appendix A.3.3 (<metadata><c2pa:manifest>):
+remove-ai-watermarks identify data/captures/2026-12-svg/higgsfield/recraft-v4-1-vector.svg
+remove-ai-watermarks all data/captures/2026-12-svg/higgsfield/recraft-v4-1-vector.svg -o recraft_clean.svg
+
+# Hybrid SVG with embedded base64 rasters (e.g., Gemini SVG_LAYERING):
+# Lossless metadata strip across SVG + embedded rasters:
+remove-ai-watermarks all data/captures/2026-12-svg/higgsfield/nano-banana-3.svg --preset lossless-fast -o nb3_lossless.svg
+
+# Full embedded-raster visible + invisible pixel cleaning (CUDA for invisible) + metadata strip:
+remove-ai-watermarks all data/captures/2026-12-svg/higgsfield/nano-banana-3.svg -o nb3_clean.svg
+```
+
+Vector markup, accessibility `<title>`/`<desc>`, and RGBA transparency on
+embedded rasters are preserved, and `batch` routes `.svg` files through the same
+SVG pipeline.
+
+---
+
+## 6. Interactive browser demo
 
 All core image, video, and audio examples above are also available as one-click
 presets in the live [Hugging Face Space](https://huggingface.co/spaces/wiltodelta/remove-ai-watermarks).

@@ -351,6 +351,15 @@ def _parse_svg_c2pa_matches(matches: Iterable[re.Match[str]]) -> dict[str, Any]:
     return {}
 
 
+def extract_svg_c2pa_info(text: str) -> dict[str, Any]:
+    """Extract C2PA Appendix A.3.3 manifest metadata directly from SVG text."""
+    if _C2PA_MANIFEST_HINT_RE.search(text) is None:
+        return {}
+    prefixes = _collect_c2pa_prefixes(text)
+    pattern = _c2pa_manifest_pattern(prefixes)
+    return _parse_svg_c2pa_matches(pattern.finditer(text))
+
+
 def _strip_svg_c2pa_manifests(
     text: str,
     *,

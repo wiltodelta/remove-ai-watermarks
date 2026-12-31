@@ -757,11 +757,11 @@ def test_load_video_wan_runtime_mps_configures_fp16_tiled_vae_and_chunked_attent
             pass
 
     def fake_vae_from_pretrained(*_args, **kwargs):
-        recorded["vae_dtype"] = kwargs["torch_dtype"]
+        recorded["vae_dtype"] = kwargs["dtype"]
         return FakeVae()
 
     def fake_pipe_from_pretrained(*_args, **kwargs):
-        recorded["pipe_dtype"] = kwargs["torch_dtype"]
+        recorded["pipe_dtype"] = kwargs["dtype"]
         return FakePipe()
 
     cache_file = tmp_path / "cached_prompt.pt"

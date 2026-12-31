@@ -43,7 +43,7 @@ from remove_ai_watermarks._internal.constants import (
     AudioVendor,
     VideoInvisibleProfile,
 )
-from remove_ai_watermarks._internal.utils import is_supported_format
+from remove_ai_watermarks._internal.utils import is_supported_image_or_svg
 from remove_ai_watermarks._internal.watermark_profiles import (
     DEFAULT_PROFILE,
     INVISIBLE_EXTRA,
@@ -135,7 +135,7 @@ def _validate_image(path: Path) -> Path:
     if not path.exists():
         console.print(f"Error: File not found: {path}")
         raise SystemExit(1)
-    if path.suffix.lower() != ".svg" and not is_supported_format(path):
+    if not is_supported_image_or_svg(path):
         console.print(f"Warning: {path.suffix} may not be supported (expected: {', '.join(SUPPORTED_FORMATS)})")
     return path
 
@@ -470,20 +470,20 @@ def _pixels_required(func: Callable[..., None]) -> Callable[..., None]:
         except ImportError as exc:
             src_arg = kwargs.get("source")
             if isinstance(src_arg, Path):
-                from remove_ai_watermarks.text import TEXT_EXTENSIONS
+                from remove_ai_watermarks.text import TEXT_PIPELINE_EXTENSIONS
                 from remove_ai_watermarks.video import VIDEO_EXTENSIONS
 
-                if src_arg.suffix.lower() != ".svg" and src_arg.suffix.lower() in (
+                if src_arg.suffix.lower() in (
                     *VIDEO_EXTENSIONS,
                     *AUDIO_EXTENSIONS,
-                    *TEXT_EXTENSIONS,
+                    *TEXT_PIPELINE_EXTENSIONS,
                 ):
                     raise
             dir_arg = kwargs.get("directory")
             if (
                 isinstance(dir_arg, Path)
                 and dir_arg.is_dir()
-                and not any(is_supported_format(p) for p in dir_arg.iterdir() if p.is_file())
+                and not any(is_supported_image_or_svg(p) and p.is_file() for p in dir_arg.iterdir())
             ):
                 raise
             from remove_ai_watermarks.optional_deps import pixels_available
@@ -3627,7 +3627,7 @@ def cmd_all(
 
     If invisible watermark deps are not installed, skips step 2 with a warning.
     """
-    from remove_ai_watermarks.text import TEXT_EXTENSIONS
+    from remove_ai_watermarks.text import TEXT_PIPELINE_EXTENSIONS
     from remove_ai_watermarks.video import VIDEO_EXTENSIONS, video_vendor_is_known
 
     eff_force, eff_backend, lossless_only = _resolve_preset(preset, force=force, backend=backend)
@@ -3689,7 +3689,7 @@ def cmd_all(
             scheme="auto",
         )
         return
-    if suffix in TEXT_EXTENSIONS and suffix != ".svg":
+    if suffix in TEXT_PIPELINE_EXTENSIONS:
         ctx.invoke(
             cmd_text_all,
             source=source,
@@ -3892,7 +3892,7 @@ def cmd_batch(
     cpu_offload: bool,
 ) -> None:
     """Process all supported media files (images, videos, audio, text) in a directory."""
-    from remove_ai_watermarks.text import TEXT_EXTENSIONS
+    from remove_ai_watermarks.text import TEXT_PIPELINE_EXTENSIONS
     from remove_ai_watermarks.video import VIDEO_EXTENSIONS
 
     _banner()
@@ -3903,11 +3903,12 @@ def cmd_batch(
     eff_force, eff_backend, lossless_only = _resolve_preset(preset, force=force, backend=backend)
 
     entries = sorted(p for p in directory.iterdir() if p.is_file())
-    images = [p for p in entries if is_supported_format(p)]
+    images = [p for p in entries if is_supported_image_or_svg(p)]
     videos = [p for p in entries if p.suffix.lower() in VIDEO_EXTENSIONS]
     # Audio and text have no visible pixel mode; ignore sidecar notes/tracks under --mode visible.
+    # SVGs route through the image/SVG pipeline so embedded rasters are cleaned instead of LLM-rewritten.
     audios = [] if mode == "visible" else [p for p in entries if p.suffix.lower() in AUDIO_EXTENSIONS]
-    texts = [] if mode == "visible" else [p for p in entries if p.suffix.lower() in TEXT_EXTENSIONS]
+    texts = [] if mode == "visible" else [p for p in entries if p.suffix.lower() in TEXT_PIPELINE_EXTENSIONS]
 
     if not (images or videos or audios or texts):
         # Nothing processed is the no-signal code, not success: a wrapper must not read

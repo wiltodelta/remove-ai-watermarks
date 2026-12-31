@@ -100,7 +100,7 @@ class ChromaZImagePipeline(TwoStageZImagePipeline):
 
         self._progress("Loading Chroma1-HD (bf16)...")
         token = {"token": self.hf_token} if self.hf_token else {}
-        pipe = ChromaImg2ImgPipeline.from_pretrained(CHROMA_MODEL_ID, torch_dtype=torch.bfloat16, **token)
+        pipe = ChromaImg2ImgPipeline.from_pretrained(CHROMA_MODEL_ID, dtype=torch.bfloat16, **token)
         pipe = pipe.to(self.device)
 
         # Encode and cache the static prompt once; subsequent containers load

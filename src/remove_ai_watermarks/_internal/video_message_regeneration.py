@@ -55,7 +55,7 @@ def _load_resolved_runtime(resolved: str) -> VideoVaeRuntime:
             str(files["config.json"].parent),
             local_files_only=True,
             use_safetensors=True,
-            torch_dtype=torch.float32,
+            dtype=torch.float32,
             output_loading_info=True,
         )
     if any(loading.get(key) for key in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs")):

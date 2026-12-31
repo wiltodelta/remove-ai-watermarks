@@ -158,7 +158,7 @@ def test_load_runtime_pins_only_the_calibrated_default_weights(monkeypatch: pyte
     monkeypatch.setitem(sys.modules, "diffusers", SimpleNamespace(AutoencoderKL=SimpleNamespace(from_pretrained=load)))
 
     runtime = video_invisible.load_video_vae_runtime(model=model, device="cpu")
-    expected: dict[str, Any] = {"torch_dtype": "fp32"}
+    expected: dict[str, Any] = {"dtype": "fp32"}
     if model == "stabilityai/sd-vae-ft-mse":
         expected.update(revision="31f26fdeee1355a5c34592e401dd41e45d25a493", use_safetensors=True)
     assert calls == [(model, expected)]

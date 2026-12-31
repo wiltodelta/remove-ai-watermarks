@@ -212,6 +212,8 @@ def test_tools_list_exposes_convenience_and_all_catalog_tools() -> None:
         ({"path": "a.png"}, ["identify", "--json", "--", "a.png"]),
         ({"path": "a.png", "check_visible": False}, ["identify", "--json", "--no-visible", "--", "a.png"]),
         ({"path": "clip.MP4"}, ["video", "identify", "--json", "--", "clip.MP4"]),
+        ({"path": "art.svg"}, ["identify", "--json", "--", "art.svg"]),
+        ({"path": "art.svg", "check_visible": False}, ["identify", "--json", "--no-visible", "--", "art.svg"]),
         ({"path": "note.md"}, ["text", "identify", "--json", "--", "note.md"]),
     ],
 )
@@ -236,6 +238,9 @@ def test_identify_maps_to_the_cli(arguments: dict, expected: list[str]) -> None:
         ({"path": "c.mp4", "mode": "visible"}, ["video", "visible", "-o", "c_clean.mp4", "--", "c.mp4"]),
         ({"path": "doc.md"}, ["text", "metadata", "--remove", "-o", "doc_clean.md", "--", "doc.md"]),
         ({"path": "doc.md", "mode": "all"}, ["text", "all", "-o", "doc_clean.md", "--", "doc.md"]),
+        ({"path": "art.svg"}, ["metadata", "--remove", "-o", "art_clean.svg", "--", "art.svg"]),
+        ({"path": "art.svg", "mode": "visible"}, ["visible", "-o", "art_clean.svg", "--", "art.svg"]),
+        ({"path": "art.svg", "mode": "all"}, ["all", "-o", "art_clean.svg", "--", "art.svg"]),
     ],
 )
 def test_remove_maps_to_the_cli_and_always_names_an_output(arguments: dict, expected: list[str]) -> None:

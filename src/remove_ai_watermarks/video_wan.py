@@ -313,7 +313,7 @@ def load_video_wan_runtime(*, device: str = "auto", local_files_only: bool = Fal
         WAN21_MODEL_ID,
         subfolder="vae",
         revision=WAN21_MODEL_REVISION,
-        torch_dtype=vae_dtype,
+        dtype=vae_dtype,
         local_files_only=local_files_only,
     )
     if resolved == "mps":
@@ -340,7 +340,7 @@ def load_video_wan_runtime(*, device: str = "auto", local_files_only: bool = Fal
     pipe_kwargs: dict[str, Any] = {
         "revision": WAN21_MODEL_REVISION,
         "vae": vae,
-        "torch_dtype": dit_dtype,
+        "dtype": dit_dtype,
         "local_files_only": local_files_only,
     }
     if prompt_embeds is not None:

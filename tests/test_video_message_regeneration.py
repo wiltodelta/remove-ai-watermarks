@@ -36,7 +36,7 @@ def test_vae_verifies_files_and_full_state_before_use(tmp_path, monkeypatch, fau
         assert kwargs == {
             "local_files_only": True,
             "use_safetensors": True,
-            "torch_dtype": torch.float32,
+            "dtype": torch.float32,
             "output_loading_info": True,
         }
         torch.rand(4)
