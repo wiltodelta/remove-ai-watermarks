@@ -370,6 +370,7 @@ def test_video_hard_negative_manifest_records_executed_seed(monkeypatch, tmp_pat
     monkeypatch.setattr(cohort, "FRAME_COUNT", 1)
     monkeypatch.setattr(cohort, "HEIGHT", 8)
     monkeypatch.setattr(cohort, "WIDTH", 128)
+    monkeypatch.setattr(cohort.videoseal_oracle, "available", lambda: True)
     monkeypatch.setattr(cohort.videoseal_oracle, "load_model", lambda: None)
     monkeypatch.setattr(cohort, "require_tools", lambda: "fake")
     monkeypatch.setattr(cohort, "oracle_dependencies", dict)

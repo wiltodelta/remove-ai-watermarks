@@ -98,9 +98,9 @@ def message_bits(seed: int = MESSAGE_SEED) -> tuple[int, ...]:
 
 
 def import_failure() -> ImportError | None:
-    """Return the missing-dependency error, or None when torch is present."""
+    """Return the missing-dependency error, or None when torch.jit.load is available."""
     try:
-        import torch  # noqa: F401
+        from torch.jit import load  # noqa: F401
     except ImportError as exc:
         return exc
     return None
@@ -140,7 +140,7 @@ def load_model() -> object:
     """Load the pinned TorchScript marker/detector on the CPU."""
     failure = import_failure()
     if failure is not None:
-        raise RuntimeError("videoseal oracle requires the dev extra: uv sync --extra dev (torch)") from failure
+        raise RuntimeError("VideoSeal fixture generation requires torch<2.16 for torch.jit.load") from failure
     import torch
 
     model = torch.jit.load(str(checkpoint_path()), map_location="cpu")

@@ -1,9 +1,9 @@
 """Pinned CPU decoders for public VideoSeal, PixelSeal, and ChunkySeal models.
 
-PixelSeal replaces only the detector weights in the verified compatible JIT
-inference graph. ChunkySeal instantiates the pinned 1024-bit ConvNeXtV2 +
-PixelDecoder detector graph directly in PyTorch without training SDKs or
-deserializing unused optimizer states. Embedding networks are not exposed here.
+All three detectors run in eager PyTorch. Only raw detector weights are read
+from the pinned VideoSeal archive. PixelSeal supplies its own detector weights.
+ChunkySeal uses a slice of the public checkpoint to avoid optimizer states.
+Embedding networks are not exposed here.
 """
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ import shutil
 import struct
 import time
 import urllib.request
+import zipfile
 import zlib
 from dataclasses import dataclass
 from functools import lru_cache
@@ -69,9 +70,7 @@ class VideoMessageDecoder:
         torch = import_module("torch")
         num_bits = SCHEME_MESSAGE_BITS[self.scheme]
         with _MODEL_LOCK, torch.inference_mode():
-            raw: Any = self._network.detect(tensor, is_video=True)
-            if isinstance(raw, dict):
-                raw = cast("dict[str, Any]", raw)["preds"]
+            raw = self._network.detect(tensor)
             return validate_logits(raw, len(tensor), num_bits=num_bits)
 
 
@@ -144,8 +143,8 @@ def _asset(scheme: VideoMessageScheme) -> Path:
     return target
 
 
-def _build_chunkyseal_network() -> Any:
-    """Construct the pinned 1024-bit ConvNeXtV2 + PixelDecoder detector graph."""
+def _build_detector_network(scheme: VideoMessageScheme) -> Any:
+    """Construct the ConvNeXtV2 + PixelDecoder architecture for the pinned weights."""
     torch = import_module("torch")
     nn = torch.nn
     functional = torch.nn.functional
@@ -254,21 +253,26 @@ def _build_chunkyseal_network() -> Any:
     class _ConvnextExtractor(nn.Module):
         def __init__(self) -> None:
             nn.Module.__init__(self)
-            # proportional_dim=True on nbits=1024 scales [128, 256, 512, 1024] by sqrt(1024 / 128).
-            self.convnext = _ConvNeXtV2(depths=(3, 3, 27, 3), dims=(362, 724, 1448, 2896), stem_stride=2)
-            self.pixel_decoder = _PixelDecoder(embed_dim=2896, nbits=1024)
+            if scheme == "chunkyseal":
+                dims = (362, 724, 1448, 2896)
+                self.convnext = _ConvNeXtV2(depths=(3, 3, 27, 3), dims=dims, stem_stride=2)
+            else:
+                dims = (96, 192, 384, 768)
+                self.convnext = _ConvNeXtV2(depths=(3, 3, 9, 3), dims=dims, stem_stride=4)
+            self.pixel_decoder = _PixelDecoder(embed_dim=dims[-1], nbits=SCHEME_MESSAGE_BITS[scheme])
 
         def forward(self, imgs: Any) -> Any:
             return self.pixel_decoder(self.convnext(imgs * 2.0 - 1.0))
 
-    class _ChunkySealDetectorWrapper(nn.Module):
+    class _DetectorWrapper(nn.Module):
         def __init__(self) -> None:
             nn.Module.__init__(self)
             self.detector = _ConvnextExtractor()
             self.img_size = 256
 
-        def detect(self, imgs: Any, is_video: bool = True) -> dict[str, Any]:
-            del is_video
+        def detect(self, imgs: Any) -> Any:
+            if scheme != "chunkyseal" and len(imgs) > 16:
+                return torch.cat([self.detect(chunk) for chunk in imgs.split(16)])
             if tuple(imgs.shape[-2:]) != (self.img_size, self.img_size):
                 imgs = functional.interpolate(
                     imgs,
@@ -277,9 +281,19 @@ def _build_chunkyseal_network() -> Any:
                     align_corners=False,
                     antialias=True,
                 )
-            return {"preds": self.detector(imgs)}
+            return self.detector(imgs)
 
-    return _ChunkySealDetectorWrapper()
+    return _DetectorWrapper()
+
+
+def _load_videoseal_weights(path: Path, detector: Any) -> None:
+    """The pinned y_256b_img archive stores detector tensors in order at 228..428."""
+    import numpy as np
+
+    with zipfile.ZipFile(path) as archive:
+        for index, tensor in enumerate(detector.state_dict().values(), start=228):
+            raw = archive.read(f"y_256b_img/data/{index}")
+            np.copyto(tensor.numpy(), np.frombuffer(raw, dtype="<f4").reshape(tuple(tensor.shape)))
 
 
 def _peek_zip_entry_name(path: Path) -> str | None:
@@ -369,25 +383,20 @@ def load_detector(scheme: VideoMessageScheme) -> VideoMessageDecoder:
         raise ValueError("Video message scheme must be videoseal, pixelseal, or chunkyseal")
     if not is_available():
         raise ImportError("Public video message decoding requires remove-ai-watermarks[video-detect]")
-    torch = import_module("torch")
     with _MODEL_LOCK:
-        if scheme == "chunkyseal":
-            checkpoint_path = _asset("chunkyseal")
-            model = _build_chunkyseal_network()
-            if _peek_zip_entry_name(checkpoint_path) == f"checkpoint/data/{_CHUNKYSEAL_FIRST_STORAGE_KEY}":
-                _load_chunkyseal_slice(checkpoint_path, model.detector)
-            else:
-                state = _extract_detector_state_dict(checkpoint_path, "ChunkySeal")
-                model.detector.load_state_dict(state, strict=True)
+        checkpoint_path = _asset(scheme)
+        model = _build_detector_network(scheme)
+        if scheme == "videoseal":
+            _load_videoseal_weights(checkpoint_path, model.detector)
+        elif (
+            scheme == "chunkyseal"
+            and _peek_zip_entry_name(checkpoint_path) == f"checkpoint/data/{_CHUNKYSEAL_FIRST_STORAGE_KEY}"
+        ):
+            _load_chunkyseal_slice(checkpoint_path, model.detector)
         else:
-            graph = _asset("videoseal")
-            checkpoint_path = _asset("pixelseal") if scheme == "pixelseal" else None
-            model = torch.jit.load(str(graph), map_location="cpu")
-            if checkpoint_path is not None:
-                state = _extract_detector_state_dict(checkpoint_path, "PixelSeal")
-                if not model.detector.state_dict():
-                    raise RuntimeError("PixelSeal requires a nonempty compatible detector graph")
-                model.detector.load_state_dict(state, strict=True)
+            label = "ChunkySeal" if scheme == "chunkyseal" else "PixelSeal"
+            state = _extract_detector_state_dict(checkpoint_path, label)
+            model.detector.load_state_dict(state, strict=True)
         model.train(False)
     log.info("Loaded pinned public video decoder: scheme=%s source=%s device=cpu", scheme, SOURCE_COMMIT)
     return VideoMessageDecoder(scheme, model)

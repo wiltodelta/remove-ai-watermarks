@@ -224,7 +224,7 @@ def build_cohort(
     if output_dir.exists():
         raise FileExistsError(f"output directory already exists: {output_dir}")
     if not videoseal_oracle.available():
-        raise SystemExit("video cohort builder requires the dev extra: uv sync --extra dev (torch)")
+        raise SystemExit("video cohort builder requires torch<2.16 for torch.jit.load")
     unknown = sorted(set(carriers) - set(CARRIER_NAMES))
     if unknown:
         raise ValueError(f"unknown carriers: {', '.join(unknown)}")

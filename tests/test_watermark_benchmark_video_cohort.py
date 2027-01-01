@@ -31,7 +31,7 @@ import videoseal_oracle  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
     shutil.which("ffmpeg") is None or not videoseal_oracle.available(),
-    reason="video cohort builder requires ffmpeg and the dev extra (torch)",
+    reason="video cohort builder requires ffmpeg and torch<2.16",
 )
 
 
