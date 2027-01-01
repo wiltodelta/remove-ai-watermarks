@@ -13,6 +13,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -265,12 +266,26 @@ def _build_hub_config(
     }
 
 
+def _format_github_readme(text: str) -> str:
+    """Strip HF YAML frontmatter and rewrite local card images to raw GitHub URLs for PyPI."""
+    cleaned = _strip_yaml_frontmatter(text)
+    card_files = frozenset(TRACKED_CARD_FILES)
+
+    def _rewrite_img(match: re.Match[str]) -> str:
+        target = match.group(2)
+        if target in card_files:
+            return f"{match.group(1)}https://raw.githubusercontent.com/{GITHUB_REPO}/main/{target}{match.group(3)}"
+        return match.group(0)
+
+    return re.sub(r"(!\[[^\]]*\]\()([^):/]+)(\))", _rewrite_img, cleaned)
+
+
 def _stage_card_bundle(
     dest: Path,
     extra_sources: Mapping[str, Path],
     *,
     github_release_tag: str | None = None,
-    strip_frontmatter: bool = False,
+    for_github: bool = False,
 ) -> None:
     sources = {name: CARD_DIR / name for name in TRACKED_CARD_FILES}
     sources.update(extra_sources)
@@ -282,9 +297,8 @@ def _stage_card_bundle(
     for rel_name, path in sources.items():
         out_path = dest / rel_name
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        if rel_name == "README.md" and strip_frontmatter:
-            cleaned = _strip_yaml_frontmatter(path.read_text(encoding="utf-8"))
-            out_path.write_text(cleaned, encoding="utf-8")
+        if rel_name == "README.md" and for_github:
+            out_path.write_text(_format_github_readme(path.read_text(encoding="utf-8")), encoding="utf-8")
         else:
             shutil.copy2(path, out_path)
     metrics = json.loads((CARD_DIR / "metrics.json").read_text(encoding="utf-8"))
@@ -305,14 +319,12 @@ def stage_release(
         dest,
         {MODEL_FILE: src.expanduser().resolve() / MODEL_FILE},
         github_release_tag=github_release_tag,
-        strip_frontmatter=False,
+        for_github=False,
     )
 
 
 def _rewrite_standalone_source(rel_name: str, source_text: str) -> str:
     """Rewrite internal package imports so staged files run without ``remove_ai_watermarks``."""
-    import re
-
     rewritten = source_text
     for old, new in _STANDALONE_IMPORT_REWRITES:
         rewritten = rewritten.replace(old, new)
@@ -336,7 +348,7 @@ def stage_github_repo(
         dest,
         extra_sources,
         github_release_tag=github_release_tag,
-        strip_frontmatter=True,
+        for_github=True,
     )
     missing_src = [str(path) for path in STANDALONE_SOURCE_MAP.values() if not path.is_file()]
     if missing_src:

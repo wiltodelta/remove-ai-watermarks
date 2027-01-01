@@ -4,6 +4,7 @@ task_categories:
   - image-classification
 tags:
   - ai-detector
+  - ai-image-detector
   - ai-image-detection
   - ai-generated-image-detection
   - false-positives
@@ -28,6 +29,7 @@ Reproducible **578-image** open-weights benchmark manifest measuring **non-AI fa
 - **Interactive 20-detector leaderboard:** [`wiltodelta/ai-image-detector-leaderboard`](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard)
 - **Reference Apache-2.0 CPU model (`0.0%` FPR on all 200 traps):** [`wiltodelta/raiw-source-classify`](https://huggingface.co/wiltodelta/raiw-source-classify) / [`wiltodelta/ai-image-detector`](https://huggingface.co/wiltodelta/ai-image-detector)
 - **Standalone benchmark runner:** [`benchmark.py`](https://huggingface.co/wiltodelta/raiw-source-classify/resolve/main/benchmark.py)
+- **Author & project page:** [Victor Kuznetsov](https://wiltodelta.com/) · [`wiltodelta.com/projects/raiw-source-classify`](https://wiltodelta.com/projects/raiw-source-classify/) · [`raiw.cc`](https://raiw.cc)
 
 ## Why this benchmark exists
 

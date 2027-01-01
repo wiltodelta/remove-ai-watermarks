@@ -113,6 +113,10 @@ def test_text_rewriter_surfaces_match_current_metrics() -> None:
     assert "wiltodelta/raiw-text-rewriter-4b-GGUF" in space_readme
     assert "@spaces.GPU(duration=120)" in space_app
     assert 'delete_patterns=["style.css"]' in workflow
+    for quantized_file in sorted(HF_DIR.rglob("quantized/*")):
+        if quantized_file.is_file():
+            rel = quantized_file.relative_to(REPO_ROOT).as_posix()
+            assert f'"{rel}"' in workflow, f"{rel} missing from {WORKFLOW_PATH.name}"
 
 
 def test_text_humanizer_benchmark_dataset_and_leaderboard_match_metrics() -> None:

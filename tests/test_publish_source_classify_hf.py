@@ -171,6 +171,8 @@ def test_stage_github_repo_strips_frontmatter_and_excludes_binary_weights(
     readme = (gh_stage / "README.md").read_text(encoding="utf-8")
     assert not readme.startswith("---")
     assert readme.startswith("# RAIW multi-provider source-pipeline classifier")
+    assert "(benchmark-card.png)" not in readme
+    assert f"(https://raw.githubusercontent.com/{publish.GITHUB_REPO}/main/benchmark-card.png)" in readme
     for heading in publish.WEBSITE_SECTIONS:
         assert heading in readme
 

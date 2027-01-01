@@ -11,6 +11,7 @@ license: apache-2.0
 short_description: "Try AI detection, provider estimates and patch heatmaps"
 tags:
   - image-classification
+  - ai-image-detector
   - ai-image-detection
   - image-forensics
   - explainability
@@ -36,3 +37,4 @@ The hosted demo processes uploads on the Space server. For private images, insta
 - **Weights & model card:** [`wiltodelta/raiw-source-classify`](https://huggingface.co/wiltodelta/raiw-source-classify)
 - **20-detector benchmark:** [`wiltodelta/ai-image-detector-leaderboard`](https://huggingface.co/spaces/wiltodelta/ai-image-detector-leaderboard)
 - **GitHub:** [`wiltodelta/raiw-source-classify`](https://github.com/wiltodelta/raiw-source-classify)
+- **Project page & hosted tools:** [`wiltodelta.com/projects/raiw-source-classify`](https://wiltodelta.com/projects/raiw-source-classify/) · [`raiw.cc`](https://raiw.cc) · by [Victor Kuznetsov](https://wiltodelta.com/)

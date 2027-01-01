@@ -57,4 +57,4 @@ remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-backend mlx 
 - **GitHub:** [`wiltodelta/ai-text-humanizer`](https://github.com/wiltodelta/ai-text-humanizer) · [`wiltodelta/remove-ai-watermarks`](https://github.com/wiltodelta/remove-ai-watermarks)
 - **Project page & hosted tools:** [`wiltodelta.com/projects/ai-text-humanizer`](https://wiltodelta.com/projects/ai-text-humanizer/) · [`raiw.cc`](https://raiw.cc)
 
-Checkpoint `gemma4-e4b-v11-2-dpo` (Apache-2.0).
+Checkpoint `gemma4-e4b-v11-2-dpo` (Apache-2.0). Made by [Victor Kuznetsov](https://wiltodelta.com/).

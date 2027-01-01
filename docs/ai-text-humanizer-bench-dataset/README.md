@@ -40,6 +40,7 @@ Structured evaluation records comparing open-weight AI text humanizers in **1-sh
 - **Flagship Apache-2.0 12B model (GGUF / Ollama):** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer) · [bf16 weights](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) · [MLX 4-bit](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit)
 - **Compact Apache-2.0 E4B model (3.94 GiB MLX):** [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b)
 - **ZeroGPU live demo Space:** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer)
+- **Author & project page:** [Victor Kuznetsov](https://wiltodelta.com/) · [`wiltodelta.com/projects/ai-text-humanizer`](https://wiltodelta.com/projects/ai-text-humanizer/) · [`raiw.cc`](https://raiw.cc)
 
 ## Why factual humanization needs a strict benchmark
 
