@@ -15,14 +15,12 @@ import hashlib
 import html
 import json
 import logging
-import shutil
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, PngImagePlugin
+from _card_render import local_font_css, render_html_card_png
+from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -51,24 +49,16 @@ PNG_META_TAG = "raiw_release_tag"
 PNG_META_ARTIFACT_SHA = "raiw_artifact_sha256"
 PNG_META_CARD_DIGEST = "raiw_card_digest"
 
-_CHROME_CANDIDATES: tuple[str, ...] = (
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "google-chrome",
-    "chromium",
-    "chromium-browser",
-)
-
 
 def _format_license(raw: str) -> tuple[str, str]:
     normalized = raw.strip().lower()
     if normalized == "apache-2.0":
         return "Apache-2.0", "badge-apache"
     if normalized == "mit":
-        return "MIT", "badge-mit"
+        return "MIT", ""
     if "nc" in normalized:
         return raw.upper(), "badge-nc"
-    return raw.upper(), "badge-cc"
+    return raw.upper(), ""
 
 
 def _format_cpu_latency(ms: float) -> str:
@@ -86,9 +76,7 @@ def _fpr_class(pct: float) -> str:
         return "fpr-low"
     if pct <= 35.0:
         return "fpr-med"
-    if pct <= 75.0:
-        return "fpr-high"
-    return "fpr-crit"
+    return "fpr-high"
 
 
 def _format_fpr(pct: float) -> str:
@@ -163,8 +151,8 @@ def compute_card_digest(payload: dict[str, Any]) -> str:
     return hashlib.sha256(canonical).hexdigest()
 
 
-def render_html(payload: dict[str, Any]) -> str:
-    """Render the 1600x900 HTML benchmark card from ``payload``."""
+def render_html(payload: dict[str, Any], *, font_css: str = "") -> str:
+    """Render the 1600x900 Pacific Press Verdigris Teal HTML benchmark card."""
     raiw_recall = float(payload["raiw_recall_pct"])
     total_images = int(payload["non_ai_count"]) + int(payload["ai_count"])
     per_slice = int(payload["non_ai_count"]) // 4
@@ -192,6 +180,7 @@ def render_html(payload: dict[str, Any]) -> str:
                 f'          <td class="num-col"><span class="cell {_fpr_class(val)}">{_format_fpr(val)}</span></td>'
             )
 
+        badge_cls = f"badge {lic_class}" if lic_class else "badge"
         tr_class = ' class="hero"' if row["is_hero"] else ""
         row_blocks.append(
             "\n".join(
@@ -200,8 +189,8 @@ def render_html(payload: dict[str, Any]) -> str:
                     "          <td>",
                     f'            <div class="model-name">{html.escape(row["model_id"])}</div>',
                     '            <div class="model-meta">',
-                    f'              <span class="badge {lic_class}">{html.escape(lic_label)}</span>',
-                    f"              <span>{row['weights_mb']} MB &bull; {cpu_str} &bull; {meta_tail}</span>",
+                    f'              <span class="{badge_cls}">{html.escape(lic_label)}</span>',
+                    f"              <span>{row['weights_mb']} MB &middot; {cpu_str} &middot; {meta_tail}</span>",
                     "            </div>",
                     "          </td>",
                     *slice_cells,
@@ -221,188 +210,207 @@ def render_html(payload: dict[str, Any]) -> str:
 <head>
 <meta charset="utf-8" />
 <style>
+  {font_css}
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
   html, body {{
     width: 1600px;
     height: 900px;
     overflow: hidden;
-    background: #0b0f17;
-    color: #e6edf3;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(180deg, #12272A 0%, #0B181A 100%);
+    color: #F2F4F7;
+    font-family: 'Alegreya Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }}
+  body {{
+    padding: 24px;
   }}
   .canvas {{
-    width: 1600px;
-    height: 900px;
-    padding: 44px 54px 36px 54px;
+    width: 100%;
+    height: 100%;
+    border: 1px solid rgba(156, 224, 224, 0.22);
+    padding: 34px 44px 26px 44px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    background:
-      radial-gradient(900px 460px at 14% -8%, rgba(16, 185, 129, 0.14), transparent 65%),
-      radial-gradient(760px 420px at 92% 108%, rgba(239, 68, 68, 0.12), transparent 60%),
-      linear-gradient(180deg, #0d121c 0%, #090d14 100%);
   }}
   .header {{
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
+    align-items: flex-end;
     gap: 28px;
   }}
   .title-block h1 {{
-    font-size: 40px;
+    font-family: 'Alegreya', Georgia, serif;
+    font-size: 46px;
     font-weight: 800;
-    letter-spacing: -0.025em;
-    line-height: 1.12;
-    color: #ffffff;
+    letter-spacing: -0.016em;
+    line-height: 1.08;
+    color: #F2F4F7;
   }}
-  .title-block h1 .accent {{ color: #f87171; }}
-  .title-block p {{
-    margin-top: 10px;
-    font-size: 18px;
-    color: #9aa7b8;
-    font-weight: 450;
-  }}
-  .pill {{
-    flex-shrink: 0;
-    background: rgba(16, 185, 129, 0.12);
-    border: 1px solid rgba(16, 185, 129, 0.4);
-    color: #6ee7b7;
-    padding: 10px 18px;
-    border-radius: 12px;
-    text-align: right;
-  }}
-  .pill .big {{ font-size: 16px; font-weight: 700; color: #a7f3d0; }}
-  .pill .sub {{ font-size: 13px; color: #6ee7b7; margin-top: 2px; opacity: 0.9; }}
-  .card {{
-    background: rgba(17, 24, 39, 0.72);
-    border: 1px solid rgba(148, 163, 184, 0.16);
-    border-radius: 18px;
-    padding: 18px 24px 16px 24px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
-  }}
-  table {{ width: 100%; border-collapse: separate; border-spacing: 0 8px; }}
-  thead th {{
-    font-size: 13px;
+  .title-block h1 .it {{
+    font-style: italic;
     font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: #94a3b8;
-    padding: 4px 10px 8px 10px;
+    color: #9CE0E0;
+  }}
+  .subtitle {{
+    margin-top: 8px;
+    font-size: 20px;
+    color: #B4CCCC;
+  }}
+  .meta-box {{
+    text-align: right;
+    padding-bottom: 4px;
+  }}
+  .meta-box .big {{
+    font-size: 21px;
+    font-weight: 500;
+    color: #EEF6F6;
+  }}
+  .meta-box .sub {{
+    margin-top: 4px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 13.5px;
+    color: #9CE0E0;
+  }}
+  .card {{
+    background: rgba(8, 20, 22, 0.72);
+    border: 1px solid rgba(156, 224, 224, 0.20);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.42);
+  }}
+  table {{
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }}
+  thead th {{
+    padding: 15px 14px 13px 14px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: #9BB8B8;
+    border-bottom: 1px solid rgba(156, 224, 224, 0.16);
     text-align: center;
     vertical-align: bottom;
   }}
-  thead th.left {{ text-align: left; padding-left: 14px; }}
-  thead th.right {{ text-align: right; padding-right: 14px; }}
+  thead th.left {{ text-align: left; padding-left: 24px; }}
+  thead th.right {{ text-align: right; padding-right: 24px; }}
   .th-sub {{
     display: block;
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.02em;
-    text-transform: none;
-    color: #64748b;
-    margin-top: 2px;
-  }}
-  tbody tr {{ background: rgba(15, 23, 42, 0.65); }}
-  tbody tr td {{
-    padding: 11px 10px;
-    vertical-align: middle;
-    border-top: 1px solid rgba(148, 163, 184, 0.09);
-    border-bottom: 1px solid rgba(148, 163, 184, 0.09);
-  }}
-  tbody tr td:first-child {{
-    border-left: 1px solid rgba(148, 163, 184, 0.09);
-    border-top-left-radius: 11px;
-    border-bottom-left-radius: 11px;
-    padding-left: 16px;
-  }}
-  tbody tr td:last-child {{
-    border-right: 1px solid rgba(148, 163, 184, 0.09);
-    border-top-right-radius: 11px;
-    border-bottom-right-radius: 11px;
-    padding-right: 16px;
-  }}
-  tbody tr.hero {{
-    background: linear-gradient(90deg, rgba(16, 185, 129, 0.18) 0%, rgba(16, 185, 129, 0.08) 100%);
-  }}
-  tbody tr.hero td {{
-    border-top: 1.5px solid rgba(52, 211, 153, 0.55);
-    border-bottom: 1.5px solid rgba(52, 211, 153, 0.55);
-    padding-top: 14px;
-    padding-bottom: 14px;
-  }}
-  tbody tr.hero td:first-child {{ border-left: 4px solid #10b981; }}
-  tbody tr.hero td:last-child {{ border-right: 1.5px solid rgba(52, 211, 153, 0.55); }}
-  .model-name {{
-    font-size: 16px;
-    font-weight: 700;
-    color: #f8fafc;
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  }}
-  tr.hero .model-name {{ font-size: 17px; color: #ffffff; }}
-  .model-meta {{
     margin-top: 3px;
-    font-size: 12.5px;
-    color: #94a3b8;
+    font-size: 11px;
+    color: #6F8E8E;
+    letter-spacing: 0;
+  }}
+  tbody tr {{
+    border-bottom: 1px solid rgba(156, 224, 224, 0.10);
+  }}
+  tbody tr:last-child {{ border-bottom: none; }}
+  tbody tr.hero {{
+    background: rgba(156, 224, 224, 0.09);
+    border-bottom: 1px solid rgba(156, 224, 224, 0.28);
+  }}
+  tbody td {{
+    padding: 12px 14px;
+    vertical-align: middle;
+  }}
+  tbody td:first-child {{ padding-left: 24px; }}
+  tbody td.recall-col {{ text-align: right; padding-right: 24px; }}
+  .model-name {{
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 16px;
+    font-weight: 500;
+    color: #DCE8E8;
+  }}
+  tr.hero .model-name {{
+    color: #F2F4F7;
+    font-size: 17px;
+  }}
+  .model-meta {{
+    margin-top: 4px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 12px;
+    color: #82A0A0;
   }}
   .badge {{
-    display: inline-block;
     padding: 1px 7px;
     border-radius: 5px;
     font-size: 11px;
-    font-weight: 700;
-    letter-spacing: 0.02em;
+    border: 1px solid rgba(156, 224, 224, 0.24);
+    color: #B4D2D2;
+    background: rgba(255, 255, 255, 0.03);
   }}
-  .badge-apache {{ background: rgba(16, 185, 129, 0.2); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.35); }}
-  .badge-mit {{ background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3); }}
-  .badge-nc {{ background: rgba(245, 158, 11, 0.16); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.3); }}
-  .badge-cc {{ background: rgba(148, 163, 184, 0.16); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.25); }}
-  .cell {{
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 82px;
-    height: 36px;
-    border-radius: 8px;
-    font-size: 16px;
-    font-weight: 750;
-    font-variant-numeric: tabular-nums;
+  .badge-apache {{
+    border-color: rgba(156, 224, 224, 0.42);
+    color: #9CE0E0;
+    background: rgba(156, 224, 224, 0.10);
   }}
-  .fpr-zero {{ background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); }}
-  .fpr-low {{ background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.32); }}
-  .fpr-med {{ background: rgba(249, 115, 22, 0.22); color: #fb923c; border: 1px solid rgba(249, 115, 22, 0.4); }}
-  .fpr-high {{ background: rgba(239, 68, 68, 0.26); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.5); }}
-  .fpr-crit {{ background: rgba(220, 38, 38, 0.42); color: #fecaca; border: 1px solid rgba(248, 113, 113, 0.65); }}
+  .badge-nc {{
+    border-color: rgba(231, 198, 132, 0.34);
+    color: #E7C684;
+  }}
   .num-col {{ text-align: center; }}
-  .recall-col {{ text-align: right; }}
-  .recall-val {{
-    font-size: 17px;
-    font-weight: 800;
-    font-variant-numeric: tabular-nums;
-    color: #e2e8f0;
+  .cell {{
+    display: inline-block;
+    min-width: 64px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 14.5px;
+    font-weight: 500;
+    text-align: center;
   }}
-  tr.hero .recall-val {{ color: #6ee7b7; }}
-  .recall-sub {{ font-size: 11.5px; color: #94a3b8; margin-top: 2px; }}
+  .fpr-zero {{
+    color: #9CE0E0;
+    background: rgba(156, 224, 224, 0.10);
+    border: 1px solid rgba(156, 224, 224, 0.28);
+  }}
+  .fpr-low {{
+    color: #E7C684;
+    background: rgba(231, 198, 132, 0.10);
+    border: 1px solid rgba(231, 198, 132, 0.26);
+  }}
+  .fpr-med {{
+    color: #E5AE78;
+    background: rgba(229, 174, 120, 0.12);
+    border: 1px solid rgba(229, 174, 120, 0.30);
+  }}
+  .fpr-high {{
+    color: #EC9B94;
+    background: rgba(236, 155, 148, 0.13);
+    border: 1px solid rgba(236, 155, 148, 0.32);
+  }}
+  .recall-val {{
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 17px;
+    font-weight: 500;
+    color: #DCE8E8;
+  }}
+  tr.hero .recall-val {{ color: #9CE0E0; font-size: 18px; }}
+  .recall-sub {{
+    margin-top: 3px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 11.5px;
+    color: #82A0A0;
+  }}
   .footer {{
+    border-top: 1px solid rgba(156, 224, 224, 0.16);
+    padding-top: 14px;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 24px;
-    font-size: 12.5px;
-    color: #8b9bb0;
-    padding: 0 4px;
-    white-space: nowrap;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 13px;
+    color: #8CA8A8;
   }}
-  .footer strong {{ color: #cbd5e1; font-weight: 600; }}
-  .footer .links {{
-    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    font-size: 12.5px;
-    color: #7dd3fc;
-    white-space: nowrap;
-  }}
+  .footer strong {{ color: #DCE8E8; font-weight: 500; }}
+  .footer .colophon {{ color: #B4CCCC; }}
 </style>
 </head>
 <body>
@@ -410,19 +418,19 @@ def render_html(payload: dict[str, Any]) -> str:
   <div class="header">
     <div class="title-block">
       <h1>
-        <span class="accent">{payload["failing_detectors"]} of {payload["total_detectors"]}</span>
-        open AI image detectors fail on real non-AI traps
+        {payload["failing_detectors"]} of {payload["total_detectors"]} open AI image detectors
+        <span class="it">fail on real non-AI traps.</span>
       </h1>
-      <p>
+      <div class="subtitle">
         False-positive rate on {payload["non_ai_count"]} real non-AI images ({per_slice} per slice)
-        &bull; lower is better &bull; reproducible {total_images}-image benchmark
-      </p>
+        &middot; lower is better &middot; reproducible {total_images}-image benchmark
+      </div>
     </div>
-    <div class="pill">
-      <div class="big">raiw-source-classify {html.escape(payload["release_tag"])}</div>
+    <div class="meta-box">
+      <div class="big">raiw-source-classify</div>
       <div class="sub">
-        {payload["raiw_weights_mb_rounded"]} MB &bull; CPU ONNX &bull; no PyTorch
-        &bull; {payload["provider_count"]} providers + version
+        {payload["raiw_weights_mb_rounded"]} MB &middot; CPU ONNX &middot;
+        {payload["provider_count"]} providers + version
       </div>
     </div>
   </div>
@@ -453,25 +461,14 @@ def render_html(payload: dict[str, Any]) -> str:
       ({fn["ai_recall_pct"]:.1f}% recall) under non-commercial
       <strong>{html.escape(fn["license"])}</strong>.
     </div>
-    <div class="links">
-      github.com/wiltodelta/raiw-source-classify &bull;
-      hf.co/spaces/wiltodelta/ai-image-detector-leaderboard
+    <div class="colophon">
+      ONNX model &middot; CPU &middot; Apache 2.0 &middot; by Victor Kuznetsov &middot; wiltodelta.com
     </div>
   </div>
 </div>
 </body>
 </html>
 """
-
-
-def _find_chrome() -> str:
-    for candidate in _CHROME_CANDIDATES:
-        if Path(candidate).is_file():
-            return candidate
-        resolved = shutil.which(candidate)
-        if resolved:
-            return resolved
-    raise RuntimeError("Headless Chrome/Chromium is required to render benchmark-card.png.")
 
 
 def render_benchmark_card(
@@ -482,45 +479,14 @@ def render_benchmark_card(
     """Render ``benchmark-card.png`` and stamp its ``tEXt`` freshness metadata."""
     payload = build_card_payload(metrics_path=metrics_path, leaderboard_path=leaderboard_path)
     digest = compute_card_digest(payload)
-    html_text = render_html(payload)
-    chrome = _find_chrome()
-
-    with tempfile.TemporaryDirectory(prefix="raiw-bench-card-") as tmpdir:
-        tmp = Path(tmpdir)
-        html_file = tmp / "benchmark_card.html"
-        raw_png = tmp / "raw.png"
-        html_file.write_text(html_text, encoding="utf-8")
-
-        subprocess.run(  # noqa: S603
-            [
-                chrome,
-                "--headless=new",
-                "--disable-gpu",
-                "--hide-scrollbars",
-                "--window-size=1600,900",
-                "--force-device-scale-factor=2",
-                f"--screenshot={raw_png}",
-                html_file.as_uri(),
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-
-        meta = PngImagePlugin.PngInfo()
-        meta.add_text(PNG_META_TAG, payload["release_tag"])
-        meta.add_text(PNG_META_ARTIFACT_SHA, payload["artifact_sha256"])
-        meta.add_text(PNG_META_CARD_DIGEST, digest)
-
-        with Image.open(raw_png) as img:
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            img.save(output_path, format="PNG", pnginfo=meta, optimize=True)
-
-    return {
+    metadata = {
         PNG_META_TAG: payload["release_tag"],
         PNG_META_ARTIFACT_SHA: payload["artifact_sha256"],
         PNG_META_CARD_DIGEST: digest,
     }
+    html_text = render_html(payload, font_css=local_font_css())
+    render_html_card_png(html_text, output_path, metadata, temp_prefix="raiw-bench-card-")
+    return metadata
 
 
 def verify_benchmark_card(

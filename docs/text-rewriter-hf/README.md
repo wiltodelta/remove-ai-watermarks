@@ -66,7 +66,7 @@ The **25%** refers to applications that needed another review. Check that the
 rewrite keeps that distinction. Saying the second review already happened
 would change the meaning even if every number matched. Either model can make mistakes.
 
-[Try the demo](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer), run the model locally, or use the [hosted tools at raiw.cc](https://raiw.cc). Project overview: [wiltodelta.com/projects/ai-text-humanizer](https://wiltodelta.com/projects/ai-text-humanizer/).
+[Try the demo](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer), run the model locally, or use the [hosted tools at raiw.cc](https://raiw.cc). By [Victor Kuznetsov](https://wiltodelta.com/) · [project page](https://wiltodelta.com/projects/ai-text-humanizer/) · part of [remove-ai-watermarks](https://github.com/wiltodelta/remove-ai-watermarks).
 
 ## Choose a model
 
@@ -171,3 +171,7 @@ and smoothing uniform AI phrasing while preserving technical facts). It is not
 intended to fabricate facts, alter citations, or misrepresent authorship where
 disclosure is required. Always review regenerated technical or legal text
 before publication.
+
+## License
+
+Released under the Apache License 2.0. Made by [Victor Kuznetsov](https://wiltodelta.com/).

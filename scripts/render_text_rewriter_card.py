@@ -13,13 +13,11 @@ import hashlib
 import html
 import json
 import logging
-import shutil
-import subprocess
-import tempfile
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, PngImagePlugin
+from _card_render import local_font_css, render_html_card_png
+from PIL import Image
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -31,14 +29,6 @@ OUTPUT_PNG = REPO_ROOT / "docs" / "text-rewriter-hf" / "humanizer-card.png"
 PNG_META_MODEL_ID = "raiw_model_id"
 PNG_META_CHECKPOINT = "raiw_checkpoint_tag"
 PNG_META_CARD_DIGEST = "raiw_card_digest"
-
-_CHROME_CANDIDATES: tuple[str, ...] = (
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/Applications/Chromium.app/Contents/MacOS/Chromium",
-    "google-chrome",
-    "chromium",
-    "chromium-browser",
-)
 
 # Frozen 1-shot baseline rows from the v11 12-post GPTZero 5.0b + 28-text H2H suite.
 _BASELINE_ROWS: tuple[dict[str, str], ...] = (
@@ -80,7 +70,6 @@ def build_card_payload(metrics_path: Path = METRICS_PATH) -> dict[str, Any]:
     gz = metrics["evaluation_1shot_gptzero_v11_12_real_long"]
     api = metrics["evaluation_api_mode_18_doc"]
     sizes = metrics["quantized_sizes_gib"]
-    repos = metrics["quantized_repos"]
     training = metrics["training"]
 
     gptzero_pct = round(100.0 * float(gz["human_rate"]), 1)
@@ -142,7 +131,6 @@ def build_card_payload(metrics_path: Path = METRICS_PATH) -> dict[str, Any]:
         "base_model": str(metrics["base_model"]),
         "license": str(metrics["license"]).upper(),
         "languages": [str(lang).upper() for lang in metrics["languages"]],
-        "gguf_repo": str(repos["gguf"]),
         "gguf_q4_gib": float(sizes["gguf_q4_k_m"]),
         "mlx_4bit_gib": float(sizes["mlx_4bit"]),
         "sft_pairs_train": int(training["sft_pairs_train"]),
@@ -183,9 +171,12 @@ def _card_metadata(payload: dict[str, Any], digest: str) -> dict[str, str]:
     }
 
 
-def render_html(payload: dict[str, Any]) -> str:
-    """Render the self-contained 1600x900 HTML visual card."""
+def render_html(payload: dict[str, Any], *, font_css: str = "") -> str:
+    """Render the self-contained 1600x900 Pacific Press Raw Ochre HTML visual card."""
     e = html.escape
+    lang_count = len(payload["languages"])
+    non_en_lang_count = max(lang_count - 1, 0)
+    license_label = "Apache 2.0" if payload["license"].lower() == "apache-2.0" else payload["license"]
     langs_text = " · ".join(payload["languages"])
     rows_html: list[str] = []
     for row in payload["rows"]:
@@ -219,15 +210,26 @@ def render_html(payload: dict[str, Any]) -> str:
 <head>
 <meta charset="utf-8" />
 <style>
+  {font_css}
   * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-  body {{
+  html, body {{
     width: 1600px;
     height: 900px;
     overflow: hidden;
-    background: radial-gradient(1200px 600px at 15% 0%, #102331 0%, #09101a 55%, #070c14 100%);
-    color: #e6edf3;
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
-    padding: 46px 56px 38px 56px;
+    background: linear-gradient(180deg, #292116 0%, #18130C 100%);
+    color: #F2F4F7;
+    font-family: 'Alegreya Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: geometricPrecision;
+  }}
+  body {{
+    padding: 24px;
+  }}
+  .canvas {{
+    width: 100%;
+    height: 100%;
+    border: 1px solid rgba(240, 207, 160, 0.22);
+    padding: 34px 44px 26px 44px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
@@ -235,254 +237,232 @@ def render_html(payload: dict[str, Any]) -> str:
   .header {{
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
+    align-items: flex-end;
     gap: 24px;
   }}
-  .eyebrow {{
-    font-size: 15px;
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    color: #34d399;
-    margin-bottom: 10px;
-  }}
   h1 {{
-    font-size: 40px;
+    font-family: 'Alegreya', Georgia, serif;
+    font-size: 46px;
     font-weight: 800;
-    letter-spacing: -0.02em;
-    color: #ffffff;
-    line-height: 1.12;
+    letter-spacing: -0.016em;
+    color: #F2F4F7;
+    line-height: 1.08;
+  }}
+  h1 .it {{
+    font-style: italic;
+    font-weight: 700;
+    color: #F0CFA0;
   }}
   .subtitle {{
-    margin-top: 10px;
-    font-size: 18px;
-    color: #94a3b8;
-    font-weight: 400;
+    font-size: 20px;
+    color: #CBBBA2;
+    margin-top: 8px;
   }}
-  .repo-pill {{
-    background: rgba(15, 29, 46, 0.85);
-    border: 1px solid #26405c;
-    border-radius: 14px;
-    padding: 14px 22px;
+  .meta-box {{
     text-align: right;
-    min-width: 390px;
+    padding-bottom: 4px;
   }}
-  .repo-pill-top {{
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.14em;
-    color: #7dd3fc;
-    margin-bottom: 6px;
+  .meta-box .big {{
+    font-size: 21px;
+    font-weight: 500;
+    color: #F5EFE6;
   }}
-  .repo-pill-id {{
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 18px;
-    font-weight: 700;
-    color: #f8fafc;
+  .meta-box .sub {{
+    margin-top: 4px;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 13.5px;
+    color: #F0CFA0;
   }}
   .kpis {{
     display: grid;
     grid-template-columns: repeat(4, 1fr);
-    gap: 20px;
-    margin-top: 26px;
+    gap: 16px;
   }}
   .kpi {{
-    background: rgba(15, 25, 40, 0.88);
-    border: 1px solid #1e324a;
-    border-radius: 16px;
-    padding: 20px 24px;
+    background: rgba(20, 16, 10, 0.72);
+    border: 1px solid rgba(240, 207, 160, 0.18);
+    border-radius: 12px;
+    padding: 18px 20px;
   }}
-  .kpi-primary {{
-    border-color: #1f7a63;
-    background: linear-gradient(145deg, rgba(16, 44, 48, 0.92), rgba(13, 24, 38, 0.92));
+  .kpi.kpi-accent {{
+    background: rgba(240, 207, 160, 0.08);
+    border-color: rgba(240, 207, 160, 0.34);
   }}
   .kpi-label {{
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    color: #8ba3bc;
-    margin-bottom: 10px;
+    color: #B9A484;
   }}
   .kpi-value {{
-    font-size: 38px;
+    font-family: 'Alegreya', Georgia, serif;
+    font-size: 40px;
     font-weight: 800;
-    letter-spacing: -0.02em;
-    color: #ffffff;
     line-height: 1.05;
+    color: #F2F4F7;
+    margin-top: 8px;
   }}
-  .kpi-primary .kpi-value {{ color: #34d399; }}
+  .kpi.kpi-accent .kpi-value {{
+    color: #F0CFA0;
+  }}
   .kpi-sub {{
-    margin-top: 10px;
-    font-size: 13.5px;
-    color: #94a3b8;
+    margin-top: 8px;
+    font-size: 15px;
     line-height: 1.35;
+    color: #C3B59E;
   }}
   .panels {{
     display: grid;
-    grid-template-columns: 1.25fr 0.95fr;
-    gap: 22px;
-    margin-top: 24px;
-    flex: 1;
+    grid-template-columns: 1.24fr 0.96fr;
+    gap: 18px;
   }}
   .panel {{
-    background: rgba(13, 22, 36, 0.88);
-    border: 1px solid #1e324a;
-    border-radius: 18px;
-    padding: 24px 28px;
+    background: rgba(20, 16, 10, 0.72);
+    border: 1px solid rgba(240, 207, 160, 0.18);
+    border-radius: 14px;
+    padding: 22px 24px;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
   }}
   .panel-title {{
-    font-size: 20px;
-    font-weight: 700;
-    color: #f1f5f9;
-    margin-bottom: 16px;
+    font-size: 19px;
+    font-weight: 500;
+    color: #F5EFE6;
+    margin-bottom: 14px;
   }}
   table {{
     width: 100%;
     border-collapse: collapse;
-    font-size: 14.5px;
   }}
-  th {{
-    text-align: left;
+  thead th {{
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-size: 11.5px;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    color: #7c93ad;
-    padding: 0 8px 12px 8px;
-    border-bottom: 1px solid #20344c;
+    font-weight: 500;
+    color: #9C8A6F;
+    text-align: left;
+    padding: 0 8px 10px 0;
+    border-bottom: 1px solid rgba(240, 207, 160, 0.16);
   }}
-  th.col-num, td.col-num {{
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+  thead th.col-num {{ text-align: right; padding-right: 0; padding-left: 10px; }}
+  tbody td {{
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 13.5px;
+    padding: 11px 8px 11px 0;
+    color: #C8BEA9;
+    border-bottom: 1px solid rgba(240, 207, 160, 0.09);
   }}
-  td {{
-    padding: 13px 8px;
-    border-bottom: 1px solid rgba(32, 52, 76, 0.55);
-    color: #cbd5e1;
+  tbody td.col-num {{ text-align: right; padding-right: 0; padding-left: 10px; }}
+  tbody tr:last-child td {{ border-bottom: none; }}
+  tbody tr.row-raiw td {{
+    color: #F5EFE6;
+    background: rgba(240, 207, 160, 0.09);
   }}
-  tr.row-raiw td {{
-    background: rgba(20, 83, 72, 0.34);
-    color: #ffffff;
-    font-weight: 700;
+  tbody tr.row-raiw td.col-model {{
+    color: #F0CFA0;
+    padding-left: 8px;
+    border-radius: 6px 0 0 6px;
   }}
-  tr.row-raiw td:first-child {{
-    border-top-left-radius: 8px;
-    border-bottom-left-radius: 8px;
-    color: #34d399;
-  }}
-  tr.row-raiw td:last-child {{
-    border-top-right-radius: 8px;
-    border-bottom-right-radius: 8px;
-  }}
-  tr:last-child td {{ border-bottom: none; }}
-  .panel-note {{
-    margin-top: 14px;
-    font-size: 13px;
-    color: #7c93ad;
+  tbody tr.row-raiw td:last-child {{
+    padding-right: 8px;
+    border-radius: 0 6px 6px 0;
   }}
   .bars {{
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 13px;
   }}
   .bar-top {{
     display: flex;
     justify-content: space-between;
-    align-items: baseline;
-    margin-bottom: 7px;
-    font-size: 14.5px;
+    font-size: 15px;
+    margin-bottom: 5px;
   }}
-  .bar-label {{ color: #cbd5e1; font-weight: 500; }}
+  .bar-label {{ color: #DDD2C0; }}
   .bar-val {{
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 14px;
-    font-weight: 700;
-    color: #f8fafc;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 13.5px;
+    color: #F0CFA0;
   }}
   .bar-track {{
-    height: 11px;
-    border-radius: 999px;
-    background: #142235;
+    width: 100%;
+    height: 7px;
+    border-radius: 4px;
+    background: rgba(240, 207, 160, 0.12);
     overflow: hidden;
   }}
   .bar-fill {{
     height: 100%;
-    border-radius: 999px;
+    border-radius: 4px;
   }}
-  .tone-good {{ background: linear-gradient(90deg, #10b981, #34d399); }}
-  .tone-accent {{ background: linear-gradient(90deg, #0ea5e9, #38bdf8); }}
-  .tone-warn {{ background: linear-gradient(90deg, #f59e0b, #fbbf24); }}
+  .bar-fill.tone-good {{ background: #F0CFA0; }}
+  .bar-fill.tone-accent {{ background: #C8A474; }}
+  .bar-fill.tone-warn {{ background: #9C7E58; }}
+  .panel-note {{
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(240, 207, 160, 0.12);
+    font-size: 14px;
+    line-height: 1.4;
+    color: #A79880;
+  }}
   .footer {{
-    margin-top: 22px;
+    border-top: 1px solid rgba(240, 207, 160, 0.16);
+    padding-top: 14px;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 15px;
-    color: #94a3b8;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 13.5px;
+    color: #A9977C;
   }}
-  .cmd-wrap {{
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }}
-  .cmd {{
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 14.5px;
-    color: #e2e8f0;
-    background: #0f1b2b;
-    border: 1px solid #243b55;
-    border-radius: 8px;
-    padding: 7px 14px;
-  }}
+  .footer .colophon {{ color: #D8C7AE; }}
 </style>
 </head>
 <body>
+<div class="canvas">
   <div class="header">
     <div>
-      <div class="eyebrow">
-        OPEN-WEIGHT {len(payload["languages"])}-LANGUAGE FACTUAL AI TEXT HUMANIZER · {e(payload["license"])}
-      </div>
-      <h1>RAIW Text Rewriter 12B ({e(payload["checkpoint_tag"])})</h1>
+      <h1>AI Text Humanizer 12B <span class="it">natural prose, facts intact.</span></h1>
       <div class="subtitle">
-        1-shot factual prose humanizer on {e(payload["base_model"])} - preserves numbers, dates,
-        lists, and Markdown across {len(payload["languages"])} languages
+        Open-weight {lang_count}-language rewriter on {e(payload["base_model"])} &middot;
+        built to preserve dates, numbers, lists and Markdown
       </div>
     </div>
-    <div class="repo-pill">
-      <div class="repo-pill-top">HUGGING FACE · GGUF · MLX</div>
-      <div class="repo-pill-id">{e(payload["model_id"])}</div>
+    <div class="meta-box">
+      <div class="big">{e(payload["model_id"])}</div>
+      <div class="sub">Hugging Face &middot; Ollama &middot; GGUF &middot; MLX</div>
     </div>
   </div>
 
   <div class="kpis">
-    <div class="kpi kpi-primary">
-      <div class="kpi-label">NON-EN BIDIRECTIONAL NLI</div>
+    <div class="kpi kpi-accent">
+      <div class="kpi-label">Non-EN bidirectional NLI</div>
       <div class="kpi-value">{e(payload["non_en_nli"])}</div>
       <div class="kpi-sub">
-        mDeBERTa-v3 across {len(payload["languages"]) - 1} non-EN langs ·
-        {e(payload["all_nli"])} ALL (N={payload["h2h_total"]})
+        mDeBERTa-v3 across {non_en_lang_count} non-EN langs
+        &middot; {e(payload["all_nli"])} all (N={payload["h2h_total"]})
       </div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">API-MODE FACT FIDELITY</div>
+      <div class="kpi-label">API-mode fact fidelity</div>
       <div class="kpi-value">{e(payload["api_num_str"])}</div>
       <div class="kpi-sub">
-        Exact numbers &amp; lists · {payload["api_full_rejects"]} full rejects · {e(payload["api_nli"])} NLI
+        Exact numbers &amp; lists &middot; {payload["api_full_rejects"]} full rejects
+        &middot; {e(payload["api_nli"])} NLI
       </div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">LIVE GPTZERO 5.0B (1-SHOT)</div>
+      <div class="kpi-label">Live GPTZero 5.0b (1-shot)</div>
       <div class="kpi-value">{e(payload["gptzero_str"])}</div>
       <div class="kpi-sub">
-        {e(payload["gptzero_strict_str"])} strict (Human+NLI+num) · {payload["gptzero_strict_mult"]}x v7 &amp; #1 HF
+        {e(payload["gptzero_strict_str"])} strict (Human+NLI+num)
+        &middot; {payload["gptzero_strict_mult"]}x v7 &amp; #1 HF
       </div>
     </div>
     <div class="kpi">
-      <div class="kpi-label">LOCAL FOOTPRINT</div>
+      <div class="kpi-label">Local footprint</div>
       <div class="kpi-value">{payload["mlx_4bit_gib"]:.2f} GiB</div>
-      <div class="kpi-sub">Apple Silicon MLX 4-bit · {payload["gguf_q4_gib"]:.1f} GiB GGUF Q4_K_M ({langs_text})</div>
+      <div class="kpi-sub">Apple silicon MLX 4-bit &middot; {payload["gguf_q4_gib"]:.1f} GiB GGUF ({langs_text})</div>
     </div>
   </div>
 
@@ -493,11 +473,11 @@ def render_html(payload: dict[str, Any]) -> str:
         <table>
           <thead>
             <tr>
-              <th>MODEL</th>
-              <th class="col-num">GPTZERO 5.0B</th>
-              <th class="col-num">STRICT PASS</th>
-              <th class="col-num">NON-EN NLI</th>
-              <th class="col-num">EN12 NUM</th>
+              <th>Model</th>
+              <th class="col-num">GPTZero 5.0b</th>
+              <th class="col-num">Strict pass</th>
+              <th class="col-num">Non-EN NLI</th>
+              <th class="col-num">EN12 num</th>
             </tr>
           </thead>
           <tbody>
@@ -527,25 +507,13 @@ def render_html(payload: dict[str, Any]) -> str:
   </div>
 
   <div class="footer">
-    <div class="cmd-wrap">
-      <span>Run locally via Ollama:</span>
-      <span class="cmd">ollama run {e(payload["gguf_repo"])}</span>
-    </div>
-    <div>{e(payload["license"])} · Victor Kuznetsov</div>
+    <div>Ollama, GGUF &amp; MLX &middot; {lang_count} languages &middot; {e(license_label)}</div>
+    <div class="colophon">by Victor Kuznetsov &middot; wiltodelta.com</div>
   </div>
+</div>
 </body>
 </html>
 """
-
-
-def _find_chrome() -> str:
-    for candidate in _CHROME_CANDIDATES:
-        if Path(candidate).is_file():
-            return candidate
-        resolved = shutil.which(candidate)
-        if resolved:
-            return resolved
-    raise RuntimeError("Headless Chrome/Chromium is required to render humanizer-card.png.")
 
 
 def render_humanizer_card(
@@ -554,42 +522,10 @@ def render_humanizer_card(
 ) -> dict[str, str]:
     """Render ``humanizer-card.png`` and stamp its ``tEXt`` freshness metadata."""
     payload = build_card_payload(metrics_path=metrics_path)
-    html_text = render_html(payload)
-    digest = compute_card_digest(payload, html_text=html_text)
+    digest = compute_card_digest(payload)
     metadata = _card_metadata(payload, digest)
-    chrome = _find_chrome()
-
-    with tempfile.TemporaryDirectory(prefix="raiw-humanizer-card-") as tmpdir:
-        tmp = Path(tmpdir)
-        html_file = tmp / "humanizer_card.html"
-        raw_png = tmp / "raw.png"
-        html_file.write_text(html_text, encoding="utf-8")
-
-        subprocess.run(  # noqa: S603
-            [
-                chrome,
-                "--headless=new",
-                "--disable-gpu",
-                "--hide-scrollbars",
-                f"--user-data-dir={tmp / 'chrome-profile'}",
-                "--window-size=1600,900",
-                "--force-device-scale-factor=2",
-                f"--screenshot={raw_png}",
-                html_file.as_uri(),
-            ],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-
-        meta = PngImagePlugin.PngInfo()
-        for key, value in metadata.items():
-            meta.add_text(key, value)
-
-        with Image.open(raw_png) as img:
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            img.save(output_path, format="PNG", pnginfo=meta, optimize=True)
-
+    html_for_chrome = render_html(payload, font_css=local_font_css())
+    render_html_card_png(html_for_chrome, output_path, metadata, temp_prefix="raiw-humanizer-card-")
     return metadata
 
 

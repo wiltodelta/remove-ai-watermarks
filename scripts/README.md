@@ -167,7 +167,7 @@ prints the refresh command. Run it without `--check` to update the snapshot.
 
 ## Shared helpers
 
-`_corpus_scan.py` provides deterministic corpus walks and append-safe JSONL
+`_card_render.py` provides shared local font inlining and headless-Chrome HTML-to-PNG card rendering for release cards; `_corpus_scan.py` provides deterministic corpus walks and append-safe JSONL
 checkpoints; `_isolated_image_workers.py` isolates native image work in fresh
 interpreters without parent-process fallback; `_plain_console.py` provides
 plain-text fallbacks for Rich output; and `_text_eval.py` contains

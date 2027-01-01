@@ -7,6 +7,7 @@ datasets:
   - wiltodelta/ai-image-detector-false-positives-bench
 tags:
   - ai-detector
+  - ai-image-detector
   - ai-image-detection
   - ai-generated-image-detection
   - synthetic-image-detection
