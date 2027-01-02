@@ -323,8 +323,7 @@ class InvisibleEngine:
         # Palette and colour-key PNGs can carry transparency without an A band.
         alpha = (
             image.convert("RGBA").getchannel("A")
-            if output_path.suffix.lower() in image_io.ALPHA_FORMATS
-            and ("A" in image.getbands() or "transparency" in image.info)
+            if output_path.suffix.lower() in image_io.ALPHA_FORMATS and image.has_transparency_data
             else None
         )
         # Full-res original, kept for the adaptive-polish detail target (image is

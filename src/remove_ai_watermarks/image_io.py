@@ -90,8 +90,7 @@ def _pil_read(path: str | Path, flags: int) -> NDArray[Any] | None:
             im.load()
             if flags == cv2.IMREAD_GRAYSCALE:
                 return np.asarray(im.convert("L"))
-            has_alpha = im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info
-            if flags == cv2.IMREAD_UNCHANGED and has_alpha:
+            if flags == cv2.IMREAD_UNCHANGED and im.has_transparency_data:
                 return cv2.cvtColor(np.asarray(im.convert("RGBA")), cv2.COLOR_RGBA2BGRA)
             return cv2.cvtColor(np.asarray(im.convert("RGB")), cv2.COLOR_RGB2BGR)
     except Exception:

@@ -2855,7 +2855,7 @@ def remove_ai_metadata(
             # it as PNG (which changes the format and bloats the file).
             save_kwargs["lossless"] = True
             if img.mode == "P":  # WebP cannot encode palette mode
-                img = img.convert("RGBA" if "transparency" in img.info else "RGB")
+                img = img.convert("RGBA" if img.has_transparency_data else "RGB")
 
         # Collect non-AI metadata
         kept_meta: dict[str, str] = {}

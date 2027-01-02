@@ -24,14 +24,8 @@ The optional TrustMark decoder downloads weights into its installed package dire
 
 `maintain.sh` and the CI `security` job run a fix-aware `uv audit --locked --output-format json` check (or `~/.claude/bin/audit-lockfile.py` when present): every vulnerability is printed without suppression, and the check blocks only when a fixed version is published, an adverse status exists, or the scanner itself fails. `tests/test_maintenance.py` exercises fixable, unfixed, and nonzero-scanner-exit cases with isolated command stubs. Do not add advisory ignores or suppress scanner output. Run and report Ruff, Pyright scoped to `src/`, and tests separately when a fixable security finding blocks the gate.
 
-Rechecked on 2026-12-29 against the locked versions and the advisory sources:
-
-- `pillow 13.0.0`, a core dependency, is reported under
-  [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) /
-  [CVE-2026-137940](https://nvd.nist.gov/vuln/detail/CVE-2026-137940)
-  (`ImageMath` integer division/modulo hardware exception). No patched release
-  is published yet, so the fix-aware audit prints the finding without blocking
-  the gate (`src/` does not call `PIL.ImageMath`).
+- The Pillow minimum includes the [13.1.0 security fixes](https://github.com/python-pillow/Pillow/releases/tag/13.1.0)
+  for image resampling and [ImageMath integer division and modulo](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9).
 - `lightning` and `pytorch-lightning`, pulled by the optional `trustmark`
   extra, remain at or above 2.6.6, which cleared PYSEC-2026-3624 and
   PYSEC-2026-3967; do not reintroduce an older transitive resolution.
