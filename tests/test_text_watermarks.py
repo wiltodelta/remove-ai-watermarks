@@ -1075,3 +1075,92 @@ def test_stego_fast_path_guards_cover_every_stego_codepoint_and_exclude_ascii() 
     cleaned = remove_text_metadata(utf8_svg_with_stego).cleaned_text
     assert "\u200b" not in cleaned
     assert "✨\ufe0f Проверка—検証" in cleaned
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_urls"),
+    [
+        ("See [the clinical guide](/topics/sleep-guide) for context.", ["/topics/sleep-guide"]),
+        ("Return [home](/) or read [section](#summary).", ["/", "#summary"]),
+        (
+            "Check [setup](./getting-started#step-1) and [FAQ](../faq?tab=2).",
+            ["./getting-started#step-1", "../faq?tab=2"],
+        ),
+        (
+            "Open [spec](docs/openapi.yaml) or [email](mailto:info@example.org).",
+            ["docs/openapi.yaml", "mailto:info@example.org"],
+        ),
+        (
+            'Read [overview](/docs/overview "Overview title") or [file](<my file.md>).',
+            ["/docs/overview", "<my file.md>"],
+        ),
+        ("Notes [1](see below), [2](5.0 mg), [3](e.g. sample), and [4](Dr.Smith) stay prose.", []),
+    ],
+)
+def test_split_protected_text_spans_locks_markdown_link_destinations(source: str, expected_urls: list[str]) -> None:
+    """Relative, fragment, file, and mailto/tel Markdown link targets lock as url spans without false positives."""
+    spans = split_protected_text_spans(source)
+    assert "".join(span.text for span in spans) == source
+    assert [span.text for span in spans if span.kind == "url"] == expected_urls
+
+
+def test_markdown_relative_link_survives_regeneration_and_native_fact_guard() -> None:
+    """Relative Markdown link targets stay byte-identical during rewrites and reject mutations in native fact checks."""
+    source = "What counts as low: [Clinical definition](/topics/clinical-definition-overview) explains the threshold."
+
+    def preserving(passage: str) -> str:
+        assert "/topics/clinical-definition-overview" not in passage
+        assert "[[RAIW_SPAN_0]]" in passage
+        return passage.replace("explains the threshold", "details the cutoff")
+
+    res = remove_text_invisible(source, rewriter=preserving)
+    assert res.cleaned_text == (
+        "What counts as low: [Clinical definition](/topics/clinical-definition-overview) details the cutoff."
+    )
+
+    assert text_module._verify_native_raiw_facts(source, res.cleaned_text)
+    assert not text_module._verify_native_raiw_facts(
+        source,
+        res.cleaned_text.replace(
+            "/topics/clinical-definition-overview", "/topics/mutated-clinical-definition-overview"
+        ),
+    )
+
+
+def test_split_protected_text_spans_locks_inline_html_anchors_atomically() -> None:
+    """Single-line HTML <a href=...> citations lock as one span while preserving non-href and multiline fallbacks."""
+    anchor = (
+        '<a href="https://example.org/123" target="_blank" rel="noopener">'
+        "Smith et al., Obstetrics &amp; Review, 2025</a>"
+    )
+    source = f"Nighttime waking is common ({anchor}). Other causes exist too."
+    spans = split_protected_text_spans(source)
+    assert "".join(span.text for span in spans) == source
+    assert [span.text for span in spans if span.kind == "html_tag"] == [anchor]
+
+    seen_passages: list[str] = []
+
+    def rewriter(passage: str) -> str:
+        seen_passages.append(passage)
+        return passage.replace("Nighttime waking is common", "Waking overnight happens often")
+
+    res = remove_text_invisible(source, rewriter=rewriter)
+    assert seen_passages == ["Nighttime waking is common ([[RAIW_SPAN_0]]). Other causes exist too."]
+    assert res.cleaned_text == f"Waking overnight happens often ({anchor}). Other causes exist too."
+
+    # Lookalike data-href, multiline anchors, and nested tags fall back to locking only the tags.
+    for fallback_src in (
+        'Plain <a data-href="/wrong">editable prose</a> here.',
+        'Plain <a href="/multi">line one\nline two prose</a> here.',
+        'Plain <a href="/nested"><em>styled</em> prose</a> here.',
+    ):
+        fb_spans = split_protected_text_spans(fallback_src)
+        assert "".join(sp.text for sp in fb_spans) == fallback_src
+        assert any(not sp.locked and "prose" in sp.text for sp in fb_spans)
+
+    # Zero-width characters and invisible HTML entities inside an anchor label are still stripped.
+    dirty = 'See <a href="https://example.org/p">Smith\u200b&#8203; et al., 2025</a>.'
+    meta = remove_text_metadata(dirty)
+    assert "\u200b" not in meta.cleaned_text
+    assert "&#8203;" not in meta.cleaned_text
+    assert meta.cleaned_text == 'See <a href="https://example.org/p">Smith et al., 2025</a>.'

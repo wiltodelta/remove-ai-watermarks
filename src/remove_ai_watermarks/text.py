@@ -2213,6 +2213,9 @@ _CODE_LOCKED_KINDS: frozenset[str] = frozenset(
 )
 
 
+_ATOMIC_HTML_ANCHOR_RE = re.compile(r"(?i:(?P<open><a\b[^<>]*>)(?P<inner>[^<>\n]*)(?P<close></a\s*>))")
+
+
 def _preprocess_unlocked_prose_segments(
     text: str,
     *,
@@ -2229,6 +2232,19 @@ def _preprocess_unlocked_prose_segments(
     homoglyph_count = 0
 
     for index, span in enumerate(spans):
+        if span.kind == "html_tag" and (anchor := _ATOMIC_HTML_ANCHOR_RE.fullmatch(span.text)) is not None:
+            segments.append((anchor["open"], True))
+            inner = anchor["inner"]
+            if inner:
+                seg, e_cnt = _decode_invisible_html_entities_in_prose(inner)
+                seg, c_cnt = _strip_assistant_citations_in_prose(seg, at_document_end=False)
+                seg, h_cnt = _normalize_mixed_script_homoglyphs_in_prose(seg)
+                entity_count += e_cnt
+                citation_count += c_cnt
+                homoglyph_count += h_cnt
+                segments.append((seg, False))
+            segments.append((anchor["close"], True))
+            continue
         if span.kind in _CODE_LOCKED_KINDS:
             segments.append((span.text, True))
             continue
@@ -2528,11 +2544,20 @@ _BLOCK_SPAN_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 
+_URL_OR_MD_LINK_DEST_PATTERN = (
+    r"https?://[^\s<>)\]]+"
+    r"|(?<=\]\()(?:<[^<>\n]+>"
+    r"|(?:\.{0,2}/|#)[^\s<>)\]]*"
+    r"|(?:mailto|tel):[^\s<>)\]]+"
+    r"|[A-Za-z0-9_./-]+(?:\.[a-z][a-z0-9]{1,7}|\.[A-Z][A-Z0-9]{1,7})(?:[?#][^\s<>)\]]*)?(?=[\s<>)\]]|$))"
+)
+
 _INLINE_SPAN_RE = re.compile(
     r"(?P<inline_code>`[^`\n]+`)"
     r"|(?P<math_inline>(?<!\$)\$(?![\$\s])[^\$\n]+?(?<!\s)\$(?![\$\d])|\\\([\s\S]+?\\\))"
-    r"|(?P<url>https?://[^\s<>)\]]+)"
-    r"|(?P<html_tag></?[A-Za-z][A-Za-z0-9:_-]*(?:\s+[^<>]*?)?>)"
+    rf"|(?P<url>{_URL_OR_MD_LINK_DEST_PATTERN})"
+    r"|(?P<html_tag>(?i:<a\b(?=[^<>]*?(?<![a-z0-9_-])href\s*=)[^<>]*+>[^<>\n]{0,200}+</a\s*>)"
+    r"|</?[A-Za-z][A-Za-z0-9:_-]*(?:\s+[^<>]*?)?>)"
     r"|(?P<path>(?<![A-Za-z0-9_])(?:\.{0,2}/)[A-Za-z0-9_./-]+\.[A-Za-z0-9]{1,8}\b)"
     r"|(?P<list_marker>^[ \t]*(?:[-+*]|\d+[.)])[ \t]+)",
     re.MULTILINE,
@@ -8493,7 +8518,7 @@ _NATIVE_MONTH_RE = re.compile(
     r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b",
     re.IGNORECASE,
 )
-_NATIVE_URL_RE = re.compile(r"https?://[^\s<>)\]]+")
+_NATIVE_URL_RE = re.compile(_URL_OR_MD_LINK_DEST_PATTERN)
 _NATIVE_ALL_CAPS_RE = re.compile(r"(?<![^\W\d])[A-Z]{2,}(?![A-Za-z0-9_])")
 _NATIVE_WRITTEN_NUM_RE = re.compile(
     r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|"

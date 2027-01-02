@@ -4414,7 +4414,10 @@ default package, Homebrew installs, and `remove-ai-watermarks mcp`:
   every resulting span back to its original string offsets, preserving locked code.
 - **Span-protected prose regeneration (`remove_text_invisible`)**:
   `split_protected_text_spans` locks fenced code blocks, inline code, display and
-  inline LaTeX math, URLs, file paths, HTML blocks/tags, hashtag-only lines, and Markdown structure,
+  inline LaTeX math, URLs (including root-relative, relative, fragment, file, and
+  `mailto:`/`tel:` Markdown link destinations), file paths, HTML blocks/tags
+  (including single-line `<a ... href=...>label</a>` inline anchors up to 200
+  characters as one atomic span), hashtag-only lines, and Markdown structure,
   substituting `[[RAIW_SPAN_k]]` placeholders during paragraph rewriting.
   Native `raiw-text-rewriter-*` backends sample at `temperature=1.0, top_p=0.95`,
   group consecutive prose paragraphs up to `_LOCAL_REWRITE_MAX_CHUNK_CHARS` to preserve
