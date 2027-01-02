@@ -74,7 +74,7 @@ For text provenance, watermarks, and stylometric prose regeneration,
   ([OpenAI](https://help.openai.com/en/articles/8912793-provenance-signals-in-openai-generated-content)),
   and post-hoc stylometric AI-text classifier signatures (such as GPTZero 5.0b)
   are handled by span-protected local factual prose regeneration defaulting to
-  the open-weight `wiltodelta/raiw-text-rewriter-9b` model (`Qwen/Qwen3.5-9B`
+  the open-weight `wiltodelta/raiw-text-rewriter-12b` model (`google/gemma-4-12B-it`
   SFT+DPO). Because post-hoc stylometric classifiers remain heuristic and
   unkeyed, lowering their score is never cryptographic proof of human origin.
   KGW, and Unigram live in the token choices rather than hidden characters.

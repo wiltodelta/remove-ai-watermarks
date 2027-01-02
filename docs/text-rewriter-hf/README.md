@@ -82,8 +82,6 @@ try **4B** with a short draft. Allow extra memory for the context and other apps
 The table gives file sizes. Budget about 10 GB of memory for 12B at 4 bits
 or 32 GB of unified memory for 12B bf16 on a Mac.
 
-Use the older [Qwen3.5-9B](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) to reproduce a previous evaluation or run a workflow pinned to that checkpoint.
-
 ## Quickstart
 
 Install [Ollama](https://ollama.com/wiltodelta/ai-text-humanizer) and run either command on the same draft. The second uses 4B.
@@ -171,6 +169,12 @@ and smoothing uniform AI phrasing while preserving technical facts). It is not
 intended to fabricate facts, alter citations, or misrepresent authorship where
 disclosure is required. Always review regenerated technical or legal text
 before publication.
+
+## Release history
+
+For new work, use **Gemma 4 12B** (`wiltodelta/raiw-text-rewriter-12b` / `wiltodelta/ai-text-humanizer`) or compact **Gemma 4 E4B** (`wiltodelta/raiw-text-rewriter-4b`).
+
+Earlier **Qwen3.5-9B** checkpoints (`qwen35-9b-v7-dpo` and `qwen35-9b-v9-dpo`, published at [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b)) remain archived for reproducing prior evaluations or workflows pinned to those weights.
 
 ## License
 

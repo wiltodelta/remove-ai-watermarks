@@ -78,7 +78,8 @@ h1 { font-size: clamp(26px, 3.6vw, 38px); font-weight: 800; letter-spacing: -0.0
   margin-top: 24px;
 }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; }
-.pill {
+.pill,
+.archive-toggle {
   background: var(--panel);
   color: var(--muted);
   border: 1px solid var(--border);
@@ -89,6 +90,16 @@ h1 { font-size: clamp(26px, 3.6vw, 38px); font-weight: 800; letter-spacing: -0.0
   cursor: pointer;
 }
 .pill.active { background: #153447; color: #fff; border-color: var(--blue); }
+.archive-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-style: dashed;
+  user-select: none;
+}
+.archive-toggle input { accent-color: var(--blue); }
+.archive-toggle:has(input:checked) { color: #fff; border-style: solid; border-color: var(--blue); }
+tr.row-archived { opacity: 0.78; }
 
 .sort-wrap { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 select {
@@ -135,6 +146,16 @@ tr:last-child td { border-bottom: none; }
   border-radius: 6px;
   background: #172a42;
   color: #bae6fd;
+}
+.badge-chip.archived-chip {
+  margin-left: 6px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(143, 166, 191, 0.16);
+  color: var(--muted);
+  vertical-align: middle;
 }
 .good { color: var(--accent); font-weight: 700; }
 .warn { color: var(--warn); font-weight: 600; }

@@ -1,14 +1,16 @@
 # Experimental Research: SFT + RL/DPO Factual Style Rewriter for Post-Hoc AI Detectors
 
-> **Release status (`v5`):** `qwen35-9b-v5-dpo` (9 languages, `max_seq_length=4096`)
-> supersedes `qwen35-9b-v2-dpo` as the published model at
-> [`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b)
+> **Release status (`v11.2`):** `gemma4-12b-v11-2-dpo` (`google/gemma-4-12B-it`, 9 languages)
+> supersedes the earlier Qwen3.5-9B checkpoints as the published model at
+> [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b)
 > (`docs/text-rewriter-hf/`), with quantized builds at
-> [`wiltodelta/raiw-text-rewriter-9b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-GGUF)
-> and [`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit),
-> and is the default local rewriter for `remove_text_invisible` /
+> [`wiltodelta/raiw-text-rewriter-12b-GGUF`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-GGUF)
+> and [`wiltodelta/raiw-text-rewriter-12b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b-mlx-4bit)
+> (plus the compact [`wiltodelta/raiw-text-rewriter-4b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b)
+> line), and is the default local rewriter for `remove_text_invisible` /
 > `remove-ai-watermarks text --invisible` ([`CLAUDE.md`](../CLAUDE.md),
-> [`docs/legal-and-safety.md`](legal-and-safety.md)).
+> [`docs/legal-and-safety.md`](legal-and-safety.md)). Earlier `qwen35-9b-*`
+> repos remain archived for reproducing prior evaluations.
 
 ---
 
@@ -811,7 +813,7 @@ Following the base-model switch to `google/gemma-4-12B-it` (`wiltodelta/raiw-tex
 
 Key verified findings:
 
-- **Published `v11.2` leads on strict clean passes across all 68 live-scanned texts (`30/68` vs `28/68` for `Smaug`)**, and `4b` (`3/28 = 10.7%`, `mean_cgp = 0.889`) is scoped as a compact token-watermark scrubber rather than a post-hoc detector evader.
+- **Published `v11.2` leads on strict clean passes across all 68 live-scanned texts (`30/68` vs `28/68` for `Smaug`)**, and `4b` (`3/28 = 10.7%`, `mean_cgp = 0.889` across H2H-28; on the 12-post `heldout_real_en` subset from the same 2026-12-23 audit: `3/12` Human, `1/12` Mixed, `8/12` AI, `mean_cgp = 0.742`, **`2/12` strict** — specifically **`0/9` Human on the 9 pure-English posts under `2026-11-04-base`** and `3/3` Human / `2/3` strict on the 3 Russian posts under `2026-12-16-multilingual`, left `null` in `leaderboard.json` because earlier model runs scored those 3 Russian posts under `2026-11-25-multilingual`) is scoped as a compact token-watermark scrubber rather than a post-hoc detector evader.
 - **Fact-masked API mode (`0.7 / 0.9` + `[[RAIW_SPAN_k]]` masks) scored `0/18` Human (`mean_cgp = 1.000`)** on both `12b` and `4b`. Library CLI (`--rewriter-backend api|ollama`) and `build_text_api_rewriter` now route `raiw-text-rewriter*` and `ai-text-humanizer` models through native unmasked `1.0 / 0.95` rewriting with bidirectional ALL-CAPS/URL guards, symmetric small-cardinal swaps (`3 <-> three`), CJK character 3-gram anti-copy, and typed `_PlaceholderMismatchError` per-span fallback.
 - **Shipped-pipeline seed variance (`remove_text_invisible()`, `seed=0` vs `seed=42`):** hard clinical blogs (`veedma_blog_5473`, `veedma_blog_1898`) stayed `0/3` AI (`cgp = 1.000`) across seeds while `veedma_landing_` stayed `2/2` Human (`cgp = 0.061–0.065`), confirming that long-EN failures are weight-determined rather than seed noise.
 - **Why `v12-dpo` and `v13-dpo` were not shipped:**

@@ -26,6 +26,28 @@ tags:
   - multilingual
   - compact
   - remove-ai-watermarks
+model-index:
+  - name: wiltodelta/raiw-text-rewriter-4b-GGUF
+    results:
+      - task:
+          type: text-generation
+          name: Factual AI Text Humanization (9 Languages)
+        dataset:
+          name: RAIW 28-Text H2H + 18-Doc Multilingual API Suite (v11)
+          type: raiw-text-v11-gemma4
+        metrics:
+          - name: Non-EN Bidirectional NLI (mDeBERTa-v3)
+            type: accuracy
+            value: 99.8
+          - name: All-Language Bidirectional NLI (mDeBERTa-v3, N=28)
+            type: accuracy
+            value: 91.0
+          - name: EN12 Exact Numeric Preservation (N=12)
+            type: accuracy
+            value: 75.0
+          - name: API-Mode Exact Numeric & List Preservation (N=18)
+            type: accuracy
+            value: 100.0
 ---
 
 # AI Text Humanizer 4B GGUF

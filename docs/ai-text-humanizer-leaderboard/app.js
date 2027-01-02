@@ -32,14 +32,28 @@ async function init() {
   let activeFilter = "all";
   let currentRows = [];
 
+  const isArchived = (row) => !row.is_raiw && row.model_id.startsWith("wiltodelta/");
+  const archivedRows = new Set(rows.filter(isArchived));
+  const archiveToggle = document.getElementById("show-archived");
+  const archiveLabel = document.getElementById("archive-label");
+  const summary = document.getElementById("summary");
+  const tbody = document.getElementById("board-body");
+  if (archivedRows.size > 0) {
+    archiveLabel.textContent = `Show archived checkpoints (${archivedRows.size})`;
+  }
+
   const language = document.getElementById("language");
   const sort = document.getElementById("sort-select");
   const names = new Intl.DisplayNames(["en"], { type: "language" });
   for (const code of data.languages) language.add(new Option(names.of(code), code));
 
+  const archiveNote =
+    archivedRows.size > 0
+      ? ` Earlier archived checkpoints remain in data/leaderboard.json and can be viewed with "Show archived checkpoints".`
+      : "";
   document.getElementById("footnote").textContent =
     `Live GPTZero ${data.gptzero_version} evaluated 1-shot (no Best-of-K) on 12 real long posts/blogs; ` +
-    `The 28 texts cover ${data.languages.join(", ")}. A dash means unmeasured. Prior RAIW rows are earlier checkpoints.`;
+    `The 28 texts cover ${data.languages.join(", ")}. A dash means unmeasured.${archiveNote}`;
 
   const apiRows = rows.filter((r) => r.api_num_exact_docs !== null);
   document.getElementById("api-grid").innerHTML = apiRows
@@ -58,7 +72,9 @@ async function init() {
 
   function render() {
     const activeSort = sort.value;
+    const includeArchived = archiveToggle.checked;
     const filtered = rows.filter((r) => {
+      if (!includeArchived && archivedRows.has(r)) return false;
       if (activeFilter === "apache") return r.license.toLowerCase() === "apache-2.0";
       if (activeFilter === "gemma4") return r.base_family.startsWith("Gemma-4");
       if (activeFilter === "compact") return r.is_compact;
@@ -97,14 +113,14 @@ async function init() {
       desklib: `${fmtNum(first.en12_desklib_ai)} Desklib AI`,
     };
     const details = ["num_exact", "non_en_nli", "strict"].filter((key) => key !== activeSort);
-    document.getElementById("summary").innerHTML = `
+    summary.innerHTML = `
       <div class="kpi-label">FIRST ROW · ${esc(first.display_name)}</div>
       <div class="kpi-val">${headline[activeSort]}</div>
       <div>${details.map((key) => headline[key]).join(" · ")}</div>
       <div class="kpi-sub">${esc(scope)}</div>`;
-    const tbody = document.getElementById("board-body");
     tbody.innerHTML = filtered
       .map((r, idx) => {
+        const archived = includeArchived && archivedRows.has(r);
         const gz =
           r.gptzero_human_count === null
             ? "-"
@@ -113,11 +129,13 @@ async function init() {
         const strictCls = r.strict_pass_count >= 3 ? "good" : "";
         const numCls = r.en12_num_exact >= 7 ? "good" : r.en12_num_exact <= 2 ? "warn" : "";
         const nonEnCls = r.non_en_nli_min >= 0.99 ? "good" : r.non_en_nli_min < 0.8 ? "warn" : "";
+        const rowCls = archived ? "row-archived" : r.is_raiw ? "row-raiw" : "";
+        const archivedTag = archived ? `<span class="badge-chip archived-chip">Archived</span>` : "";
         return `
-          <tr class="${r.is_raiw ? "row-raiw" : ""}">
+          <tr class="${rowCls}">
             <td>
               <div class="model-name">
-                <a href="https://huggingface.co/${esc(r.model_id)}" target="_blank" rel="noopener">${esc(r.display_name)}</a>
+                <a href="https://huggingface.co/${esc(r.model_id)}" target="_blank" rel="noopener">${esc(r.display_name)}</a>${archivedTag}
               </div>
               <div class="model-sub">${esc(r.local_footprint)}</div>
             </td>
@@ -137,7 +155,7 @@ async function init() {
       .join("");
   }
 
-  document.getElementById("board-body").addEventListener("click", async (ev) => {
+  tbody.addEventListener("click", async (ev) => {
     const btn = ev.target.closest(".copy-btn");
     if (!btn) return;
     const row = currentRows[Number(btn.dataset.idx)];
@@ -167,6 +185,8 @@ async function init() {
       render();
     });
   });
+
+  archiveToggle.addEventListener("change", render);
 
   language.addEventListener("change", () => {
     sort.value = language.value === "all" ? "all_nli" : language.value === "EN" ? "num_exact" : "non_en_nli";

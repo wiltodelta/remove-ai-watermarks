@@ -65,8 +65,6 @@ would change the meaning even if every number matched. Either model can make mis
 
 Budget about 10 GB for 12B at 4 bits. On an 8 GB machine, try [4B](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b) with a short draft.
 
-Use the older [Qwen3.5-9B](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b) to reproduce a previous evaluation or run a workflow pinned to that checkpoint.
-
 Apple Silicon 4-bit (`q_bits=4, q_group_size=64`, `4.501 bpw`, **6.27 GiB**) MLX quantization of [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b) (`google/gemma-4-12B-it`, Apache-2.0) built with `mlx-lm`.
 
 Use macOS on Apple silicon with Python 3.11-3.14. Save the draft as `draft.md`.
@@ -81,8 +79,12 @@ remove-ai-watermarks text invisible draft.md -o clean.md --rewriter-backend mlx
 - **Live demo (ZeroGPU):** [`wiltodelta/ai-text-humanizer` Space](https://huggingface.co/spaces/wiltodelta/ai-text-humanizer)
 - **GGUF for Ollama / `llama.cpp`:** [`wiltodelta/ai-text-humanizer`](https://huggingface.co/wiltodelta/ai-text-humanizer)
 - **Full `bf16` weights & benchmarks:** [`wiltodelta/raiw-text-rewriter-12b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-12b)
-- **Compact 4B MLX / Legacy Qwen3.5-9B:** [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit) / [`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit)
+- **Compact 4B MLX:** [`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)
 - **GitHub:** [`wiltodelta/ai-text-humanizer`](https://github.com/wiltodelta/ai-text-humanizer) · [`wiltodelta/remove-ai-watermarks`](https://github.com/wiltodelta/remove-ai-watermarks)
 - **Project page & hosted tools:** [`wiltodelta.com/projects/ai-text-humanizer`](https://wiltodelta.com/projects/ai-text-humanizer/) · [`raiw.cc`](https://raiw.cc)
+
+## Release history
+
+For new Apple silicon runs, use this **Gemma 4 12B** MLX build or compact **Gemma 4 E4B** ([`wiltodelta/raiw-text-rewriter-4b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-4b-mlx-4bit)). The earlier **Qwen3.5-9B** checkpoints ([`wiltodelta/raiw-text-rewriter-9b`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b), [`wiltodelta/raiw-text-rewriter-9b-mlx-4bit`](https://huggingface.co/wiltodelta/raiw-text-rewriter-9b-mlx-4bit)) remain archived for reproducing prior evaluations.
 
 Checkpoint `gemma4-12b-v11-2-dpo` (Apache-2.0). Made by [Victor Kuznetsov](https://wiltodelta.com/).
